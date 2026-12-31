@@ -10,11 +10,13 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
 func init() {
 	register("TagForKey", caseTagForKey)
 	register("NotificationRecipients", caseNotificationRecipients)
+	register("NotificationProject", caseNotificationProject)
 }
 
 func caseTagForKey(t *testing.T, open Factory) {
@@ -190,5 +192,78 @@ func caseNotificationRecipients(t *testing.T, open Factory) {
 	}
 	if rows, err := s.ListNotifications(member, 10, nil); err != nil || len(rows) != 4 || rows[len(rows)-1].ID != failed {
 		t.Fatalf("retained history: %+v, %v", rows, err)
+	}
+}
+
+// An entry's project is its subject's one project now: none for a tree
+// across several, a deleted subject or an unbound session.
+func caseNotificationProject(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	const conn = dbtest.T3Connection
+	project := func(name string) int64 {
+		t.Helper()
+		p, err := s.InsertProject(ctx, db.Project{Title: name, Bindings: []db.ProjectBinding{{ConnectionID: conn, ExternalProjectID: name, Workspace: "/w/" + name}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	task := func(project int64) int64 {
+		t.Helper()
+		v, err := s.CreateTask(ctx, db.NewTask{ConnectionID: conn, ProjectID: project, Title: "t", Prompt: "p"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.ID
+	}
+	tree := func(tasks ...int64) *int64 {
+		t.Helper()
+		in := db.NewTree{Title: "tree"}
+		for _, id := range tasks {
+			in.Tasks = append(in.Tasks, db.TreeMember{TaskID: id})
+		}
+		v, err := s.CreateTree(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &v.ID
+	}
+	session := func(id, project string) *db.SessionRef {
+		t.Helper()
+		ref := db.SessionRef{ConnectionID: conn, ExternalSessionID: id}
+		if err := s.PutObservation(ctx, execution.Observation{Session: ref, State: "done", Project: project, UpdatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		return &ref
+	}
+	alpha, beta := project("alpha"), project("beta")
+	sc, err := s.CreateSchedule(ctx, db.NewSchedule{ConnectionID: conn, ProjectID: beta, Title: "s", Prompt: "p", Cron: "0 3 * * *", Tz: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		n    db.NewNotification
+		want *int64
+	}{
+		{"task", db.NewNotification{Event: db.EventFailed, TaskID: ptr(task(alpha)), URL: "/"}, &alpha},
+		{"tree in one project", db.NewNotification{Event: db.EventTreeCompleted, TreeID: tree(task(beta), task(beta)), URL: "/"}, &beta},
+		{"tree across projects", db.NewNotification{Event: db.EventTreeCompleted, TreeID: tree(task(alpha), task(beta)), URL: "/"}, nil},
+		{"schedule", db.NewNotification{Event: db.EventScheduleSkipped, ScheduleID: &sc.ID, URL: "/"}, &beta},
+		{"bound session", db.NewNotification{Event: db.EventDone, Session: session("a", "alpha"), URL: "/"}, &alpha},
+		{"unbound session", db.NewNotification{Event: db.EventDone, Session: session("b", "other"), URL: "/"}, nil},
+		{"deleted task", db.NewNotification{Event: db.EventFailed, URL: "/tasks/999"}, nil},
+	} {
+		tc.n.Title = tc.name
+		if _, err := s.InsertNotification(ctx, tc.n); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := s.ListNotifications(ctx, 1, nil)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("%s: %+v, %v", tc.name, rows, err)
+		}
+		if got := rows[0].ProjectID; (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+			t.Errorf("%s: project %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

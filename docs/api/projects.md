@@ -51,7 +51,7 @@ precedence over monograms, with ties ordered by connection ID, external
 ID and workspace path. Stage accepts embedded OpenCode artwork or color
 and T3 monograms from inventory. It never follows a file path or remote URL.
 
-Both routes require human access to the project:
+These routes require human access to the project:
 
 - `PUT /api/projects/:id/icon` returns 204. Send JSON `{"automatic":true}`
   to clear the override, `{"initials":"ST","color":"teal"}` for one or two
@@ -61,6 +61,10 @@ Both routes require human access to the project:
 - `GET /api/projects/:id/icon/:key` returns `{image}` (a data URL for an
   image element) for either current `imageKey`. A stale key or inaccessible
   source returns 404. Use the usual authenticated request with team headers.
+- `GET /api/projects/:id/icon.png` returns the displayed icon as a 192 pixel
+  `image/png` for system notifications: the image fitted on white, or the
+  initials on their color. Artwork the server cannot decode (SVG, ICO) shows
+  as initials. 404 when the initials have no glyph in its fonts.
 
 ### Workspace discovery and project identity
 

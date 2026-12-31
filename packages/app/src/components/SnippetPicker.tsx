@@ -5,6 +5,7 @@ import { scrollParent } from "../lib/scroll-parent.ts";
 import { anchorBox, anchorRoom, type AnchorInput } from "../lib/snippet-placement.ts";
 import { findTrigger, matchSnippets, snippetsFor } from "../lib/snippets.ts";
 import { IconClose } from "./icons.tsx";
+import { ProjectLabel } from "./ProjectLabel.tsx";
 import { Button, Chip, FloatingPortal, KeyHints, Textarea, activeRowClass, cx, rovingIndex, surfaceClass } from "./ui.tsx";
 
 const MIRRORED = [
@@ -293,9 +294,13 @@ export function SnippetTextarea({ value, onValueChange, projectId, ref, onKeyDow
           >
             <span className="flex min-w-0 items-center gap-2">
               <span className="min-w-0 truncate text-ui text-fg">{s.name}</span>
-              <Chip className="ml-auto max-w-[45%] shrink-0 truncate">
-                {s.projectId === null ? "global" : (projectTitle.get(s.projectId) ?? `project ${s.projectId}`)}
-              </Chip>
+              {s.projectId === null ? <Chip className="ml-auto shrink-0">global</Chip> : (
+                <ProjectLabel
+                  projects={[{ id: s.projectId, title: projectTitle.get(s.projectId) ?? `project ${s.projectId}` }]}
+                  link={false}
+                  className="ml-auto max-w-[45%] shrink-0 font-mono text-meta-sm"
+                />
+              )}
             </span>
             <span className="truncate font-mono text-meta text-muted">{s.body}</span>
           </div>

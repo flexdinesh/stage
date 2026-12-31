@@ -71,6 +71,7 @@ type streamRow struct {
 	Body      string    `json:"body"`
 	URL       string    `json:"url"`
 	Tier      string    `json:"tier"`
+	ProjectID int64     `json:"projectId"`
 }
 
 func decodeEvent[T any](t *testing.T, ev sseEvent, name string) T {

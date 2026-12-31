@@ -244,6 +244,7 @@ var convertedRoutes = map[string]bool{
 	"GET /api/projects/{id}":                          true,
 	"PATCH /api/projects/{id}":                        true,
 	"GET /api/projects/{id}/icon/{key}":               true,
+	"GET /api/projects/{id}/icon.png":                 true,
 	"PUT /api/projects/{id}/icon":                     true,
 	"GET /api/projects/{id}/events":                   true,
 	"GET /api/project-groups":                         true,
@@ -460,6 +461,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	agent("GET /api/projects/{id}", s.getProject)
 	agent("PATCH /api/projects/{id}", s.updateProject)
 	h("GET /api/projects/{id}/icon/{key}", s.projectIconImage)
+	h("GET /api/projects/{id}/icon.png", s.projectIconPNG)
 	h("PUT /api/projects/{id}/icon", s.setProjectIcon)
 	h("PUT /api/projects/{id}/binding", removedRoute("POST /api/project-groups/membership"))
 	h("DELETE /api/projects/{id}/binding", removedRoute("POST /api/project-groups/membership"))

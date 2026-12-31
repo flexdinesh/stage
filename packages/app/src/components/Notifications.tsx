@@ -19,6 +19,7 @@ import type { MachineRef } from "../lib/projectGroups.ts";
 import { MachineName, MachinesLabel, useConnectionMachines } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { ProjectLabel } from "./ProjectLabel.tsx";
+import { useCatalogProject } from "./Scope.tsx";
 import type { Badge, Harness, Notification, NotificationEvent, NotificationGroup, NotificationPage, WaitingSession } from "../api/types.ts";
 import { folderName, sessionRowTitle, type SessionAction } from "../lib/harnesses.ts";
 import { pushFooterNote } from "../lib/push.ts";
@@ -111,10 +112,25 @@ function StartButton({ taskId, start, explain = false, className }: { taskId: nu
 
 const projectOf = (n: Notification) => n.projectTitle ?? (notificationSubject(n) === "session" ? "external session" : "");
 
-/** A notification's project (ProjectLabel, unlinked: a notification carries no project id); an external session's stays plain words. */
+/**
+ * A row's project with its icon, linked. A known project reads by its name now, so the name always matches the icon
+ * (the row's own title is a snapshot); without one the title keeps the folder.
+ */
+function RowProject({ id = null, title, linkClassName, onNavigate, className }: {
+  id?: number | null | undefined;
+  title: string;
+  linkClassName?: string;
+  onNavigate?: () => void;
+  className?: string;
+}) {
+  const group = useCatalogProject(id ?? 0);
+  return <ProjectLabel projects={[{ id, title: group?.title ?? title }]} linkClassName={linkClassName} onNavigate={onNavigate} className={className} />;
+}
+
+/** A notification's project (RowProject); an external session's stays plain words. */
 function NotificationProject({ n }: { n: Notification }) {
   const project = projectOf(n);
-  if (n.projectTitle !== null) return <ProjectLabel projects={[{ id: null, title: n.projectTitle }]} className="min-w-0" />;
+  if (n.projectTitle !== null) return <RowProject id={n.projectId} title={n.projectTitle} className="min-w-0" />;
   return project === "" ? null : <span className="min-w-0 truncate">{project}</span>;
 }
 
@@ -671,7 +687,7 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
                 {inbox.isFetchNextPageError ? "Try loading more again" : "Load more"}
               </Button>
             ) : null}
-            {silent.length === 0 ? null : <WaitingOutside sessions={silent} />}
+            {silent.length === 0 ? null : <WaitingOutside sessions={silent} onNavigate={onClose} />}
           </div>
         )}
       </QueryState>
@@ -763,7 +779,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
       kind={subject}
       id={n.taskId ?? undefined}
       need={waiting}
-      place={[n.projectTitle === null ? null : { key: "project", node: <ProjectLabel projects={[{ id: null, title: n.projectTitle }]} /> }]}
+      place={[n.projectTitle === null ? null : { key: "project", node: <RowProject id={n.projectId} title={n.projectTitle} linkClassName={rowLiftClass} onNavigate={onNavigate} /> }]}
       age={age(n.createdAt)}
       ageTitle={dateTime(n.createdAt)}
       title={path === INBOX_PATH ? (
@@ -893,7 +909,7 @@ function NotificationHistory({ groupKey }: { groupKey: string }) {
  * Sessions waiting outside Stage (it never launched them; they never notify): last under All, folded to a header
  * with their count until opened. Not remembered: each opening of the inbox starts folded.
  */
-function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
+function WaitingOutside({ sessions, onNavigate }: { sessions: WaitingSession[]; onNavigate: () => void }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const harnesses = useHarnesses();
@@ -918,7 +934,7 @@ function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
           <RowList>
             {sessions.map((session) => (
               <Row bare key={`${session.connectionId}:${session.externalSessionId}`}>
-                <SilentWaitingRow session={session} />
+                <SilentWaitingRow session={session} onNavigate={onNavigate} />
               </Row>
             ))}
           </RowList>
@@ -933,7 +949,7 @@ function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
  * is not a task: the row only opens or resumes it in its harness. Its title falls back to where it runs when it has
  * none of its own (sessionRowTitle); the place repeats beneath only when it adds something.
  */
-function SilentWaitingRow({ session }: { session: WaitingSession }) {
+function SilentWaitingRow({ session, onNavigate }: { session: WaitingSession; onNavigate: () => void }) {
   const action = useNotificationAction()(session);
   const resume = rowResume({ action, waiting: true });
   const { name } = useHarnesses();
@@ -944,7 +960,9 @@ function SilentWaitingRow({ session }: { session: WaitingSession }) {
     <CompactWorkRow
       kind="session"
       need
-      place={[place === title ? null : { key: "place", node: <span title={session.directory ?? place} className={cx(rowTipClass, "text-fg")}>{place}</span> }]}
+      place={[place === title ? null : { key: "place", node: session.projectTitle === null
+        ? <span title={session.directory ?? place} className={cx(rowTipClass, "text-fg")}>{place}</span>
+        : <RowProject id={session.projectId} title={session.projectTitle} linkClassName={rowLiftClass} onNavigate={onNavigate} /> }]}
       age={null}
       title={<span title={session.directory ?? title} className="text-small font-medium">{title}</span>}
       status={<WaitingState connectionId={session.connectionId} elsewhere={action === null} />}

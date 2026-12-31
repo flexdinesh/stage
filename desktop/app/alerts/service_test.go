@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +31,8 @@ type fakeServer struct {
 	body     string
 	requests int
 	hosts    []string
+	// icon answers project 5's icon.png.
+	icon http.HandlerFunc
 }
 
 type fakeConn struct {
@@ -60,6 +64,13 @@ func newFakeServer(t *testing.T) *fakeServer {
 }
 
 func (fs *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
+	fs.mu.Lock()
+	icon := fs.icon
+	fs.mu.Unlock()
+	if r.URL.Path == "/api/projects/5/icon.png" && icon != nil {
+		icon(w, r)
+		return
+	}
 	if r.URL.Path != streamPath {
 		http.NotFound(w, r)
 		return
@@ -807,7 +818,7 @@ func TestDeniedAndRecover(t *testing.T) {
 	if got := f.svc.State(); got != StateOn {
 		t.Errorf("state after try again = %s, want on", got)
 	}
-	if got := f.sink.lastShow(); got != (Note{ID: "test", Title: "Stage", Body: "Notifications are on"}) {
+	if got := f.sink.lastShow(); !reflect.DeepEqual(got, Note{ID: "test", Title: "Stage", Body: "Notifications are on"}) {
 		t.Errorf("confirmation = %+v", got)
 	}
 	if p := f.saved(); p.Denied || !p.Enabled {
@@ -822,7 +833,7 @@ func TestDeniedAndRecover(t *testing.T) {
 	if err := f.svc.Test(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.sink.lastShow(); got != (Note{ID: "test", Title: "Stage", Body: "Test notification"}) {
+	if got := f.sink.lastShow(); !reflect.DeepEqual(got, Note{ID: "test", Title: "Stage", Body: "Test notification"}) {
 		t.Errorf("test = %+v", got)
 	}
 
@@ -1003,5 +1014,57 @@ func TestNoteGroupAndTier(t *testing.T) {
 	}
 	if shows[1].Group != "tree-2" || !shows[1].Silent {
 		t.Errorf("quiet note = %+v", shows[1])
+	}
+}
+
+// TestProjectIcon: a note carries its project's icon as content; one that is
+// missing or never comes shows without it, and a row read while its icon
+// loads does not show.
+func TestProjectIcon(t *testing.T) {
+	f := newFixture(t, nil)
+	icon := []byte("png bytes")
+	f.srv.mu.Lock()
+	f.srv.icon = func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(icon)
+	}
+	f.srv.mu.Unlock()
+	c := f.srv.next(t)
+	c.hello(0, false)
+	c.unread(0)
+	note := func(id, project int64, tag string) {
+		n := row(id, tag, 0)
+		n.ProjectID = project
+		c.note(n)
+	}
+	note(1, 5, "task-1")
+	f.barrier(c, 1, "task-1")
+	f.idle()
+	if got := f.sink.lastShow(); got.ID != "local/task-1" || !bytes.Equal(got.Image, icon) {
+		t.Errorf("shown = %+v, want the project icon", got)
+	}
+	note(2, 6, "task-2") // 404
+	f.barrier(c, 2, "task-1", "task-2")
+	f.idle()
+	if got := f.sink.lastShow(); got.ID != "local/task-2" || got.Image != nil {
+		t.Errorf("shown = %+v, want no image", got)
+	}
+
+	asked, answer := make(chan struct{}), make(chan struct{})
+	f.srv.mu.Lock()
+	f.srv.icon = func(w http.ResponseWriter, r *http.Request) {
+		close(asked)
+		<-answer
+		http.NotFound(w, r)
+	}
+	f.srv.mu.Unlock()
+	note(3, 5, "task-3")
+	c.unread(3, "task-1", "task-2", "task-3")
+	<-asked
+	f.barrier(c, 2, "task-1", "task-2") // read on another device
+	close(answer)
+	f.idle()
+	if ids := f.sink.showIDs(); slices.Contains(ids, "local/task-3") {
+		t.Errorf("a read row showed: %v", ids)
 	}
 }

@@ -404,7 +404,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			"POST /api/trees/{id}/journal", "GET /api/journal/{id}", "POST /api/uploads", "DELETE /api/attachments/{id}",
 			"GET /api/refs/resolve",
 			"GET /api/projects", "POST /api/projects", "GET /api/projects/{id}", "PATCH /api/projects/{id}",
-			"GET /api/projects/{id}/icon/{key}", "PUT /api/projects/{id}/icon",
+			"GET /api/projects/{id}/icon/{key}", "GET /api/projects/{id}/icon.png", "PUT /api/projects/{id}/icon",
 			"GET /api/project-groups", "GET /api/project-groups/{id}", "POST /api/project-groups/membership", "POST /api/sync",
 			"GET /api/connections/{connectionId}/workspaces", "POST /api/connections/{connectionId}/workspaces",
 			"GET /api/connections/{connectionId}/directories",

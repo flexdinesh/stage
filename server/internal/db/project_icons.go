@@ -115,42 +115,87 @@ func (s *Store) SetProjectIcon(ctx context.Context, id int64, initials, color st
 	})
 }
 
-// ProjectIconImage checks visibility again, including connection grants.
-// A client may preview the automatic choice underneath a manual override.
+// iconProject loads project id with its current automatic icon. It checks
+// visibility again, including connection grants, over this group's members
+// only: a project list can request many distinct icons.
+func iconProject(ctx context.Context, tx store.Tx, id int64) (p Project, auto *contract.ProjectIcon, err error) {
+	c, err := loadCatalogScope(ctx, tx)
+	if err != nil {
+		return p, nil, err
+	}
+	canonical, err := projectID(ctx, tx, id)
+	if err != nil {
+		return p, nil, err
+	}
+	if p, err = tx.Projects().Get(ctx, canonical); err != nil {
+		return p, nil, err
+	}
+	rows, err := tx.Projects().GroupRows(ctx, p.ID)
+	if err != nil {
+		return p, nil, err
+	}
+	rows = c.rows(rows)
+	if !c.project(p, rows) {
+		return p, nil, ErrNotFound
+	}
+	for _, row := range rows {
+		auto = chooseIcon(auto, row)
+	}
+	return p, auto, nil
+}
+
+// ProjectIconImage returns either current image. A client may preview the
+// automatic choice underneath a manual override.
 func (s *Store) ProjectIconImage(ctx context.Context, id int64, key string) (string, error) {
 	return read(ctx, s, func(tx store.Tx) (string, error) {
-		c, err := loadCatalogScope(ctx, tx)
-		if err != nil {
+		p, auto, err := iconProject(ctx, tx, id)
+		switch {
+		case err != nil:
 			return "", err
-		}
-		// Load only this group's members. A project list can request many
-		// distinct icons, each of which must recheck the caller's access.
-		canonical, err := projectID(ctx, tx, id)
-		if err != nil {
-			return "", err
-		}
-		p, err := tx.Projects().Get(ctx, canonical)
-		if err != nil {
-			return "", err
-		}
-		rows, err := tx.Projects().GroupRows(ctx, p.ID)
-		if err != nil {
-			return "", err
-		}
-		rows = c.rows(rows)
-		if key == "" || !c.project(p, rows) {
+		case key == "":
 			return "", ErrNotFound
-		}
-		if p.Icon.ImageKey == key {
+		case p.Icon.ImageKey == key:
 			return tx.Projects().IconImage(ctx, p.ID, key, 0)
-		}
-		var auto *contract.ProjectIcon
-		for _, row := range rows {
-			auto = chooseIcon(auto, row)
-		}
-		if auto == nil || auto.ImageKey != key {
+		case auto == nil || auto.ImageKey != key:
 			return "", ErrNotFound
 		}
 		return tx.Projects().IconImage(ctx, p.ID, key, auto.ConnectionID)
+	})
+}
+
+// ProjectIconView is a project's displayed icon: Image (a data URL) when it
+// has one, over the initials and color that stand in for it.
+type ProjectIconView struct {
+	Image, Initials, Color string
+}
+
+// ProjectIcon resolves what the app shows for project id: the override, then
+// the automatic icon, then its first letter on a stable color (defaultIcon
+// in packages/app/src/components/ProjectIcon.tsx).
+func (s *Store) ProjectIcon(ctx context.Context, id int64) (ProjectIconView, error) {
+	return read(ctx, s, func(tx store.Tx) (ProjectIconView, error) {
+		p, auto, err := iconProject(ctx, tx, id)
+		if err != nil {
+			return ProjectIconView{}, err
+		}
+		icon := p.Icon
+		if icon == (contract.ProjectIcon{}) && auto != nil {
+			icon = *auto
+		}
+		view := ProjectIconView{Initials: icon.Initials, Color: icon.Color}
+		if view.Initials == "" {
+			view.Initials = "?"
+			for _, r := range strings.TrimSpace(p.Title) {
+				view.Initials = string(unicode.ToUpper(r))
+				break
+			}
+		}
+		if view.Color == "" {
+			view.Color = iconColors[p.ID%int64(len(iconColors))]
+		}
+		if icon.ImageKey != "" {
+			view.Image, err = tx.Projects().IconImage(ctx, p.ID, icon.ImageKey, icon.ConnectionID)
+		}
+		return view, err
 	})
 }

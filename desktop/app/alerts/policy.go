@@ -28,6 +28,9 @@ type Item struct {
 	// Tier is how loudly to alert: loud, normal or quiet (docs/api.md
 	// "Push payload"); "" from an older server alerts like normal.
 	Tier string
+	// ProjectID is the one project the row is about, 0 for several, none or
+	// an older server.
+	ProjectID int64
 }
 
 // TierQuiet is the tier shown without sound.

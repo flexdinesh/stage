@@ -57,6 +57,8 @@ interface Item {
   kind?: "task" | "tree";
   hint?: string;
   /** Why it matched (e.g. "branch", "you said"); stays visible when the hint truncates. */
+  /** The project the hint starts with: its icon leads the hint. */
+  project?: { id: number; title: string };
   tag?: string | null;
   /** Second line: message snippet. */
   detail?: string | null;
@@ -156,6 +158,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           label: t.title,
           idTag: { id: t.id, matched: byId },
           hint: paletteHint(t.projectTitle, t, teams),
+          project: { id: t.projectId, title: t.projectTitle },
           badge: <ClosedBadge label={taskClosedLabel(t)}><NodeChip task={t} /></ClosedBadge>,
           marks: <HarnessMark kind={t.harness} />,
           run: go(`/tasks/${t.id}`),
@@ -182,6 +185,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           label: sc.title,
           idTag: { id: sc.id, matched: byId },
           hint: paletteHint(sc.projectTitle, sc, teams),
+          project: { id: sc.projectId, title: sc.projectTitle },
           badge: <ClosedBadge label={sc.paused || sc.automation?.state === "paused" ? "paused" : null} />,
           run: go(`/schedules/${sc.id}`),
           link: { kind: "schedule", id: sc.id },
@@ -193,6 +197,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           label: n.title,
           idTag: { id: n.id, matched: byId },
           hint: paletteHint([n.projectTitle, noteProgress(n)].filter((s) => s !== null).join(" · "), n, teams),
+          ...(n.projectId === null || n.projectTitle === null ? {} : { project: { id: n.projectId, title: n.projectTitle } }),
           badge: <ClosedBadge label={n.archivedAt === null ? null : "archived"} />,
           run: go(`/notes/${n.id}`),
           link: { kind: "note", id: n.id },
@@ -333,7 +338,8 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
                       </span>
                       {item.marks}
                       {hint === null && tag === null ? null : (
-                        <span className="ml-auto flex max-w-[40%] min-w-0 shrink-0 pl-3 font-mono text-meta whitespace-nowrap text-muted md:max-w-none">
+                        <span className="ml-auto flex max-w-[40%] min-w-0 shrink-0 pl-3 items-center font-mono text-meta whitespace-nowrap text-muted md:max-w-none">
+                          {item.project === undefined ? null : <span className="mr-1.5 flex shrink-0"><ProjectIcon {...item.project} /></span>}
                           {hint === null ? null : <span className="truncate">{hint}</span>}
                           {tag === null ? null : <span className="shrink-0">{hint === null ? tag : `\u00a0· ${tag}`}</span>}
                         </span>

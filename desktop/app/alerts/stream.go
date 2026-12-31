@@ -81,6 +81,48 @@ func openStream(ctx context.Context, t target.Target, lastID string, session Ses
 	return res.Body, nil
 }
 
+// maxIconBytes bounds a project icon (the server draws it at 192px).
+const maxIconBytes = 1 << 20
+
+// fetchProjectIcon GETs project id's icon as a PNG from t, as the stream's
+// sign-in and team.
+func fetchProjectIcon(ctx context.Context, t target.Target, id int64, session Session) ([]byte, error) {
+	tr := t.Transport()
+	tr.DisableKeepAlives = true
+	path := "/api/projects/" + strconv.FormatInt(id, 10) + "/icon.png"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.BaseURL()+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Host = t.Host()
+	if session.Team != 0 {
+		req.Header.Set("Stage-Team-Id", strconv.FormatInt(session.Team, 10))
+	}
+	if session.Prepare != nil {
+		if err := session.Prepare(req); err != nil {
+			return nil, err
+		}
+	}
+	client := &http.Client{Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
+		return nil, fmt.Errorf("GET %s: %s", path, res.Status)
+	}
+	image, err := io.ReadAll(io.LimitReader(res.Body, maxIconBytes+1))
+	if err == nil && len(image) > maxIconBytes {
+		err = fmt.Errorf("GET %s: larger than %d bytes", path, maxIconBytes)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return image, nil
+}
+
 // errorCode reads a Stage error body's code and closes the body.
 func errorCode(res *http.Response) string {
 	defer res.Body.Close()

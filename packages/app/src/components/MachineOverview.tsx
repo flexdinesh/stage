@@ -17,6 +17,7 @@ import { ActiveNow } from "./MachineSessions.tsx";
 import { RemoveMachineDialog } from "./MachineSettings.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { OfflineGuideView } from "./OfflineGuide.tsx";
+import { ProjectIcon } from "./ProjectIcon.tsx";
 import { useStatus } from "./StatusRow.tsx";
 import { Button, Muted, Panel, QueryState, Row, RowList, StateText, TextLink } from "./ui.tsx";
 
@@ -135,7 +136,9 @@ function ProjectsHere({ machine: m }: { machine: Machine }) {
           <RowList label={`Projects on ${m.label}`}>
             {(all ? here : here.slice(0, FEW)).map(({ project, paths }) => (
               <Row key={project.id} className="flex flex-col gap-0.5">
-                <TextLink to={`/projects/${project.id}`} className="text-ui font-medium wrap-anywhere">{project.title}</TextLink>
+                <TextLink to={`/projects/${project.id}`} className="inline-flex max-w-full items-center gap-1.5 self-start text-ui font-medium wrap-anywhere">
+                  <ProjectIcon id={project.id} title={project.title} /> <span className="min-w-0">{project.title}</span>
+                </TextLink>
                 {paths.map((p) => <span key={p} title={p} className="truncate font-mono text-meta-sm text-muted">{p}</span>)}
               </Row>
             ))}

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"mime/multipart"
 	"net/http/httptest"
@@ -66,6 +67,32 @@ func TestProjectIconUpload(t *testing.T) {
 	if err != nil || img.Bounds().Size() != image.Pt(96, 48) {
 		t.Fatalf("expected 96x48 thumbnail: %v", err)
 	}
+	// A system notification's art: the image on white, then initials (an
+	// uploaded transparent PNG shows white, the teal tile its color).
+	art := func() image.Image {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, httptest.NewRequest("GET", path+".png", nil))
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" {
+			t.Fatalf("icon.png: %d %s", rec.Code, rec.Header())
+		}
+		img, err := png.Decode(rec.Body)
+		if err != nil || img.Bounds().Size() != image.Pt(192, 192) {
+			t.Fatalf("icon.png: %v", err)
+		}
+		return img
+	}
+	corner := func(img image.Image) color.Color { return color.RGBAModel.Convert(img.At(0, 0)) }
+	if got := corner(art()); got != (color.RGBA{255, 255, 255, 255}) {
+		t.Fatalf("image art corner = %v, want white", got)
+	}
+	e.must("PUT", path, map[string]string{"initials": "ÉB", "color": "teal"}, 204, nil)
+	if got := corner(art()); got != (color.RGBA{0x0f, 0x76, 0x6e, 255}) {
+		t.Fatalf("initials art corner = %v, want teal", got)
+	}
+	e.must("PUT", path, map[string]string{"initials": "界", "color": "teal"}, 204, nil)
+	e.must("GET", path+".png", nil, 404, nil)
 	e.must("PUT", path, map[string]bool{"automatic": true}, 204, nil)
+	art() // the first letter
 	e.must("GET", url, nil, 404, nil)
 }

@@ -3,6 +3,7 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { useApi } from "../platform/context.tsx";
 import { keys, useProjects, useSnippets } from "../api/queries.ts";
 import type { CreateSnippetRequest, Project, Snippet } from "../api/types.ts";
+import { ProjectIcon } from "../components/ProjectIcon.tsx";
 import { ProjectCombobox } from "../components/ProjectSelect.tsx";
 import { IconTrash } from "../components/icons.tsx";
 import {
@@ -27,6 +28,7 @@ type Editing = { mode: "create" } | { mode: "edit"; snippet: Snippet };
 
 interface Group {
   key: string;
+  projectId: number | null;
   title: string;
   snippets: Snippet[];
 }
@@ -39,7 +41,7 @@ function groupByScope(list: readonly Snippet[], projects: ReadonlyMap<number, Pr
     let g = groups.get(key);
     if (g === undefined) {
       const title = s.projectId === null ? "Global" : (projects.get(s.projectId)?.title ?? `Project ${s.projectId}`);
-      g = { key, title, snippets: [] };
+      g = { key, projectId: s.projectId, title, snippets: [] };
       groups.set(key, g);
     }
     g.snippets.push(s);
@@ -97,6 +99,7 @@ export function SnippetsPage() {
               <Panel
                 key={g.key}
                 title={g.title}
+                icon={g.projectId === null ? undefined : <ProjectIcon id={g.projectId} title={g.title} />}
                 meta={<span className="tabular">{g.snippets.length}</span>}
                 flush
                 actions={

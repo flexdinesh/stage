@@ -40,6 +40,9 @@ type Note struct {
 	Group string
 	// Silent shows without sound: the server's quiet tier.
 	Silent bool
+	// Image is the project's icon (PNG), shown as content beside the text;
+	// the app's own icon stays the sender. Nil shows none.
+	Image []byte
 }
 
 // Sink is the OS notification and badge service. Its methods may be called
@@ -72,6 +75,10 @@ const (
 
 // showTimeout bounds one Show (the first macOS prompt waits for the user).
 const showTimeout = 2 * time.Minute
+
+// iconTimeout bounds the read of a note's project icon, which it only
+// decorates: a slow server never holds a notification back for long.
+const iconTimeout = 3 * time.Second
 
 // saveDelay debounces cursor and shown-list writes of live rows.
 const saveDelay = time.Second
@@ -132,6 +139,11 @@ type queued struct {
 	server string
 	id     int64
 	url    string
+	// project is the row's project (0 for none), t and session where and as
+	// whom to read its icon.
+	project int64
+	t       target.Target
+	session Session
 	// seq is the server's unread snapshot sequence when it was queued.
 	seq      uint64
 	delivery context.Context
@@ -761,6 +773,7 @@ func (s *Service) enqueueLocked(st *stream, q queued) {
 	q.seq = st.snapSeq
 	q.delivery = st.delivery
 	q.scope = st.session.scope(st.t)
+	q.t, q.session = st.t, st.session
 	for i := range s.queue {
 		if s.queue[i].note.ID == q.note.ID {
 			s.queue[i] = q
@@ -798,7 +811,15 @@ func (s *Service) worker() {
 		q := s.queue[0]
 		s.queue = s.queue[1:]
 		s.busy = true
-		current := s.scopeCurrentLocked(q)
+		s.mu.Unlock()
+
+		if q.project != 0 {
+			q.note.Image = s.projectIcon(q)
+		}
+		// Meanwhile the sign-in may have changed, or the row been read or
+		// superseded.
+		s.mu.Lock()
+		current := s.scopeCurrentLocked(q) && (q.server == "" || !s.staleLocked(q)) && !s.supersededLocked(q)
 		s.mu.Unlock()
 
 		ctx, cancel := context.WithTimeout(q.delivery, showTimeout)
@@ -821,6 +842,35 @@ func (s *Service) scopeCurrentLocked(q queued) bool {
 	}
 	st := s.streams[q.server]
 	return st != nil && st.session.scope(st.t) == q.scope
+}
+
+// staleLocked reports whether a server's note went stale since it was
+// queued: its server removed, notifications turned off or its group read.
+func (s *Service) staleLocked(q queued) bool {
+	st := s.streams[q.server]
+	if st == nil || !s.prefs.Enabled {
+		return true
+	}
+	tag := strings.TrimPrefix(q.note.ID, st.notePrefix())
+	return isGroupTag(tag) && st.snapSeq > q.seq && !st.unread[tag]
+}
+
+// supersededLocked reports whether a newer note with q's ID waits in the
+// queue: it replaces q, so q never shows.
+func (s *Service) supersededLocked(q queued) bool {
+	return slices.ContainsFunc(s.queue, func(o queued) bool { return o.note.ID == q.note.ID })
+}
+
+// projectIcon reads the icon of q's project, nil when it has none to show
+// (an older server, a project the account no longer sees) or it is slow.
+func (s *Service) projectIcon(q queued) []byte {
+	ctx, cancel := context.WithTimeout(q.delivery, iconTimeout)
+	defer cancel()
+	image, err := fetchProjectIcon(ctx, q.t, q.project, q.session)
+	if err != nil && q.delivery.Err() == nil {
+		s.logf("project icon: %v", err)
+	}
+	return image
 }
 
 // showNow shows n at a user gesture (Enable, Test).
@@ -859,18 +909,11 @@ func (s *Service) record(q queued, err error) {
 		if q.server == "" {
 			break
 		}
-		st := s.streams[q.server]
-		tag := id
-		if st != nil {
-			tag = strings.TrimPrefix(id, st.notePrefix())
-		}
-		stale := st == nil || !s.prefs.Enabled ||
-			(isGroupTag(tag) && st.snapSeq > q.seq && !st.unread[tag])
-		if stale {
+		if s.staleLocked(q) {
 			closeNow = true
 			break
 		}
-		st.shown[id] = shownNote{id: q.id, url: q.url}
+		s.streams[q.server].shown[id] = shownNote{id: q.id, url: q.url}
 		s.prefs.server(q.server).addShown(id)
 		s.markDirtyLocked()
 	}
@@ -1042,6 +1085,7 @@ type wireNotification struct {
 	Body      string `json:"body"`
 	URL       string `json:"url"`
 	Tier      string `json:"tier"`
+	ProjectID int64  `json:"projectId,omitempty"`
 }
 
 type wireUnread struct {
@@ -1110,7 +1154,7 @@ func (s *Service) run(ctx context.Context, st *stream, t target.Target, gen uint
 			}
 			s.onNotification(st, c, Item{
 				ID: n.ID, Event: n.Event, CreatedAt: parseTime(n.CreatedAt), Read: n.Read,
-				Tag: n.Tag, Title: n.Title, Body: n.Body, URL: n.URL, Tier: n.Tier,
+				Tag: n.Tag, Title: n.Title, Body: n.Body, URL: n.URL, Tier: n.Tier, ProjectID: n.ProjectID,
 			}, ev.ID)
 		case "unread":
 			var u wireUnread
@@ -1187,7 +1231,7 @@ func (s *Service) onNotification(st *stream, c *conn, it Item, eventID string) {
 		return
 	}
 	if s.prefs.Enabled && !fg {
-		s.enqueueLocked(st, queued{note: s.noteLocked(st, it), id: it.ID, url: it.URL})
+		s.enqueueLocked(st, queued{note: s.noteLocked(st, it), id: it.ID, url: it.URL, project: it.ProjectID})
 	}
 	s.mu.Unlock()
 	s.delivered(st.id, it.ID)
@@ -1215,7 +1259,7 @@ func (s *Service) finishCatchUp(st *stream, c *conn) {
 	}
 	if s.prefs.Enabled && !fg {
 		for _, it := range show {
-			s.enqueueLocked(st, queued{note: s.noteLocked(st, it), id: it.ID, url: it.URL})
+			s.enqueueLocked(st, queued{note: s.noteLocked(st, it), id: it.ID, url: it.URL, project: it.ProjectID})
 		}
 		if len(summarized) > 0 {
 			st.summaryTags = st.summaryTags[:0]
