@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { newToastEvents, reconcileToasts } from "../src/lib/notification-toasts.ts";
+import { notificationPath, notificationSubject } from "../src/lib/notification-events.ts";
 
 const notification = (id, extra = {}) => ({
   id,
@@ -177,4 +178,11 @@ test("tree and schedule rows reconcile by their own identity", () => {
   ];
   // A task, tree and schedule sharing id 7 stay distinct.
   assert.deepEqual(reconcileToasts([tree, schedule], latest), [{ ...tree, currentState: "done" }, schedule]);
+});
+
+test("a blocked update opens its machine's settings", () => {
+  const blocked = notification(3, { event: "update_blocked", taskId: null, treeId: null, scheduleId: null, externalSessionId: null, url: "/machines/2/settings", currentState: null });
+  assert.equal(notificationSubject(blocked), "machine");
+  assert.equal(notificationPath(blocked), "/machines/2/settings");
+  assert.equal(notificationPath({ ...blocked, url: "/machines/2/evil" }), "/?inbox");
 });

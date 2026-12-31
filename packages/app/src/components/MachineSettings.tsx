@@ -3,16 +3,17 @@
 // settings are its own Manage drawer (ConnectionRows.tsx). Logic: lib/machines.ts. API: docs/api.md "Machines".
 import { useId, useState, type FormEvent } from "react";
 import { useHarnesses, useRemoveMachine, useRenameMachine, useSetMachineColor, useSetMachineIcon, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
-import type { Machine, MachineIconName, MachineUpdatePolicy } from "../api/types.ts";
+import type { Machine, MachineIconName, MachineUpdatePolicy, MachineUpdateProblem } from "../api/types.ts";
 import { confirmParts } from "../lib/confirm.ts";
 import { machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
-import { MACHINE_COLORS, MACHINE_ICONS, MACHINE_ICON_LABEL, UPDATE_POLICIES, machineIcon, osLabel, removePrompt, targetHint, updateFailed, updateView, type MachineLook } from "../lib/machines.ts";
+import { MACHINE_COLORS, MACHINE_ICONS, MACHINE_ICON_LABEL, UPDATE_POLICIES, UPDATE_POLICY_HINT, machineIcon, osLabel, problemText, removePrompt, targetHint, updateFailed, updateNeedsUser, updateProblem, updateRetry, updateView, type MachineLook } from "../lib/machines.ts";
+import { useNow } from "../lib/now.ts";
 import { ownsMachine } from "../lib/sharing.ts";
 import { RunLimitPanel } from "./MachineLoad.tsx";
 import { MachineIcon } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
-import { Button, CommandBox, ConfirmDialog, Detail, Details, DisclosureButton, ErrorText, Input, Marker, Panel, Segmented, cx } from "./ui.tsx";
+import { Alert, Button, CommandBox, ConfirmDialog, Detail, Details, DisclosureButton, ErrorText, Input, Marker, Panel, Segmented, cx } from "./ui.tsx";
 
 /** The machine's own settings. `onShare` (Teams v1, the owner) offers sharing it. */
 export function MachineSettings({ machine: m, machines, container, runLimit, onShare }: {
@@ -184,61 +185,93 @@ function MachineAppearance({ machine, machines }: { machine: Machine; machines: 
   );
 }
 
-/** A worker's updates: its status against the main machine, the policy, Update now and another version. */
+/** Prose with `code` spans. */
+function CodeText({ text }: { text: string }) {
+  return text.split("`").map((part, i) => (i % 2 === 1 ? <code key={i} className="font-mono wrap-anywhere">{part}</code> : part));
+}
+
+/** What stops the update and how to fix it; `tone` need when the update is expected (Auto, or a try that failed). */
+function UpdateProblemAlert({ problem, tone }: { problem: MachineUpdateProblem; tone: "need" | "plain" }) {
+  const { title, message, fix } = problemText(problem);
+  return (
+    <Alert tone={tone}>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <p className="font-semibold text-fg wrap-anywhere">{title}</p>
+        <p className="wrap-anywhere"><CodeText text={message} /></p>
+        {fix === null ? null : <p className="wrap-anywhere"><CodeText text={fix} /></p>}
+        {problem.command === undefined ? null : <CommandBox command={problem.command} />}
+      </div>
+    </Alert>
+  );
+}
+
+/** The end of a failed update's log, folded unless nothing else explains the failure. */
+function UpdateLog({ text, open }: { text: string; open: boolean }) {
+  const [shown, setShown] = useState(open);
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <DisclosureButton open={shown} aria-controls={id} onClick={() => setShown((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
+        Update log
+      </DisclosureButton>
+      {shown ? <pre id={id} tabIndex={0} className="max-h-60 overflow-auto rounded-control border border-line bg-panel p-2.5 font-mono text-meta whitespace-pre-wrap wrap-anywhere text-fg">{text}</pre> : null}
+    </div>
+  );
+}
+
+/** A worker's updates: how it stands against the main machine, what stops it and the fix, its actions, then the policy. */
 function MachineUpdates({ machine: m }: { machine: Machine }) {
-  const view = updateView(m);
-  const [log, setLog] = useState(false);
-  const logId = useId();
+  const now = useNow(15_000);
+  const view = updateView(m, now);
   const setPolicy = useSetMachineUpdatePolicy();
   const update = useUpdateMachine();
   const [picking, setPicking] = useState(false);
   const [to, setTo] = useState("");
   if (view === null || m.update === null) return null;
   const policy = m.update.policy;
-  const logTail = updateFailed(m) ? m.update.last?.logTail : undefined;
+  const retry = updateRetry(m, now);
+  const problem = updateProblem(m);
+  const failed = updateFailed(m);
+  const logTail = failed && retry === null ? m.update.last?.logTail : undefined;
   // An install Stage's installer made updates from a shell on that machine, whatever keeps its worker from doing it.
-  const byHand = m.status === "online" && m.update.status === "behind" && !view.running && m.build?.updatable === false && m.build.mode === "worker";
+  // A server that names the problem gives its own command.
+  const byHand = problem === null && m.status === "online" && m.update.status === "behind" && !view.running && m.build?.updatable === false && m.build.mode === "worker";
   const send = (target: string) => update.mutate({ id: m.id, to: target }, { onSuccess: () => setPicking(false) });
+  const action = retry !== null ? "Try now" : problem !== null || failed ? "Retry update" : "Update now";
   return (
     <Panel title="Updates">
       <div className="flex flex-col gap-2.5">
-        <p className="flex items-baseline gap-2 text-detail text-muted">
-          <Marker tone={view.tone} />
-          <span className="min-w-0 wrap-anywhere">{view.line}</span>
-        </p>
-        {logTail === undefined || logTail === "" ? null : (
-          <div className="flex flex-col gap-1.5">
-            <DisclosureButton open={log} aria-controls={logId} onClick={() => setLog((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
-              Update log
-            </DisclosureButton>
-            {log ? <pre id={logId} tabIndex={0} className="max-h-60 overflow-auto rounded-control border border-line bg-panel p-2.5 font-mono text-meta whitespace-pre-wrap wrap-anywhere text-fg">{logTail}</pre> : null}
+        {problem !== null ? <UpdateProblemAlert problem={problem} tone={updateNeedsUser(m) === null ? "plain" : "need"} /> : (
+          <div className="flex items-baseline gap-2 text-detail text-muted">
+            <Marker tone={view.tone} />
+            <div className="min-w-0 wrap-anywhere">
+              <p>{view.line}</p>
+              {retry === null ? null : <p className="text-meta">{retry.detail}</p>}
+            </div>
           </div>
         )}
+        {logTail === undefined || logTail === "" ? null : <UpdateLog key={m.update.last?.startedAt} text={logTail} open={problem?.log === true} />}
         {byHand ? (
           <div className="flex flex-col gap-1.5">
             <p className="text-small text-fg">Update it from a terminal on {m.label}:</p>
             <CommandBox command={`${m.cli} worker update`} />
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <Segmented<MachineUpdatePolicy>
-            small
-            label={`Update policy for ${m.label}`}
-            value={policy}
-            options={UPDATE_POLICIES.map((p) => ({ ...p, disabled: setPolicy.isPending }))}
-            onChange={(next) => setPolicy.mutate({ id: m.id, policy: next })}
-          />
-          {view.canUpdate ? (
-            <Button small variant="primary" busy={update.isPending && !picking} onClick={() => send("")} aria-label={`Update ${m.label}`}>
-              Update now
-            </Button>
-          ) : null}
-          {view.canPick && !picking ? (
-            <Button small variant="ghost" onClick={() => setPicking(true)} aria-label={`Update ${m.label} to another version`}>
-              Other version
-            </Button>
-          ) : null}
-        </div>
+        {!view.canUpdate && !view.canPick && problem === null ? null : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            {/* A worker that reported a blocker looks again when asked. */}
+            {view.canUpdate || problem !== null ? (
+              <Button small variant={retry === null ? "primary" : "secondary"} className="max-md:h-11" busy={update.isPending && !picking} onClick={() => send("")} aria-label={`${action}: ${m.label}`}>
+                {action}
+              </Button>
+            ) : null}
+            {view.canPick && !picking ? (
+              <Button small variant="ghost" className="max-md:h-11" onClick={() => setPicking(true)} aria-label={`Update ${m.label} to another version`}>
+                Other version
+              </Button>
+            ) : null}
+          </div>
+        )}
         {picking ? (
           <form
             className="flex flex-wrap items-center gap-2"
@@ -265,7 +298,18 @@ function MachineUpdates({ machine: m }: { machine: Machine }) {
             </Button>
           </form>
         ) : null}
-        <ErrorText error={update.error ?? setPolicy.error} />
+        <ErrorText error={update.error} />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-2.5">
+          <Segmented<MachineUpdatePolicy>
+            small
+            label={`Update policy for ${m.label}`}
+            value={policy}
+            options={UPDATE_POLICIES.map((p) => ({ ...p, disabled: setPolicy.isPending }))}
+            onChange={(next) => setPolicy.mutate({ id: m.id, policy: next })}
+          />
+          <p className="min-w-0 text-meta text-muted">{UPDATE_POLICY_HINT[policy]}</p>
+        </div>
+        <ErrorText error={setPolicy.error} />
       </div>
     </Panel>
   );

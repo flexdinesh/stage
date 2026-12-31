@@ -199,6 +199,13 @@ func installErr(err error) *install.Result {
 }
 
 func printInstall(env Env, asJSON bool, r *install.Result) error {
+	if env.Getenv != nil {
+		if path := env.Getenv(install.ResultEnv); path != "" {
+			if err := install.WriteResult(path, r); err != nil {
+				fmt.Fprintf(env.stderr(), "recording the result: %v\n", err)
+			}
+		}
+	}
 	if asJSON {
 		if err := WriteJSON(env.Stdout, r); err != nil {
 			return err

@@ -3,7 +3,7 @@
 import type { Machine } from "../api/types.ts";
 import { age, dateTime } from "./format.ts";
 import { loadChip } from "./machineLoad.ts";
-import { autoUpdateStuck, machinePresence, shortRef, updateFailed } from "./machines.ts";
+import { autoUpdateStuck, machinePresence, shortRef, updateFailed, updateNeedsUser, updateRetry } from "./machines.ts";
 
 export interface MachineChip {
   tone: "ok" | "idle" | "need" | "bad";
@@ -31,11 +31,16 @@ export interface BrokenConnection {
  */
 export function machineProblem(m: Pick<Machine, "status" | "update" | "build">, broken: readonly BrokenConnection[]): string | null {
   if (m.status !== "online") return null;
-  const parts = [
-    ...broken.map((c) => `${c.name} ${c.state}`),
-    ...(autoUpdateStuck(m) ? ["can't update itself"] : updateFailed(m) ? ["last update failed"] : []),
-  ];
+  const parts = [...broken.map((c) => `${c.name} ${c.state}`), ...updateTrouble(m)];
   return parts.length === 0 ? null : parts.join(" · ");
+}
+
+/** A stuck update in words; none while Stage retries it. An older server names no problem. */
+function updateTrouble(m: Pick<Machine, "status" | "update" | "build">): string[] {
+  const problem = updateNeedsUser(m);
+  if (problem !== null) return [`update needs you: ${problem.summary}`];
+  if (m.update?.retry !== undefined) return [];
+  return autoUpdateStuck(m) ? ["can't update itself"] : updateFailed(m) ? ["last update failed"] : [];
 }
 
 /** The tone of a machine that needs the user; null for one that does not. Busy does not count: it is working. */
@@ -43,6 +48,11 @@ export function machineAttention(m: Parameters<typeof machineProblem>[0] & Param
   const { tone, text } = machineChip(m, now);
   if (tone === "bad") return "bad";
   return machineProblem(m, broken) !== null || (tone === "need" && text !== "busy") ? "need" : null;
+}
+
+/** A machine's update in its quiet line: "retrying update in 4m", "behind"; null when it has nothing to say. */
+export function machineUpdateNote(m: Pick<Machine, "status" | "label" | "update">, now: number): string | null {
+  return updateRetry(m, now)?.short ?? (m.update?.status === "behind" ? "behind" : null);
 }
 
 /** "updating to 1a2b3c4d5e6f · 3m" while an update runs on the machine; else null. */

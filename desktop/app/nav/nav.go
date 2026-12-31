@@ -384,7 +384,7 @@ func T3WebURL(publicURL, raw string) (string, error) {
 }
 
 // AlertPath validates the app path a native notification click opens:
-// /tasks/<n>, /trees/<n>, /schedules/<n>, /settings and /?inbox, exactly
+// /tasks/<n>, /trees/<n>, /schedules/<n>, /machines/<n>/settings, /settings and /?inbox, exactly
 // (no query or fragment; historical /sessions and #answer paths are
 // rejected). It returns p unchanged when allowed.
 func AlertPath(p string) (string, bool) {
@@ -394,6 +394,11 @@ func AlertPath(p string) (string, bool) {
 	}
 	for _, prefix := range []string{"/tasks/", "/trees/", "/schedules/"} {
 		if n, ok := strings.CutPrefix(p, prefix); ok && taskNum.MatchString(n) {
+			return p, true
+		}
+	}
+	if n, ok := strings.CutPrefix(p, "/machines/"); ok {
+		if n, ok = strings.CutSuffix(n, "/settings"); ok && taskNum.MatchString(n) {
 			return p, true
 		}
 	}

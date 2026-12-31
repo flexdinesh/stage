@@ -9,7 +9,7 @@ import (
 )
 
 // Notice is one change that may notify. Exactly one of Task, Session, Ready,
-// Completed and Schedule is set.
+// Completed, Schedule and Update is set.
 type Notice struct {
 	Task    *TaskChange
 	Session *SessionChange
@@ -20,6 +20,7 @@ type Notice struct {
 	// agent. A person's own completion never notifies.
 	Completed int64
 	Schedule  *ScheduleRun
+	Update    *UpdateBlocked
 	// At is when a harness observed the change (zero: now).
 	At time.Time
 }
@@ -52,6 +53,13 @@ type ScheduleRun struct {
 	ScheduleID int64
 	Outcome    string
 	TaskID     *int64
+}
+
+// UpdateBlocked is a worker that cannot update until the user fixes Summary
+// (workerchan.Blocker).
+type UpdateBlocked struct {
+	MachineID int64
+	Summary   string
 }
 
 // TaskNotifiable: a task transition into needs_input or failed notifies. A

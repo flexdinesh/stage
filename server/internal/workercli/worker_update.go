@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
@@ -41,27 +43,63 @@ func commits(ctx context.Context, e cli.Env, d install.Deps) install.Commits {
 // build runs: a service manager starts the worker with a minimal PATH.
 func workerBuild(env cli.Env, tools toolpath.Tools, managed bool) workerchan.Build {
 	b := workerchan.Build{Identity: buildinfo.Identity, Version: buildinfo.Version, Commit: buildinfo.Revision(), Channel: workerchan.ChannelOf(buildinfo.Version)}
-	rec := install.Lookup(env.InstallDeps(), env.Executable)
+	d := env.InstallDeps()
+	rec := install.Lookup(d, env.Executable)
 	if rec == nil || rec.Mode != install.ModeWorker {
-		b.Reason = "This worker's stage binary was not installed by the Stage installer: update it the way it was installed."
+		b.Block(workerchan.NewBlocker("not installed by the Stage installer",
+			"This worker's stage binary was not installed by the Stage installer: update it the way it was installed.", ""))
 		return b
 	}
 	b.Channel, b.Mode = rec.Channel, rec.Mode
 	if !managed {
-		b.Reason = fmt.Sprintf("The worker runs in the foreground: run `%s worker update` on that machine, then restart it.", rec.CLIName)
+		b.Block(workerchan.NewBlocker("the worker runs in the foreground",
+			"The worker runs in the foreground, so Stage cannot restart it on a new version.",
+			fmt.Sprintf("Restart the worker after you run `%s worker update`", rec.CLIName)))
 		return b
 	}
+	need := uint64(stableSpace)
 	if rec.Channel == workerchan.ChannelDev {
-		for _, cmd := range []string{"git", "mise"} {
-			if !hasTool(tools, cmd) {
-				b.Reason = fmt.Sprintf("Stage Dev updates build from source and need %s, which the worker cannot find on this machine.", cmd)
+		need = devSpace
+		for _, tool := range []struct{ cmd, fix string }{
+			{"git", "Install git with this machine's package manager"},
+			{"mise", "Install mise with `curl https://mise.run | sh`"},
+		} {
+			if !hasTool(tools, tool.cmd) {
+				b.Block(workerchan.NewBlocker(tool.cmd+" is missing",
+					fmt.Sprintf("Stage Dev updates build from source and need %s, which the worker cannot find on this machine.", tool.cmd), tool.fix))
 				return b
 			}
+		}
+	}
+	root := install.RootFor(d.Platform, d.Identity)
+	if errors.Is(syscall.Access(root, accessWrite), syscall.EACCES) {
+		b.Block(workerchan.NewBlocker("no permission to write to its install folder",
+			fmt.Sprintf("The worker cannot write to %s, where it is installed.", root),
+			fmt.Sprintf("Make the folder yours again with `sudo chown -R \"$(id -un)\" %s`", shellQuote(root))))
+		return b
+	}
+	if d.FreeSpace != nil {
+		if free, err := d.FreeSpace(root); err == nil && free < need {
+			b.Block(workerchan.NewBlocker("not enough disk space",
+				fmt.Sprintf("%d MiB are free on this machine's disk and an update needs %d MiB.", free>>20, need>>20), "Free some disk space"))
+			return b
 		}
 	}
 	b.Updatable = true
 	return b
 }
+
+// Free space an update needs: a download with its unpacked copy, or a
+// source build. The installer checks the exact size again.
+const (
+	stableSpace = 128 << 20
+	devSpace    = 512 << 20
+)
+
+// accessWrite is access(2)'s W_OK.
+const accessWrite = 2
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // hasTool reports whether tools finds cmd, looking again for one installed
 // after the worker started.
@@ -128,11 +166,28 @@ func runWorkerUpdate(ctx context.Context, env cli.Env, configPath, to string, ch
 		}
 		return cli.Usagef("worker update: --to %q: this %s installation takes %s", to, rec.Channel, want)
 	}
+	// The failing installer, here or in a child process, writes its reason.
+	result, err := os.CreateTemp(dir, ".update-result-*.json")
+	if err != nil {
+		return err
+	}
+	result.Close()
+	defer os.Remove(result.Name())
 	r := workerchan.UpdateRecord{Target: to, Channel: rec.Channel, State: workerchan.UpdateRunning, Check: check, StartedAt: time.Now().UTC(), PID: os.Getpid()}
 	if err := worker.WriteUpdate(dir, r); err != nil {
 		return err
 	}
-	var err error
+	if err := os.Setenv(install.ResultEnv, result.Name()); err != nil {
+		return err
+	}
+	defer os.Unsetenv(install.ResultEnv)
+	getenv := env.Getenv
+	env.Getenv = func(key string) string {
+		if key == install.ResultEnv || getenv == nil {
+			return os.Getenv(key)
+		}
+		return getenv(key)
+	}
 	if rec.Channel == workerchan.ChannelDev {
 		err = runDevUpdate(ctx, env, d, rec, to, check)
 	} else {
@@ -151,6 +206,9 @@ func runWorkerUpdate(ctx context.Context, env cli.Env, configPath, to string, ch
 		r.State, r.Message = workerchan.UpdateFailed, fmt.Sprintf("the update exited %d", code)
 		if err != nil && !isExit(err) {
 			r.Message = err.Error()
+		}
+		if why := install.ReadResult(result.Name()); why != nil {
+			r.Message, r.Fix = why.Message, why.Fix
 		}
 	}
 	if detached {

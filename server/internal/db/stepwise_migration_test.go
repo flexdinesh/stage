@@ -173,6 +173,36 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	105: {{"goals are gone", seedV0058Machines, func(t *testing.T, pool *sqlite.DB) {
 		wantRows(t, pool, `SELECT count(*) FROM sqlite_master WHERE name LIKE 'goal%'`, "0")
 	}}},
+	106: {{"entries, receipts and saved filters kept; existing machines and keys keep their policy", seedV0032(v0106Seed...), checkV0106UpdateAlerts}},
+}
+
+// v0106Seed has an entry with a receipt and a scope, saved filters, a machine
+// and enrollment keys with and without a policy.
+var v0106Seed = []string{
+	`INSERT INTO machines(id,label) VALUES(2,'worker')`,
+	`INSERT INTO task_trees(id,title) VALUES(9,'Ship')`,
+	`INSERT INTO notifications(id,event,title,url,tree_id) VALUES(41,'tree_completed','Ship','/trees/9',9)`,
+	`INSERT INTO notification_recipients(notification_id,user_id) VALUES(41,1)`,
+	`INSERT INTO notification_scopes(notification_id,team_id,visibility) VALUES(41,1,'team')`,
+	`UPDATE notification_preferences SET notify_events='["failed"]' WHERE user_id=1`,
+	`INSERT INTO enrollment_keys(id,secret_hash,created_by_user_id,update_policy) VALUES(1,randomblob(32),1,''),(2,randomblob(32),1,'off')`,
+}
+
+func checkV0106UpdateAlerts(t *testing.T, pool *sqlite.DB) {
+	wantRows(t, pool, `SELECT id,event,url,tree_id FROM notifications`, "41|tree_completed|/trees/9|9")
+	wantRows(t, pool, `SELECT notification_id,user_id FROM notification_recipients`, "41|1")
+	wantRows(t, pool, `SELECT notification_id,team_id FROM notification_scopes`, "41|1")
+	wantRows(t, pool, `SELECT notify_events FROM notification_preferences WHERE user_id=1`, `["failed","update_blocked"]`)
+	wantRows(t, pool, `SELECT update_policy,update_alert FROM machines WHERE id=2`, "notify|")
+	wantRows(t, pool, `SELECT id,update_policy FROM enrollment_keys ORDER BY id`, "1|notify", "2|off")
+	// IDs never repeat, the check holds, and receipts still follow the entry.
+	mustExec(t, pool, `DELETE FROM notifications WHERE id=41`)
+	wantRows(t, pool, `SELECT count(*) FROM notification_recipients`, "0")
+	wantRows(t, pool, `SELECT count(*) FROM notification_scopes`, "0")
+	mustExec(t, pool, `INSERT INTO notifications(event,title,url) VALUES('update_blocked','box','/machines/2/settings')`)
+	wantRows(t, pool, `SELECT id FROM notifications`, "42")
+	mustFail(t, pool, "unknown event", `INSERT INTO notifications(event,title,url) VALUES('settled','t','/')`)
+	wantRows(t, pool, `PRAGMA foreign_key_check`)
 }
 
 var v0100StopSeed = []string{

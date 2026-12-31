@@ -396,7 +396,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	}
 	s.Channels.SetHarnessKinds(s.registry().Kinds())
 	if s.Updates == nil {
-		s.Updates = NewUpdates(s.Store, s.Channels, updates.Build{}, nil, s.log)
+		s.Updates = NewUpdates(s.Store, s.Channels, updates.Build{}, nil, nil, s.log)
 	}
 	if s.Engine != nil {
 		s.Engine.Coordinator.SetFleet(fleet{s})

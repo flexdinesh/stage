@@ -20,6 +20,10 @@ import {
   shortRef,
   targetHint,
   rowUpdateAction,
+  problemText,
+  updateNeedsUser,
+  updateProblem,
+  updateRetry,
   updateView,
 } from "../src/lib/machines.ts";
 
@@ -165,6 +169,41 @@ test("a machine's row offers its update unless the policy is Off, it is away or 
   assert.equal(rowUpdateAction(m({ policy: "auto" }, cannot)), "fix");
   assert.equal(rowUpdateAction(m({ policy: "notify" }, cannot)), null);
   assert.equal(rowUpdateAction(m({}, { update: null })), null);
+});
+
+const diskFull = { summary: "not enough disk space", message: "120 MiB are free.", fix: "Free some disk space" };
+const inMinutes = (n) => new Date(NOW + n * 60_000).toISOString();
+
+test("an update Stage retries says when and asks for nothing", () => {
+  const retry = { at: inMinutes(4), attempt: 2, attempts: 6 };
+  const problem = { summary: "couldn't download from GitHub", message: "Cannot reach GitHub." };
+  const m = { status: "online", label: "desk", build: devBuild, update: upd({ policy: "auto", last: updateRun("failed"), problem, retry }) };
+  const v = updateView(m, NOW);
+  assert.equal(v.line, "Couldn't download from GitHub. Trying again in 4 minutes.");
+  assert.deepEqual([v.tone, v.canUpdate], ["idle", true]);
+  assert.equal(updateRetry(m, NOW).detail, "Try 2 of 6. desk keeps running its version until then.");
+  assert.equal(updateRetry(m, NOW + 3.5 * 60_000).when, "Trying again in 1 minute.");
+  assert.equal(updateRetry(m, NOW + 5 * 60_000).when, "Trying again now.");
+  assert.deepEqual([updateProblem(m), updateNeedsUser(m), rowUpdateAction(m)], [null, null, null]);
+  assert.equal(updateRetry({ ...m, status: "offline" }, NOW), null);
+});
+
+test("a stuck update needs the user under Auto or once it was tried, and points at its fix", () => {
+  const m = (update, build = {}) => ({ status: "online", label: "desk", build: { ...devBuild, updatable: false, ...build }, update: upd({ problem: diskFull, ...update }) });
+  assert.equal(updateNeedsUser(m({ policy: "auto" })), diskFull);
+  assert.equal(rowUpdateAction(m({ policy: "auto" })), "fix");
+  // Nobody asked for this update: its settings explain, nothing calls for attention.
+  assert.deepEqual([updateNeedsUser(m({ policy: "notify" })), updateProblem(m({ policy: "notify" }))], [null, diskFull]);
+  assert.equal(updateNeedsUser(m({ policy: "notify", last: updateRun("failed") }, { updatable: true })), diskFull);
+  // A retry the user started replaces the problem.
+  assert.equal(updateProblem(m({ policy: "auto", last: updateRun("running") })), null);
+});
+
+test("a problem's fix leads into its command", () => {
+  assert.deepEqual(problemText({ summary: "mise is missing", message: "Needs mise.", fix: "Install mise with", command: "curl x | sh" }),
+    { title: "Mise is missing", message: "Needs mise.", fix: "Install mise with:" });
+  assert.equal(problemText(diskFull).fix, "Free some disk space.");
+  assert.equal(problemText({ summary: "a", message: "b" }).fix, null);
 });
 
 test("update view: a running update hides the actions; a failed run of the target is named", () => {

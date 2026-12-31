@@ -267,6 +267,11 @@ authenticating proxy: [runtime.md](runtime.md#request-origin-policy)).
 | 12 | the new version did not start; rolled back |
 | 13 | the new version did not start; kept (migrated), see [recovery](#recovery) |
 
+With `STAGE_INSTALL_RESULT=FILE` set, `stage install`, `stage update` and
+`install-dev.sh` also write their result to `FILE` as JSON, on failure always
+with `code`, `message` and `fix`. A worker update reads its reason there
+([runtime.md](runtime.md#worker-updates)).
+
 The three CLI commands accept `--json` and print one result document
 (`{ok, code, message, fix, version, previous, mode, changed, service, workerService, desktop, cli, link, app, backup, notes, warnings, logTail, retained}`).
 `service` is `restarted`, `started` or `start-failed` (fresh headless

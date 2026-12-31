@@ -476,6 +476,27 @@ func printWorkerStatus(w io.Writer, st worker.Status, name string) {
 	} else if c.Joined {
 		cli.KV(w, "process", "%s %s", cli.ToneWarn.Paint("not running"), cli.Dim("("+name+" worker service start, or "+name+" worker run)"))
 	}
+	if u := st.Update; u != nil {
+		target := shortTarget(u.Target)
+		if u.State == workerchan.UpdateRunning {
+			cli.KV(w, "update", "%s %s", cli.ToneWarn.Paint("installing"), target)
+			return
+		}
+		cli.KV(w, "last update", "%s: %s", cli.ToneBad.Paint(target+" failed"), u.Message)
+		if u.Fix != "" {
+			cli.KV(w, "fix", "%s", u.Fix)
+		}
+		cli.KV(w, "retry with", "%s %s", cli.CmdText(name+" worker update"), cli.Dim("(log: "+filepath.Join(worker.Dir(c.Path), worker.UpdateLog)+")"))
+	}
+}
+
+// shortTarget is an update target as people read it: a version, or the
+// start of a commit.
+func shortTarget(to string) string {
+	if len(to) == 40 {
+		return to[:7]
+	}
+	return to
 }
 
 // workerTone is a joined worker's heading tone: ok when the server reports

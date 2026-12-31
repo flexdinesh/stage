@@ -239,7 +239,7 @@ Usage:
                                       commit of main (Stage Dev worker); --check runs mise run check
   stage machine policy ID off|notify|auto
                                       a remote machine's update policy: auto updates a worker that is
-                                      behind the main server when it connects (default notify)
+                                      behind the main server when it connects (new machines: auto)
   stage version [--json]              this binary: version, identity, commit, API version, schema, engines,
                                       and its installation (mode, location) when installed
   stage licenses                      the licenses of the third-party software in Stage

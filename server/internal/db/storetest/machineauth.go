@@ -19,6 +19,7 @@ func init() {
 	register("AuthenticateMachineRejectsWrongTokens", caseAuthenticateMachineRejectsWrongTokens)
 	register("RenameMachine", caseRenameMachine)
 	register("SetMachineUpdatePolicy", caseSetMachineUpdatePolicy)
+	register("MachineUpdateAlert", caseMachineUpdateAlert)
 	register("MachineColors", caseMachineColors)
 	register("TeamMachineColors", caseTeamMachineColors)
 	register("MachineFormFactor", caseMachineFormFactor)
@@ -175,6 +176,31 @@ func caseRenameMachine(t *testing.T, open Factory) {
 	}
 }
 
+// caseMachineUpdateAlert: each target is told once, and again after the
+// alert was cleared.
+func caseMachineUpdateAlert(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	worker := pairMachine(t, s, ctx, "worker").MachineID
+	for i, step := range []struct {
+		target string
+		told   bool
+	}{{"", false}, {"1.2.0", true}, {"1.2.0", false}, {"1.3.0", true}, {"", true}, {"1.3.0", true}} {
+		told, err := s.SetMachineUpdateAlert(ctx, worker, step.target)
+		if err != nil || told != step.told {
+			t.Fatalf("step %d (%q): told %v, %v", i, step.target, told, err)
+		}
+		if m, err := s.GetMachineInfo(ctx, worker); err != nil || m.UpdateAlert != step.target {
+			t.Fatalf("step %d: stored %q, %v", i, m.UpdateAlert, err)
+		}
+	}
+	if err := s.RemoveMachine(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	if told, err := s.SetMachineUpdateAlert(ctx, worker, "1.4.0"); err != nil || told {
+		t.Fatalf("removed machine: told %v, %v", told, err)
+	}
+}
+
 func caseSetMachineUpdatePolicy(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	worker := pairMachine(t, s, ctx, "worker").MachineID
@@ -190,13 +216,13 @@ func caseSetMachineUpdatePolicy(t *testing.T, open Factory) {
 		}
 		return got
 	}
-	if got := policies(); got[db.LocalMachine] != db.UpdatePolicyNotify || got[worker] != db.UpdatePolicyNotify {
+	if got := policies(); got[db.LocalMachine] != db.UpdatePolicyNotify || got[worker] != db.UpdatePolicyAuto {
 		t.Fatalf("default policies %v", got)
 	}
-	if err := s.SetMachineUpdatePolicy(ctx, worker, db.UpdatePolicyAuto); err != nil {
+	if err := s.SetMachineUpdatePolicy(ctx, worker, db.UpdatePolicyOff); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := s.GetMachineInfo(ctx, worker); err != nil || m.UpdatePolicy != db.UpdatePolicyAuto {
+	if m, err := s.GetMachineInfo(ctx, worker); err != nil || m.UpdatePolicy != db.UpdatePolicyOff {
 		t.Fatalf("worker policy %q, %v", m.UpdatePolicy, err)
 	}
 	if got := policies(); got[db.LocalMachine] != db.UpdatePolicyNotify {
@@ -210,7 +236,7 @@ func caseSetMachineUpdatePolicy(t *testing.T, open Factory) {
 			t.Fatalf("policy %q: %v", bad, err)
 		}
 	}
-	if m, _ := s.GetMachineInfo(ctx, worker); m.UpdatePolicy != db.UpdatePolicyAuto {
+	if m, _ := s.GetMachineInfo(ctx, worker); m.UpdatePolicy != db.UpdatePolicyOff {
 		t.Fatalf("policy after rejected values %q", m.UpdatePolicy)
 	}
 	if err := s.SetMachineUpdatePolicy(ctx, 99, db.UpdatePolicyAuto); !errors.Is(err, db.ErrNotFound) {

@@ -2,7 +2,10 @@ package worker_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -82,6 +85,13 @@ func startUpdateWorker(t *testing.T, mode string) (*mainServer, worker.Config, s
 	cfgPath := filepath.Join(t.TempDir(), "w", worker.DirName, worker.ConfigFile)
 	c, err := worker.Join(ctx, worker.JoinOptions{Link: p.Link, ConfigPath: cfgPath})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if joined := m.machine(c.MachineID); joined.Update == nil || joined.Update.Policy != updates.PolicyAuto {
+		t.Fatalf("a new machine does not update itself: %+v", joined.Update)
+	}
+	// The tests turn auto on once they looked at the worker.
+	if _, err := cl.SetMachineUpdatePolicy(ctx, c.MachineID, updates.PolicyNotify); err != nil {
 		t.Fatal(err)
 	}
 	u := &stubUpdater{commit: oldCommit}
@@ -176,6 +186,34 @@ func TestWorkerUpdate(t *testing.T) {
 	}
 	finished := time.Now().UTC()
 	r.State, r.FinishedAt = workerchan.UpdateSucceeded, &finished
+	// A failure only the user can fix is explained and notified once.
+	failed := *r
+	failed.State, failed.Exit, failed.Message, failed.Fix = workerchan.UpdateFailed, 7, "mise is required", "install mise with `curl https://mise.run | sh`"
+	if err := worker.WriteUpdate(dir, failed); err != nil {
+		t.Fatal(err)
+	}
+	var inbox struct {
+		Notifications []struct{ Event, Title, URL string }
+	}
+	eventually(t, "blocked update reported", func() bool {
+		got = m.machine(c.MachineID)
+		res, err := http.Get(m.url + "/api/notifications")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if err := json.NewDecoder(res.Body).Decode(&inbox); err != nil {
+			t.Fatal(err)
+		}
+		return got.Update.Problem != nil && len(inbox.Notifications) > 0
+	})
+	if p := got.Update.Problem; got.Update.Retry != nil || p.Summary != "mise is missing" || p.Command != "curl https://mise.run | sh" {
+		t.Fatalf("problem %+v retry %+v", p, got.Update.Retry)
+	}
+	if n := inbox.Notifications; len(n) != 1 || n[0].Event != "update_blocked" || n[0].Title != "box can't update: mise is missing" ||
+		n[0].URL != fmt.Sprintf("/machines/%d/settings", c.MachineID) {
+		t.Fatalf("inbox %+v", n)
+	}
 	u.mu.Lock()
 	u.commit = mainCommit
 	u.mu.Unlock()

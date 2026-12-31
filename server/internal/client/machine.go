@@ -92,6 +92,19 @@ type MachineUpdate struct {
 		Exit       int        `json:"exit"`
 		Message    string     `json:"message,omitempty"`
 	} `json:"last"`
+	// Problem keeps a behind worker from Target (nil: none known).
+	Problem *struct {
+		Summary string `json:"summary"`
+		Message string `json:"message"`
+		Fix     string `json:"fix,omitempty"`
+		Command string `json:"command,omitempty"`
+	} `json:"problem,omitempty"`
+	// Retry is Stage's next own try (nil: the problem needs the user).
+	Retry *struct {
+		At       time.Time `json:"at"`
+		Attempt  int       `json:"attempt"`
+		Attempts int       `json:"attempts"`
+	} `json:"retry,omitempty"`
 }
 
 // Pairing is POST /api/machines/pairings.

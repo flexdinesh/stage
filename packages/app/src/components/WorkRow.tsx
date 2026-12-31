@@ -1,17 +1,18 @@
 // The one list row of tasks, trees and schedules (DESIGN.md "Work row"): what and where, the title, its status, then
 // where it runs, and one action slot. Every kind fills the same slots, so each is in the same place in every list.
 import { type ReactNode } from "react";
-import { IconCommand, IconRepeat, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconCommand, IconMachines, IconRepeat, IconTaskKind, IconTree } from "./icons.tsx";
 import { Row, RowList, Skeleton, SkeletonBar, cx, rowHoverClass, rowLiftClass, rowTipClass } from "./ui.tsx";
 
-/** `session`: one no task owns (the inbox only). */
-export type WorkKind = "task" | "tree" | "schedule" | "session";
+/** `session`: one no task owns, and `machine`: a worker's update (the inbox only). */
+export type WorkKind = "task" | "tree" | "schedule" | "session" | "machine";
 
 const KIND: Record<WorkKind, { word: string; icon: ReactNode }> = {
   task: { word: "Task", icon: <IconTaskKind size={12} /> },
   tree: { word: "Tree", icon: <IconTree size={12} /> },
   schedule: { word: "Schedule", icon: <IconRepeat size={12} /> },
   session: { word: "Session", icon: <IconCommand size={12} /> },
+  machine: { word: "Machine", icon: <IconMachines size={12} /> },
 };
 
 /** The slot's main action (a button's class): one width in every row, so both its edges line up down a list. */

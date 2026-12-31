@@ -17,10 +17,13 @@ type Machine struct {
 // reported, and its active connections.
 type MachineInfo struct {
 	Machine
-	CreatedAt     time.Time
-	LastSeenAt    *time.Time
-	Version       string
-	UpdatePolicy  string // worker update policy: off, notify or auto (migration 0058)
+	CreatedAt    time.Time
+	LastSeenAt   *time.Time
+	Version      string
+	UpdatePolicy string // worker update policy: off, notify or auto (migration 0058)
+	// UpdateAlert is the update target its owner was last told needs them
+	// ("" none; migration 0106).
+	UpdateAlert   string
 	OS            string // macos, linux or other; "" unknown (migration 0076)
 	CLI           string // the Stage CLI name its worker last reported; "" unknown (migration 0077)
 	Color         string // effective preset, including any override
@@ -133,7 +136,7 @@ type Machines interface {
 	// ColorsForUpdate serializes new assignments within the team and lists
 	// its nonremoved machines' effective colors.
 	ColorsForUpdate(ctx context.Context, teamID int64) ([]string, error)
-	// InsertMachine adds a remote machine with its original automatic color
+	// InsertMachine adds a remote machine on the auto update policy, with its original automatic color
 	// and host fingerprint ("" when none), heard from now.
 	InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint, autoColor string) (int64, error)
 	// Removed lists removed remote machines, most recently removed first
@@ -171,6 +174,9 @@ type Machines interface {
 	// SetUpdatePolicy sets the update policy of a machine not removed;
 	// false when none.
 	SetUpdatePolicy(ctx context.Context, id int64, policy string) (bool, error)
+	// SetUpdateAlert records the update target the machine's owner is told
+	// about; false when it already was that (or the machine is gone).
+	SetUpdateAlert(ctx context.Context, id int64, target string) (bool, error)
 	// InsertEnrollmentKey adds an enrollment key (expiresAt and maxUses nil:
 	// never and unlimited).
 	InsertEnrollmentKey(ctx context.Context, hash []byte, label string, createdBy int64, expiresAt *time.Time, maxUses *int64, updatePolicy string) (int64, error)

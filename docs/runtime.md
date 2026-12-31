@@ -671,7 +671,7 @@ main server through its [agent gateway](#agent-gateway).
 | `stage worker join <link> [--label L]` | Redeems the pairing link's code (`POST /api/worker/join`) and writes the worker config. It sends the host fingerprint ([ADR 0032](adr/0032-machine-identity.md)), so a host that left gets its removed machine back ("Rejoined … as machine N"); a host still joined is refused (`machine_active`). Idempotent ([ADR 0034](adr/0034-unattended-workers.md)): already joined to the same server with a working token, it exits 0 without using the code ("Already joined"; unverified with a warning when the server does not answer); a revoked token drops the local config and joins again; joined to another server, it refuses (`stage worker leave` first). Refuses before redeeming the code while this identity's server service is installed (exit 7, `stage service uninstall` first: the worker service could not start, [service.md](service.md#worker-service)). Plain `http://` links are accepted (LAN and loopback mains); outside loopback and Tailscale (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`, `*.ts.net`) a successful join says on stderr that the connection is not encrypted ([ADR 0002](adr/0002-machines-and-workers.md#5-security-model)). |
 | `stage worker join <server-url> --key-file F [--id ID] [--wait D] [--label L]` | The same with an [enrollment key](api/machines.md#enrollment-keys) read from a file (never argv), for init scripts and container start commands; `STAGE_JOIN_URL`, `STAGE_JOIN_KEY_FILE` and `STAGE_WORKER_ID` stand in for the URL and flags. The fingerprint comes from `--id` (a pod name, an instance id: the id alone names the machine), else the OS machine id, else the worker dir's `host-id` file. A key join may rotate the token of a joined machine whose worker channel is not live (`rotated`); while it is live, the join retries `machine_active` with backoff for up to `--wait` (default 90s), then fails. |
 | `stage worker run [--listen ADDR] [--local-harnesses]` | The foreground worker: holds the worker dir, serves the [agent gateway](#agent-gateway), connects the channel and reconnects until stopped. Over the channel it serves this machine's adapters, fs/process work and connection setup (`remote.Host`, `workersetup`; harness credentials by kind and key in schema-2 `credentials.json` beside the config, `0600`; known schema-1 entries upgrade atomically on first use). Its [machine profile](#machine-profile-and-hosted-harnesses) decides whether hosted harnesses (Claude Code, Codex) may run here: the worker service always, a foreground worker with `--local-harnesses` or `STAGE_LOCAL_HARNESSES=1`, a container never; it logs `machine profile` with `localHarnesses=on|off` at start. Harness options (`T3_FAKE`, `T3_FAKE_SEED`, `T3_BIN`) come from its environment: the managed worker reads them only from `worker.env`. Connections are set up in Machines, or on the machine with `stage worker harness`; the T3 admin token, like the T3 token, stays in `credentials.json`. |
-| `stage worker status` | Config, the server's view of this machine and the running process, with the same plain `http://` warning as `join` (not in `--json`, which has the URL). Exit 0 the server says online, 1 not online (or unreachable, or an invalid config), 4 not joined, 7 revoked. |
+| `stage worker status` | Config, the server's view of this machine, the running process and, when the last update failed, why, its fix and the retry command, with the same plain `http://` warning as `join` (not in `--json`, which has the URL). Exit 0 the server says online, 1 not online (or unreachable, or an invalid config), 4 not joined, 7 revoked. |
 | `stage worker leave [--local]` | Removes this machine on the main server (`POST /api/worker/leave`), then deletes the local config and state. A revoked token counts as already removed. `--local` only deletes locally. |
 | `stage worker harness [list] \| KIND status\|set\|run\|disconnect [--wait D]` | This machine's own harness setup with its machine token (`/api/worker/harnesses...`, [ADR 0034](adr/0034-unattended-workers.md)), the same fields and actions as `stage harness`: a boot script connects harnesses after `join`. `--wait` retries `machine_offline` and `machine_setup_starting` with backoff (1s to 10s); `run --if-disconnected` skips a connected harness; `FIELD=@FILE` reads a value from a file. |
 | `stage worker update [--to VERSION\|SHA] [--check]` | Updates this worker's installation ([worker updates](#worker-updates)). Stable: `stage update --version` (default the latest release). Stage Dev: fetches `scripts/install-dev.sh` at the commit and runs it in this install's mode (default `main`'s newest commit; `--check` runs `mise run check` first). Records the run in `update.json`. Exits with the installer's codes ([install.md](install.md#exit-codes)); 3 while another update runs. |
@@ -763,14 +763,18 @@ the other.
 
 ### Worker updates
 
-[ADR 0015](adr/0015-worker-updates.md). The worker reports its build in
+[ADR 0015](adr/0015-worker-updates.md) and
+[ADR 0045](adr/0045-worker-update-recovery.md). The worker reports its build in
 every `ready` (`build`: `identity`, `version`, `commit`, `channel`,
-`mode`, `updatable`, `reason`, `lastUpdate`) and advertises
+`mode`, `updatable`, `reason`, `blocker`, `lastUpdate`) and advertises
 `worker.update`. Only an installer install run by the worker service is
 `updatable`; a Stage Dev one also needs `git` and `mise`, searched like
 harness CLIs: the service's `PATH`, the login shell's, then common install
-dirs. The updater runs with that same `PATH`. `reason` names the fix
-otherwise.
+dirs. The updater runs with that same `PATH`. The install root must be
+writable and its disk have 128 MiB free (512 MiB for a source build).
+Otherwise `reason` says why, and `blocker` (`{summary, message, fix,
+command}`) adds how to fix it. A live channel looks again every minute and
+sends a new `ready` when the answer changes.
 
 The main server suppresses the update capability of legacy workers that
 report `desktop` or `headless`. Their installers would fetch the full
@@ -785,9 +789,10 @@ instructions](install.md#move-an-existing-worker) until they run Stage Worker.
   child of it would die. Errors: `update_unavailable` (with `reason`),
   `invalid_update_target`, `update_running`.
 - **`update.json`** (`0600`, worker dir): `{target, channel, state, check,
-  startedAt, finishedAt, exit, message, logTail, pid}`; `state` is
+  startedAt, finishedAt, exit, message, fix, logTail, pid}`; `state` is
   `running`, `succeeded`, `failed` (any other exit) or `rolled_back` (exit
-  12). A running record whose process is gone, or that recorded no
+  12). `message` and `fix` come from the installer's result
+  ([install.md](install.md#exit-codes)). A running record whose process is gone, or that recorded no
   process within 2 minutes, reads as failed. A live channel checks it
   every 5s and sends a new `ready` when it changes, so the main server
   sees the result after the restart. Until that first report (at most 30s)
@@ -796,7 +801,12 @@ instructions](install.md#move-an-existing-worker) until they run Stage Worker.
   build with the main server's own (fixed for the process: nothing polls)
   when it becomes ready, when its policy changes and when machines are
   read, and sends `worker.update` under the `auto` policy
-  ([api/machines.md](api/machines.md#machines)). Release and commit lookups use GitHub's API
+  ([api/machines.md](api/machines.md#machines)). `plan.go` decides what
+  follows a failure by its exit code: exits 3, 10 and 11 and an interrupted
+  run are tried again after 1, 5, 15, 30 and 60 minutes, an unknown one once
+  after a minute, the rest not. What is left for the user raises
+  `update_blocked`. Retries are kept in memory and start again with the
+  process. Release and commit lookups use GitHub's API
   anonymously (`GH_TOKEN` or `GITHUB_TOKEN` when set); a failure reads as
   `unknown`. Containers know their commit only when built with the
   `STAGE_COMMIT` build arg (`mise run up` passes it).

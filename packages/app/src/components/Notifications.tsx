@@ -522,7 +522,7 @@ function ToastView({ n, onDismiss }: { n: Notification; onDismiss: () => void })
         void navigate(notificationPath(n));
       }}
     >
-      View
+      {n.event === "update_blocked" ? "See the fix" : "View"}
     </Button>
   );
 }

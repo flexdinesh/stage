@@ -76,9 +76,15 @@ type Options struct {
 	Hub    Hub
 	// Policy reads a machine's update policy.
 	Policy func(ctx context.Context, machineID int64) (string, error)
+	// Alert records that machineID's auto update to target needs the user
+	// because of why, or, with a nil why, that the machine is up to date.
+	// It runs again for the same target; the user is told once.
+	Alert  func(ctx context.Context, machineID int64, target string, why *workerchan.Blocker) error
 	Logger *slog.Logger
 	// Now is the clock (tests).
 	Now func() time.Time
+	// After runs fn once d passed, unless stop is called first (tests).
+	After func(d time.Duration, fn func()) (stop func())
 }
 
 // callTimeout bounds a worker.update call (the worker answers once its
@@ -102,8 +108,8 @@ type Service struct {
 	stableFailed time.Time
 	// compares caches commit comparisons by base and head.
 	compares map[[2]string]string
-	// sent is the target auto sent each machine in this process.
-	sent map[int64]string
+	// progress is what this process did about each machine that is behind.
+	progress map[int64]*progress
 	// started are updates workers accepted and have not reported yet.
 	started map[int64]startedUpdate
 }
@@ -128,7 +134,13 @@ func New(o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	s := &Service{o: o, compares: map[[2]string]string{}, sent: map[int64]string{}, started: map[int64]startedUpdate{}}
+	if o.After == nil {
+		o.After = func(d time.Duration, fn func()) func() {
+			t := time.AfterFunc(d, fn)
+			return func() { t.Stop() }
+		}
+	}
+	s := &Service{o: o, compares: map[[2]string]string{}, progress: map[int64]*progress{}, started: map[int64]startedUpdate{}}
 	if o.Hub != nil {
 		o.Hub.OnReady(func(id int64) { go s.Reconcile(context.Background(), id) })
 	}
@@ -355,6 +367,11 @@ func (s *Service) Send(ctx context.Context, machineID int64, req workerchan.Upda
 func (s *Service) LastUpdate(machineID int64, reported *workerchan.UpdateRecord) *workerchan.UpdateRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.lastUpdate(machineID, reported)
+}
+
+// lastUpdate is LastUpdate for a caller holding s.mu.
+func (s *Service) lastUpdate(machineID int64, reported *workerchan.UpdateRecord) *workerchan.UpdateRecord {
 	st, ok := s.started[machineID]
 	if !ok {
 		return reported
@@ -372,50 +389,4 @@ func sameRun(a, b *workerchan.UpdateRecord) bool {
 		return a == b
 	}
 	return a.StartedAt.Equal(b.StartedAt) && a.State == b.State
-}
-
-// Reconcile sends machineID's worker its target when its policy is auto,
-// it is behind and can update, the target was not sent in this process
-// and its last update was not a failed run of the same target.
-func (s *Service) Reconcile(ctx context.Context, machineID int64) {
-	if s.o.Hub == nil || s.o.Policy == nil {
-		return
-	}
-	ready, _ := s.o.Hub.Advertisement(machineID)
-	if ready == nil || ready.Build == nil {
-		return
-	}
-	policy, err := s.o.Policy(ctx, machineID)
-	if err != nil || policy != PolicyAuto {
-		return
-	}
-	b := ready.Build
-	a := s.Assess(ctx, b)
-	if a.Status != StatusBehind || !b.Updatable || a.Target == "" {
-		return
-	}
-	if last := b.LastUpdate; last != nil && last.Target == a.Target &&
-		(last.State == workerchan.UpdateRunning || last.State == workerchan.UpdateFailed || last.State == workerchan.UpdateRolledBack) {
-		return
-	}
-	s.mu.Lock()
-	if s.sent[machineID] == a.Target {
-		s.mu.Unlock()
-		return
-	}
-	s.sent[machineID] = a.Target
-	s.mu.Unlock()
-	log := s.o.Logger.With("machine", machineID, "target", a.Target)
-	err = s.Send(ctx, machineID, workerchan.UpdateRequest{To: a.Target})
-	switch {
-	case err == nil:
-		log.Info("worker auto update started")
-	case errors.Is(err, workerchan.ErrOffline), errors.Is(err, workerchan.ErrNegotiating):
-		// Not sent: the next ready tries again.
-		s.mu.Lock()
-		delete(s.sent, machineID)
-		s.mu.Unlock()
-	default:
-		log.Warn("worker auto update", "err", err)
-	}
 }

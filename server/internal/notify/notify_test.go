@@ -1006,3 +1006,34 @@ func TestScheduleRunNotifications(t *testing.T) {
 		t.Fatalf("schedule_started recorded while off: %+v", got)
 	}
 }
+
+// A blocked worker update opens the machine's settings, says what is wrong
+// in its title, and alerts with sound.
+func TestUpdateBlockedNotification(t *testing.T) {
+	n, store := newNotifier(t)
+	ctx := context.Background()
+	if err := store.RenameMachine(ctx, db.LocalMachine, "devbox"); err != nil {
+		t.Fatal(err)
+	}
+	blocked := workevent.Notice{Update: &workevent.UpdateBlocked{MachineID: db.LocalMachine, Summary: "mise is missing"}}
+	record(t, n, blocked)
+	rows := recorded(t, store, 0)
+	if len(rows) != 1 || rows[0].Event != db.EventUpdateBlocked || db.NotificationKey(rows[0]) != "machine:1" {
+		t.Fatalf("rows %+v", rows)
+	}
+	p := PayloadFor(rows[0], 1, "")
+	if p.Title != "devbox can't update: mise is missing" || p.Body != "Update needs you" || p.URL != "/machines/1/settings" || p.Tag != "machine-1" || p.Tier != TierNormal {
+		t.Fatalf("payload %+v", p)
+	}
+	groups, err := store.ListNotificationGroups(ctx, 10, nil, rows[0].ID, false)
+	if err != nil || len(groups) != 1 || groups[0].Key != "machine:1" {
+		t.Fatalf("groups %+v, %v", groups, err)
+	}
+	if _, err := store.SetNotifyEvents(ctx, []db.NotificationEvent{db.EventFailed}); err != nil {
+		t.Fatal(err)
+	}
+	record(t, n, blocked)
+	if got := recorded(t, store, rows[0].ID); len(got) != 0 {
+		t.Fatalf("recorded while off: %+v", got)
+	}
+}

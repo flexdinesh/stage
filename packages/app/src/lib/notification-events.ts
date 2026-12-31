@@ -5,14 +5,15 @@ import type { ChipTone } from "../components/ui/tone.tsx";
 import { taskPath, taskSessionPath } from "./taskSession.ts";
 
 /** What a notification is about. An identity-less row reads as a session's. */
-export type NotificationSubject = "task" | "tree" | "schedule" | "session";
+export type NotificationSubject = "task" | "tree" | "schedule" | "machine" | "session";
 
 const TASK_URL = /^\/tasks\/\d+(?:\/session)?$/;
-const SUBJECT_URL = /^\/(trees|schedules)\/\d+$/;
+const SUBJECT_URL = /^\/(?:(?:trees|schedules)\/\d+|machines\/\d+\/settings)$/;
 
 export function notificationSubject(n: Pick<Notification, "event" | "taskId" | "url">): NotificationSubject {
   if (n.event === "tree_completed") return "tree";
   if (n.event === "schedule_started" || n.event === "schedule_skipped") return "schedule";
+  if (n.event === "update_blocked") return "machine";
   // A deleted task's rows keep its URL.
   return n.taskId !== null || TASK_URL.test(n.url) ? "task" : "session";
 }
@@ -26,6 +27,7 @@ const LABELS: Record<NotificationEvent, string> = {
   schedule_started: "schedule started",
   schedule_skipped: "schedule skipped",
   done: "session finished",
+  update_blocked: "update needs you",
 };
 
 const TONES: Record<NotificationEvent, ChipTone> = {
@@ -37,6 +39,7 @@ const TONES: Record<NotificationEvent, ChipTone> = {
   schedule_started: "run",
   schedule_skipped: "idle",
   done: "done",
+  update_blocked: "need",
 };
 
 /** The event's chip copy. `done` is a session's finished run; on an older task row, the task's ("run finished"). */
@@ -48,7 +51,7 @@ export const notificationEventTone = (event: NotificationEvent): ChipTone => TON
 /** Where a row with no page of its own (a session no task owns, a deleted task) leads: the inbox itself. */
 export const INBOX_PATH = "/?inbox";
 
-/** Where a row opens: its task, tree or schedule (a deleted tree or schedule keeps its stored page), else the inbox. */
+/** Where a row opens: its task, tree or schedule (a deleted tree or schedule keeps its stored page), its machine's settings, else the inbox. */
 export function notificationPath(n: Pick<Notification, "event" | "taskId" | "treeId" | "scheduleId" | "url">): string {
   if (n.taskId !== null) return n.event === "needs_input" ? taskSessionPath(n.taskId) : taskPath(n.taskId);
   if (n.treeId !== null) return `/trees/${n.treeId}`;
@@ -89,6 +92,10 @@ export const NOTIFICATION_EVENT_GROUPS: readonly { title: string; note?: string;
   {
     title: "Untracked sessions",
     events: [{ event: "done", label: "Session finished", hint: "run finished" }],
+  },
+  {
+    title: "Machines",
+    events: [{ event: "update_blocked", label: "Update needs you", hint: "a worker can't update on its own" }],
   },
 ];
 

@@ -155,11 +155,11 @@ func TestMachinesListRenameRemove(t *testing.T) {
 		Build *struct{ Commit, Channel string } `json:"build"`
 	}
 	e.must("GET", fmt.Sprintf("/api/machines/%d", j.MachineID), nil, 200, &full)
-	if full.Update == nil || full.Update.Policy != "notify" || full.Update.Status != "unknown" || full.Update.Reason == "" || full.Build != nil {
+	if full.Update == nil || full.Update.Policy != "auto" || full.Update.Status != "unknown" || full.Update.Reason == "" || full.Build != nil {
 		t.Fatalf("offline update %+v build %+v", full.Update, full.Build)
 	}
-	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{"updatePolicy": "auto"}, 200, &full)
-	if full.Update.Policy != "auto" {
+	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{"updatePolicy": "notify"}, 200, &full)
+	if full.Update.Policy != "notify" {
 		t.Fatalf("policy %+v", full.Update)
 	}
 	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{"updatePolicy": "always"}, 400, nil)

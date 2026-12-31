@@ -204,6 +204,31 @@ func TestWorkerBuild(t *testing.T) {
 	if b := workerBuild(env, noMise, true); b.Updatable || !strings.Contains(b.Reason, "mise") || !noMise.refreshed {
 		t.Fatalf("no mise: %+v (looked again: %v)", b, noMise.refreshed)
 	}
+	if b := workerBuild(env, noMise, true); b.Blocker == nil || b.Blocker.Command == "" {
+		t.Fatalf("no mise: no command to fix it: %+v", b.Blocker)
+	}
+	deps := env.Install
+	env.Install = func() install.Deps {
+		d := deps()
+		d.FreeSpace = func(string) (uint64, error) { return 1 << 20, nil }
+		return d
+	}
+	if b := workerBuild(env, all, true); b.Updatable || b.Blocker == nil || !strings.Contains(b.Blocker.Summary, "disk space") {
+		t.Fatalf("full disk: %+v", b)
+	}
+	env.Install = deps
+	if os.Getuid() != 0 {
+		root := install.RootFor(install.Platform{Home: env.Home}, buildinfo.Identity)
+		if err := os.Chmod(root, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		if b := workerBuild(env, all, true); b.Updatable || b.Blocker == nil || !strings.Contains(b.Blocker.Message, root) {
+			t.Fatalf("read-only install: %+v", b)
+		}
+		if err := os.Chmod(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	env.Executable = filepath.Join(t.TempDir(), "stage")
 	if b := workerBuild(env, all, true); b.Updatable || !strings.Contains(b.Reason, "not installed by the Stage installer") {
 		t.Fatalf("not installed: %+v", b)
@@ -246,4 +271,45 @@ func TestWorkerUpdaterServicePath(t *testing.T) {
 		}
 	}
 	t.Fatalf("updater found mise at %q, want %q", worker.LogTail(worker.Dir(cfg), 1024), want)
+}
+
+// The record keeps the reason and fix of whichever installer failed: this
+// process, or a child that writes its result to $STAGE_INSTALL_RESULT.
+func TestWorkerUpdateRecordsReasonAndFix(t *testing.T) {
+	env, cfg, _ := updateEnv(t, workerchan.ChannelDev, install.ModeWorker)
+	env.Commits = &fakeCommits{script: "x"}
+	env.Exec = func(string, ...string) error {
+		return exec.Command("sh", "-c", `printf '{"ok":false,"code":7,"message":"mise is required","fix":"install mise"}' >"$STAGE_INSTALL_RESULT"; exit 7`).Run()
+	}
+	if err := runWorkerUpdate(context.Background(), env, cfg, mainSHA, false, false); exitCodeOf(err) != install.CodeUnsupported {
+		t.Fatalf("err %v", err)
+	}
+	r, _ := worker.ReadUpdate(worker.Dir(cfg))
+	if r == nil || r.Exit != install.CodeUnsupported || r.Message != "mise is required" || r.Fix != "install mise" {
+		t.Fatalf("child: %+v", r)
+	}
+	// The next failure gives no reason: the old one is not repeated.
+	env.Exec = func(string, ...string) error { return exec.Command("sh", "-c", "exit 1").Run() }
+	_ = runWorkerUpdate(context.Background(), env, cfg, mainSHA, false, false)
+	if r, _ := worker.ReadUpdate(worker.Dir(cfg)); r == nil || r.Message != "the update exited 1" || r.Fix != "" {
+		t.Fatalf("silent: %+v", r)
+	}
+	left, err := filepath.Glob(filepath.Join(worker.Dir(cfg), ".update-result-*"))
+	if err != nil || len(left) != 0 || os.Getenv(install.ResultEnv) != "" {
+		t.Fatalf("left %v, %v, env %q", left, err, os.Getenv(install.ResultEnv))
+	}
+
+	env, cfg, _ = updateEnv(t, workerchan.ChannelStable, install.ModeWorker)
+	env.Releases = failingRelease{}
+	_ = runWorkerUpdate(context.Background(), env, cfg, "0.2.0", false, false)
+	if r, _ := worker.ReadUpdate(worker.Dir(cfg)); r == nil || r.Exit != install.CodeNetwork || !strings.Contains(r.Message, "GitHub") || r.Fix != "retry later" {
+		t.Fatalf("own process: %+v", r)
+	}
+}
+
+// failingRelease cannot download anything.
+type failingRelease struct{ fakeReleases }
+
+func (failingRelease) Fetch(context.Context, string, string, string, int64) error {
+	return &install.Error{Code: install.CodeNetwork, Msg: "cannot reach GitHub", Fix: "retry later"}
 }

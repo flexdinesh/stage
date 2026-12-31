@@ -32,13 +32,18 @@ A machine runs harnesses ([ADR 0002](../adr/0002-machines-and-workers.md)). Mach
   // what a connected worker reports in ready; null while offline or for a worker that does not report it
   "build": { "identity": "stage-dev", "version": "0.0.0-dev.g1a2b3c4d5e6f", "commit": "<40 hex>", "channel": "dev",  // stable | dev
              "mode": "worker", "updatable": true },   // earlier workers can report headless or desktop
-  // worker updates (ADR 0015); null for the local machine
+  // worker updates (ADR 0015, ADR 0045); null for the local machine
   "update": {
-    "policy": "notify",          // off | notify (default) | auto
+    "policy": "auto",            // off | notify | auto (default for a new machine)
     "status": "behind",          // up_to_date | behind | ahead | diverged | unsupported | unknown (offline, GitHub unreachable, unstamped main)
     "target": "<40 hex>",        // what it should run: main's commit (dev); main's version, or under a dev main the newest release main's commit contains (stable); null unknown
     "reason": "",                // why, for unsupported, unknown, ahead and diverged
-    "last": null                 // the worker's latest run: {target, channel, state: running|succeeded|failed|rolled_back, check, startedAt, finishedAt, exit, message, logTail}
+    "last": null,                // the worker's latest run: {target, channel, state: running|succeeded|failed|rolled_back, check, startedAt, finishedAt, exit, message, fix, logTail}
+    // what keeps a behind worker from its target; absent when nothing is known.
+    // command: run it on that machine, fix leads into it. log: true: only last.logTail explains it
+    "problem": { "summary": "not enough disk space", "message": "90 MiB are free on this machine's disk and an update needs 128 MiB.", "fix": "Free some disk space" },
+    // Stage's next own try, counting the first one; absent beside problem: the user has to act
+    "retry": { "at": "2026-12-31T10:05:00Z", "attempt": 2, "attempts": 6 }
   },
   "load": { "level": "ok", … },  // how loaded it is ("Machine load")
   "runLimit": null,              // runs that hold back Auto starts there ("Capacity"); null no limit; its owner's reads only
@@ -46,7 +51,7 @@ A machine runs harnesses ([ADR 0002](../adr/0002-machines-and-workers.md)). Mach
 }
 ```
 
-Statuses are computed when read and when a worker becomes ready; nothing polls. Dev commits compare through GitHub's compare API (anonymous, cached per commit pair; `GH_TOKEN`/`GITHUB_TOKEN` when set). Under `auto`, a `behind`, updatable worker is sent its target when it becomes ready or its policy changes: once per target per server process, never a target whose last run failed or rolled back, never backward ([ADR 0015](../adr/0015-worker-updates.md)).
+Statuses are computed when read and when a worker becomes ready; nothing polls. Dev commits compare through GitHub's compare API (anonymous, cached per commit pair; `GH_TOKEN`/`GITHUB_TOKEN` when set). Under `auto`, a `behind`, updatable worker is sent its target when it becomes ready or its policy changes, never backward ([ADR 0015](../adr/0015-worker-updates.md)). A failure that may pass by itself is tried again with `retry`, a blocker is tried again once the worker reports it gone, and a version that did not start is not tried again. When only the user can help, the machine's owner gets one `update_blocked` notification per target ([ADR 0045](../adr/0045-worker-update-recovery.md)).
 
 Legacy workers with `build.mode` set to `desktop` or `headless` remain online but report `build.updatable: false` and `update.status: "unsupported"`. The reason explains how to [move the installation to Stage Worker](../install.md#move-an-existing-worker). Manual updates return 409 `update_unavailable`.
 
@@ -170,7 +175,7 @@ Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 4
 A round trip through the machine's worker channel. 200 `{ "machineId": 2, "latencyMs": 3, "version": "v1.5.0" }` (`version`: the build the worker reports). Machine 1 answers at once (`latencyMs` 0, the server's version). 409 `machine_offline` without a live channel, `machine_setup_starting` before ready, or `operation_unavailable` when the worker omits ping; 504 `lost_reply` when no reply came within 10s (the channel dropped or the worker did not answer); 502 with the worker's error `code` when it answered with an error. 404 unknown or removed.
 
 ## `POST /api/machines/{id}/update`
-Body (strict) `{ "to"?: string, "check"?: bool }`. Asks a remote machine's worker to update itself (`worker.update`, [runtime.md](../runtime.md#worker-updates)), regardless of policy. `to` defaults to the machine's `update.target`; otherwise a stable worker takes a published stable release (`X.Y.Z`) and a dev worker a full commit of `main`, either possibly older than what it runs. `check` runs `mise run check` before a dev build. 202 `{ "target": string }` once the worker started the update; `update.last` reads `running` from then on, and its outcome arrives there. 400 a malformed target, a commit not on `main` or an unpublished release; 409 `local_machine`, `machine_offline`, `machine_setup_starting`, `update_unavailable` (the worker cannot update itself, or does not report its build; message names the fix), `update_running`, `update_target_unknown` (no target and none known), `github_unavailable`, `operation_unavailable`; 504 `lost_reply` (unknown outcome); 404 unknown or removed. Refused through a worker's agent gateway.
+Body (strict) `{ "to"?: string, "check"?: bool }`. Asks a remote machine's worker to update itself (`worker.update`, [runtime.md](../runtime.md#worker-updates)), regardless of policy. `to` defaults to the machine's `update.target`; otherwise a stable worker takes a published stable release (`X.Y.Z`) and a dev worker a full commit of `main`, either possibly older than what it runs. `check` runs `mise run check` before a dev build. 202 `{ "target": string }` once the worker started the update; `update.last` reads `running` from then on, and its outcome arrives there. 400 a malformed target, a commit not on `main` or an unpublished release; 409 `local_machine`, `machine_offline`, `machine_setup_starting`, `update_unavailable` (the worker looked again and still cannot update itself, or does not report its build; the message says why), `update_running`, `update_target_unknown` (no target and none known), `github_unavailable`, `operation_unavailable`; 504 `lost_reply` (unknown outcome); 404 unknown or removed. Refused through a worker's agent gateway.
 
 ## `POST /api/machines/pairings`
 Create a one-time pairing code that adds a machine, or re-pairs a removed one. Body (strict, may be empty) `{ "label"?: string, "machineId"?: number }` (`label`: the new machine's name, default the name the worker suggests, else `Machine <id>`; for a re-pair it renames the machine, default its label). `machineId` names a removed machine (`GET /api/machines/removed`): the join restores it with its id, tasks, schedules and retired connections, whatever host joins. 201, `Cache-Control: no-store`:
@@ -219,7 +224,7 @@ A reusable key that joins unattended workers: an init script or a container's st
   "expiresAt": "2027-12-13T10:00:00Z",  // null: never expires
   "maxUses": 10,                 // machines it may add; null: no limit
   "uses": 3,                     // machines it added (restoring or rotating one it knows is free)
-  "updatePolicy": "off",         // update policy of the machines it adds; "": the default (notify)
+  "updatePolicy": "off",         // update policy of the machines it adds; "": the default (auto)
   "lastUsedAt": "2026-12-13T11:00:00Z",  // null: never used
   "expired": false               // past expiresAt: it joins no machine
 }

@@ -25,7 +25,7 @@ func runMachineKey(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&label, "label", "", "name for the key (what it is for)")
 		c.fs.StringVar(&expires, "expires", "", "when it stops joining machines: a duration (720h, 30d) or an RFC 3339 time (default never)")
 		c.fs.Int64Var(&maxUses, "max-uses", 0, "machines it may add (default no limit; re-joins are free)")
-		c.fs.StringVar(&policy, "update-policy", "", "update policy of the machines it adds: off, notify or auto (default notify)")
+		c.fs.StringVar(&policy, "update-policy", "", "update policy of the machines it adds: off, notify or auto (default auto)")
 		c.fs.StringVar(&out, "out", "", "write the key to this new file (0600) instead of printing it")
 	default:
 		return Usagef("machine key %s: unknown (want add, ls or rm)", v)

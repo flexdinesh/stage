@@ -1,7 +1,7 @@
 // Machines (GET /api/machines): hosts that run harness connections. Machine 1 is local (the main machine, Stage's own process); others
 // run `stage worker` and join by pairing. Settings lists them; connection pickers name a connection's machine only when
 // more than one exists, so a single-machine install reads exactly as before. Rendering: components/Machines.tsx.
-import type { Harness, HarnessConnection, Machine, MachineColor, MachineIconName, MachineOS, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
+import type { Harness, HarnessConnection, Machine, MachineColor, MachineIconName, MachineOS, MachinePairing, MachineUpdatePolicy, MachineUpdateProblem, PairingStatus, RemovedMachine } from "../api/types.ts";
 import type { ComboboxOption } from "./combobox.ts";
 import { relativeTime } from "./format.ts";
 
@@ -328,6 +328,55 @@ export const UPDATE_POLICIES: readonly { value: MachineUpdatePolicy; label: stri
   { value: "auto", label: "Auto" },
 ];
 
+/** What each policy does, under its switch. */
+export const UPDATE_POLICY_HINT: Record<MachineUpdatePolicy, string> = {
+  off: "Stage doesn't check or ask.",
+  notify: "Stage shows when an update is ready. You start it.",
+  auto: "Installs new versions on its own. Running sessions keep going.",
+};
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** An update Stage tries again on its own: when, and which try that is. */
+export interface UpdateRetry {
+  /** "Trying again in 4 minutes." */
+  when: string;
+  /** "Try 2 of 6. devbox keeps running its version until then." */
+  detail: string;
+  /** "retrying update in 4m", for a row. */
+  short: string;
+}
+
+/** Stage's own next try of m's update; null when none is planned. */
+export function updateRetry(m: Pick<Machine, "update" | "status" | "label">, now: number = Date.now()): UpdateRetry | null {
+  const retry = m.update?.retry;
+  if (m.status !== "online" || retry === undefined || m.update?.problem === undefined) return null;
+  const minutes = Math.ceil((Date.parse(retry.at) - now) / 60_000);
+  const soon = Number.isNaN(minutes) || minutes <= 0;
+  return {
+    when: soon ? "Trying again now." : `Trying again in ${count(minutes, "minute")}.`,
+    detail: `Try ${retry.attempt} of ${retry.attempts}. ${m.label} keeps running its version until then.`,
+    short: soon ? "retrying update" : `retrying update in ${minutes}m`,
+  };
+}
+
+/** What stops m's update and Stage will not retry; null when nothing does, while it retries, or away. */
+export function updateProblem(m: Pick<Machine, "update" | "status">): MachineUpdateProblem | null {
+  const u = m.update;
+  return m.status === "online" && u?.problem !== undefined && u.retry === undefined && u.last?.state !== "running" ? u.problem : null;
+}
+
+/** updateProblem when the user expects the update: the policy is Auto, or it was tried and failed. */
+export function updateNeedsUser(m: Pick<Machine, "update" | "status">): MachineUpdateProblem | null {
+  return m.update?.policy === "auto" || updateFailed(m) ? updateProblem(m) : null;
+}
+
+/** A problem as its alert reads. The fix ends in a colon when a command follows. */
+export function problemText(p: MachineUpdateProblem): { title: string; message: string; fix: string | null } {
+  const fix = p.fix === undefined ? null : capital(p.fix).replace(/[.:]$/, "") + (p.command === undefined ? "." : ":");
+  return { title: capital(p.summary), message: p.message, fix };
+}
+
 /** A remote machine's update state as Settings shows it (docs/adr/0015-worker-updates.md). */
 export interface UpdateView {
   line: string;
@@ -354,17 +403,18 @@ export function autoUpdateStuck(m: Pick<Machine, "update" | "build">): boolean {
 
 /**
  * The update action on a machine's own row: Update when it is behind, Retry after that update failed, Fix (its
- * settings say how) when Auto is stuck. null: nothing to do, or the policy is Off.
+ * settings say how) when it needs the user. null: nothing to do, Stage retries by itself, or the policy is Off.
  */
 export function rowUpdateAction(m: Pick<Machine, "update" | "build" | "status" | "label">): "update" | "retry" | "fix" | null {
   if (m.status !== "online" || m.update === null || m.update.policy === "off") return null;
-  if (autoUpdateStuck(m)) return "fix";
+  if (updateNeedsUser(m) !== null || autoUpdateStuck(m)) return "fix";
+  if (updateRetry(m) !== null) return null;
   if (updateView(m)?.canUpdate !== true) return null;
   return updateFailed(m) ? "retry" : "update";
 }
 
 /** The update line, tone and actions of machine m (null for the local machine). */
-export function updateView(m: Pick<Machine, "update" | "build" | "status" | "label">): UpdateView | null {
+export function updateView(m: Pick<Machine, "update" | "build" | "status" | "label">, now: number = Date.now()): UpdateView | null {
   const u = m.update;
   if (u === null) return null;
   const last = u.last;
@@ -378,6 +428,8 @@ export function updateView(m: Pick<Machine, "update" | "build" | "status" | "lab
     case "up_to_date":
       return { ...view, line: "Up to date with the main machine", tone: "ok" };
     case "behind": {
+      const retry = updateRetry(m, now);
+      if (retry !== null) return { ...view, line: `${capital(u.problem?.summary ?? "")}. ${retry.when}`, canUpdate: updatable };
       const target = u.target === null ? "" : ` (${shortRef(u.target)})`;
       let line = `Behind the main machine${target}`;
       if (last !== null && updateFailed(m)) line += `. Last update ${last.state === "rolled_back" ? "rolled back" : "failed"}${last.message ? `: ${last.message}` : ""}`;

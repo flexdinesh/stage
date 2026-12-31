@@ -28,6 +28,7 @@ const (
 	EventScheduleStarted = store.EventScheduleStarted
 	EventScheduleSkipped = store.EventScheduleSkipped
 	EventDone            = store.EventDone
+	EventUpdateBlocked   = store.EventUpdateBlocked
 )
 
 // NotificationEvents: the events that can notify, in display order.
@@ -48,7 +49,7 @@ func NotificationKey(n Notification) string {
 	case n.ScheduleID != nil:
 		return "schedule:" + strconv.FormatInt(*n.ScheduleID, 10)
 	}
-	for _, kind := range []string{"task", "tree", "schedule"} {
+	for _, kind := range []string{"task", "tree", "schedule", "machine"} {
 		if id, ok := subjectURL(n.URL, kind); ok {
 			return kind + ":" + id
 		}
@@ -62,8 +63,11 @@ func NotificationKey(n Notification) string {
 // subjectURL reads the numeric identity from a stored subject destination.
 func subjectURL(u, kind string) (string, bool) {
 	id, ok := strings.CutPrefix(u, "/"+kind+"s/")
-	if kind == "task" {
+	switch kind {
+	case "task":
 		id = strings.TrimSuffix(id, "/session")
+	case "machine":
+		id = strings.TrimSuffix(id, "/settings")
 	}
 	if !ok || id == "" {
 		return "", false
@@ -77,9 +81,9 @@ func subjectURL(u, kind string) (string, bool) {
 }
 
 // TagForKey is a group key's push tag (`task:<id>` → `task-<id>`, likewise
-// tree, schedule and session); identity-less keys have none ("").
+// tree, schedule, machine and session); identity-less keys have none ("").
 func TagForKey(key string) string {
-	if kind, id, ok := strings.Cut(key, ":"); ok && (kind == "task" || kind == "tree" || kind == "schedule" || kind == "session") {
+	if kind, id, ok := strings.Cut(key, ":"); ok && (kind == "task" || kind == "tree" || kind == "schedule" || kind == "machine" || kind == "session") {
 		return kind + "-" + id
 	}
 	return ""
@@ -174,6 +178,8 @@ func notificationScope(ctx context.Context, tx store.Tx, n NewNotification) (sto
 		kind, id = WorkTree, *n.TreeID
 	case n.ScheduleID != nil:
 		kind, id = WorkSchedule, *n.ScheduleID
+	case n.MachineID != nil:
+		return machineNoticeScope(ctx, tx, *n.MachineID)
 	case n.Session != nil && n.Recipient != nil:
 		// A session an earlier attempt owns: its task's scope, private to
 		// that attempt's initiator.
@@ -204,6 +210,27 @@ func notificationScope(ctx context.Context, tx store.Tx, n NewNotification) (sto
 		scope.Visibility, scope.OwnerUserID = VisibilityPrivate, n.Recipient
 	}
 	return scope, true, nil
+}
+
+// machineNoticeScope: a machine's events are private to its owner, who can
+// fix it (a legacy registration's owner is the machine's creator).
+func machineNoticeScope(ctx context.Context, tx store.Tx, id int64) (store.NotificationScope, bool, error) {
+	reg, err := tx.Scopes().Registration(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.NotificationScope{}, false, nil
+	}
+	if err != nil {
+		return store.NotificationScope{}, false, err
+	}
+	owner := reg.OwnerUserID
+	if reg.Origin == store.RegistrationLegacy {
+		m, err := tx.Machines().Get(ctx, id)
+		if err != nil {
+			return store.NotificationScope{}, false, err
+		}
+		owner = m.CreatedBy
+	}
+	return store.NotificationScope{TeamID: reg.TeamID, Visibility: VisibilityPrivate, OwnerUserID: &owner}, true, nil
 }
 
 // InsertNotification stores n and its unread receipts (n.Recipient's only,

@@ -74,7 +74,7 @@ func TierFor(ev db.NotificationEvent) Tier {
 	switch ev {
 	case db.EventNeedsInput:
 		return TierLoud
-	case db.EventFailed, db.EventScheduleSkipped:
+	case db.EventFailed, db.EventScheduleSkipped, db.EventUpdateBlocked:
 		return TierNormal
 	}
 	return TierQuiet
@@ -271,7 +271,7 @@ func notifiable(e workevent.Notice) bool {
 	case e.Schedule != nil:
 		return scheduleEvent(*e.Schedule) != ""
 	}
-	return e.Ready != 0 || e.Completed != 0
+	return e.Ready != 0 || e.Completed != 0 || e.Update != nil
 }
 
 // scheduleEvent is a cron fire's event ("": none): ready is on the spawned
@@ -332,11 +332,12 @@ var titles = map[db.NotificationEvent]string{
 	db.EventScheduleStarted: "Schedule started",
 	db.EventScheduleSkipped: "Schedule skipped",
 	db.EventDone:            "Session finished",
+	db.EventUpdateBlocked:   "Update needs you",
 }
 
 // PayloadFor is the notification shown for a stored inbox row (Web Push and
 // GET /api/notifications/stream): task rows with a session open the task,
-// tree and schedule rows their page, session rows the inbox. The title is
+// tree, schedule and machine rows their page, session rows the inbox. The title is
 // the row's subject (task, tree, schedule or session title); the body is the
 // event label, then the project, then "on <machine>" when machine is set
 // (MachineNames). A row without a title takes the label as its title.
@@ -374,6 +375,8 @@ func PayloadFor(n db.Notification, badge int, machine string) Payload {
 		p.URL = "/trees/" + id
 	case "schedule":
 		p.URL = "/schedules/" + id
+	case "machine":
+		p.URL = "/machines/" + id + "/settings"
 	default:
 		p.URL = "/?inbox"
 	}
@@ -441,6 +444,17 @@ func notificationRecords(ctx context.Context, tx *db.Store, e workevent.Notice) 
 		project := sc.ProjectTitle
 		return []db.NewNotification{{Event: ev, ScheduleID: &sc.ID, Title: sc.Title, ProjectTitle: &project,
 			URL: "/schedules/" + strconv.FormatInt(sc.ID, 10)}}, nil
+	case e.Update != nil:
+		m, err := tx.GetMachineInfo(ctx, e.Update.MachineID)
+		if err != nil {
+			return nil, fmt.Errorf("machine %d: %w", e.Update.MachineID, err)
+		}
+		label := m.Label
+		if label == "" {
+			label = "A machine"
+		}
+		return []db.NewNotification{{Event: db.EventUpdateBlocked, MachineID: &m.ID, Title: label + " can't update: " + e.Update.Summary,
+			URL: "/machines/" + strconv.FormatInt(m.ID, 10) + "/settings"}}, nil
 	case e.Session != nil:
 		// A session no task owns: its observed title and, when its harness
 		// project is bound to one Stage project, that project's title.
