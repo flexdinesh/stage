@@ -40,6 +40,7 @@ type streamNotification struct {
 	Body      string               `json:"body"`
 	URL       string               `json:"url"`
 	Tier      notify.Tier          `json:"tier"`
+	ProjectID int64                `json:"projectId,omitempty"`
 }
 
 type streamHello struct {
@@ -264,7 +265,7 @@ func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) err
 			}
 			if !event("notification", n.ID, streamNotification{
 				ID: n.ID, Event: n.Event, CreatedAt: n.CreatedAt, Read: n.ReadAt != nil,
-				Tag: p.Tag, Title: p.Title, Body: p.Body, URL: p.URL, Tier: p.Tier,
+				Tag: p.Tag, Title: p.Title, Body: p.Body, URL: p.URL, Tier: p.Tier, ProjectID: p.ProjectID,
 			}) {
 				return false
 			}

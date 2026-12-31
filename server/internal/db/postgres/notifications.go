@@ -26,7 +26,17 @@ const notificationKeySQL = `CASE
   WHEN n.session_id IS NOT NULL THEN 'session:' || (SELECT connection_id || ':' || external_id FROM session_identities WHERE id=n.session_id)
   ELSE 'notification:' || n.id END`
 
-const notificationColumns = `COALESCE((SELECT connection_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)),0), n.id, n.event, n.task_id, n.tree_id, n.schedule_id, (SELECT external_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)), n.title, n.project_title,
+// notificationProjectSQL is the one project of n's subject now: its task's
+// or schedule's, its tree's members' when they share one, or the project the
+// session's harness project is bound to. NULL for several or none.
+const notificationProjectSQL = `CASE
+  WHEN n.task_id IS NOT NULL THEN tk.project_id
+  WHEN n.tree_id IS NOT NULL THEN (SELECT min(m.project_id) FROM tasks m WHERE m.tree_id = n.tree_id HAVING count(DISTINCT m.project_id) = 1)
+  WHEN n.schedule_id IS NOT NULL THEN (SELECT s.project_id FROM schedules s WHERE s.id = n.schedule_id)
+  WHEN n.session_id IS NOT NULL THEN (SELECT min(b.project_id) FROM project_bindings b JOIN session_identities si ON si.connection_id = b.connection_id
+    WHERE b.active AND si.id = n.session_id AND b.external_project_id = o.observation->>'project' HAVING count(*) = 1) END`
+
+const notificationColumns = `COALESCE((SELECT connection_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)),0), n.id, n.event, n.task_id, n.tree_id, n.schedule_id, (SELECT external_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)), n.title, n.project_title, ` + notificationProjectSQL + ` AS project_id,
   n.url, n.created_at, CASE WHEN r.notification_id IS NULL THEN n.created_at ELSE r.read_at END AS read_at,
   CASE WHEN n.task_id IS NOT NULL THEN tk.state
        WHEN o.session_id IS NOT NULL THEN o.observation->>'state' END AS current_state,
@@ -136,7 +146,7 @@ LIMIT $1`, limit, beforeID, key, userID, team, account)
 
 func scanNotification(row rowScanner) (store.Notification, error) {
 	var n store.Notification
-	err := row.Scan(&n.ConnectionID, &n.ID, &n.Event, &n.TaskID, &n.TreeID, &n.ScheduleID, &n.ExternalSessionID, &n.Title, &n.ProjectTitle,
+	err := row.Scan(&n.ConnectionID, &n.ID, &n.Event, &n.TaskID, &n.TreeID, &n.ScheduleID, &n.ExternalSessionID, &n.Title, &n.ProjectTitle, &n.ProjectID,
 		&n.URL, &n.CreatedAt, &n.ReadAt, &n.CurrentState, &n.AgentRun)
 	return n, err
 }
@@ -211,7 +221,7 @@ LIMIT $1`, limit, waiting, beforeID, upToID, userID, unreadOnly, team, account)
 	out := []store.NotificationGroup{}
 	for rows.Next() {
 		var g store.NotificationGroup
-		if err := rows.Scan(&g.ConnectionID, &g.ID, &g.Event, &g.TaskID, &g.TreeID, &g.ScheduleID, &g.ExternalSessionID, &g.Title, &g.ProjectTitle,
+		if err := rows.Scan(&g.ConnectionID, &g.ID, &g.Event, &g.TaskID, &g.TreeID, &g.ScheduleID, &g.ExternalSessionID, &g.Title, &g.ProjectTitle, &g.ProjectID,
 			&g.URL, &g.CreatedAt, &g.ReadAt, &g.CurrentState, &g.AgentRun, &g.Key, &g.EventCount, &g.UnreadCount); err != nil {
 			return nil, err
 		}
@@ -261,8 +271,8 @@ func (r notifications) Prune(ctx context.Context, before time.Time) (int64, erro
 }
 
 func (r notifications) Waiting(ctx context.Context, upToID int64) ([]store.WaitingSession, error) {
-	rows, err := r.Query(ctx, `SELECT connection_id, external_id, title, project_title, directory FROM (
- SELECT si.connection_id, si.external_id, o.observation->>'title' AS title, p.title AS project_title, NULLIF(o.observation->>'directory','') AS directory, o.observed_at AS updated_at
+	rows, err := r.Query(ctx, `SELECT connection_id, external_id, title, project_title, project_id, directory FROM (
+ SELECT si.connection_id, si.external_id, o.observation->>'title' AS title, p.title AS project_title, p.id AS project_id, NULLIF(o.observation->>'directory','') AS directory, o.observed_at AS updated_at
  FROM execution_observations o JOIN session_identities si ON si.id=o.session_id
  LEFT JOIN projects p ON p.id=(SELECT min(b.project_id) FROM project_bindings b WHERE b.active AND b.connection_id=si.connection_id AND b.external_project_id=o.observation->>'project' HAVING count(*)=1)
  WHERE o.observation->>'state'='needs_input' AND o.observation->'child'='false'::jsonb
@@ -276,7 +286,7 @@ func (r notifications) Waiting(ctx context.Context, upToID int64) ([]store.Waiti
 	out := []store.WaitingSession{}
 	for rows.Next() {
 		var row store.WaitingSession
-		if err := rows.Scan(&row.ConnectionID, &row.ExternalSessionID, &row.Title, &row.ProjectTitle, &row.Directory); err != nil {
+		if err := rows.Scan(&row.ConnectionID, &row.ExternalSessionID, &row.Title, &row.ProjectTitle, &row.ProjectID, &row.Directory); err != nil {
 			return nil, err
 		}
 		out = append(out, row)

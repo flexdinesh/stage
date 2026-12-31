@@ -17,6 +17,7 @@ Shared access records each workspace notification event once, including when no 
   "externalSessionId": "thread-abc",
   "title": "Say OK",
   "projectTitle": "stage",
+  "projectId": 3,
   "url": "/tasks/7",
   "createdAt": "2026-11-08T10:00:00Z",
   "readAt": null,
@@ -26,7 +27,7 @@ Shared access records each workspace notification event once, including when no 
   "links": { "native": "t3code://threads/env-1/thread-abc" }
 }
 ```
-`event`: a NotificationEvent. `taskId` is null for external sessions, tree and schedule events, or once the task is deleted. `treeId` is set on `tree_completed`, `scheduleId` on `schedule_started|schedule_skipped`; each is null once its tree or schedule is deleted. Tree and schedule rows have no `currentState`. `title` and `projectTitle` are snapshots at send time; a tree's `projectTitle` is its members' one project, or how many they span (`2 projects`), and null on entries recorded before trees named one. `currentState` is live and reflects the task state or the observed state of an external session. It is null when unknown. `agentRun` is live too: the task has an open agent claim now, so its needs-input requests are the agent's questions (see ["Agent questions"](agent-run.md#agent-questions)); false for every other entry.
+`event`: a NotificationEvent. `taskId` is null for external sessions, tree and schedule events, or once the task is deleted. `treeId` is set on `tree_completed`, `scheduleId` on `schedule_started|schedule_skipped`; each is null once its tree or schedule is deleted. Tree and schedule rows have no `currentState`. `title` and `projectTitle` are snapshots at send time; a tree's `projectTitle` is its members' one project, or how many they span (`2 projects`), and null on entries recorded before trees named one. `projectId` is live: the one project the entry is about now, for its icon and link; null for a tree across several projects, a deleted subject or a session whose harness project is not bound to exactly one. The waiting sessions beside the inbox carry it too. `currentState` is live and reflects the task state or the observed state of an external session. It is null when unknown. `agentRun` is live too: the task has an open agent claim now, so its needs-input requests are the agent's questions (see ["Agent questions"](agent-run.md#agent-questions)); false for every other entry.
 
 Task notifications open `/tasks/<id>` or, for `needs_input`, `/tasks/<id>/session`. Both use the same task group key. Tree and schedule notifications open `/trees/<id>` and `/schedules/<id>`. External notifications open `/?inbox`, with the harness destination in the inbox when available. Historical stored URLs are preserved. Emitted destinations derive from the subject and event.
 
@@ -56,7 +57,7 @@ Cursor = a notification id: `Last-Event-ID` (reconnect) wins over `?after`. No c
 Events, in order:
 - `hello` (`id: <cursor>`): `{ "latestId": number, "reset": boolean }`. `latestId` = newest id at connect (0 when empty).
 - `gap` (no id): `{}`, sent when more than 100 rows follow the cursor; only the newest 100 are replayed.
-- `notification` (`id: <id>`), per row id > cursor, ascending: `{ "id": 12, "event": "needs_input", "createdAt": "2026-11-08T10:00:00Z", "read": false, "tag": "task-7", "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tier": "loud" }`. `tag`, `title`, `body`, `url` and `tier` are the Push payload of that row; `tag` is `""` for identity-less rows. Replay includes rows already read (`read: true`).
+- `notification` (`id: <id>`), per row id > cursor, ascending: `{ "id": 12, "event": "needs_input", "createdAt": "2026-11-08T10:00:00Z", "read": false, "tag": "task-7", "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tier": "loud", "projectId": 3 }`. `tag`, `title`, `body`, `url`, `tier` and `projectId` are the Push payload of that row; `tag` is `""` for identity-less rows. Replay includes rows already read (`read: true`).
 - `unread` (no id) carries `{ "tags": string[], "badge": number, "unread": number }`. `unread` counts all groups with unread events, including those without tags. Desktop sums this count across servers. For compatibility `badge` remains the personal needs-input count or the shared recipient’s unread group count. Sent once after replay, then on changes.
 - `access-ended` (no id) carries `{}` and terminates a shared stream when its session loses access. The host clears that session's badge, alerts, and reconnect cursor. A reconnect without valid credentials returns 401.
 - `team-ended` (no id, shared servers only): see [Team delivery](#team-delivery-903).
@@ -118,10 +119,11 @@ Body `{ "binding": string, "eventId": number }`, where zero represents a test. R
 ### Push payload
 The display payload is built from the stored inbox row, using the same fields as `GET /api/notifications/stream`. Personal Web Push carries it directly. Shared Web Push carries only `binding` and `eventId`. The worker redeems the reference before displaying or opening an alert. An offline or stale reference cannot display work details.
 ```json
-{ "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tag": "task-7", "badge": 2, "timestamp": 1794650400000, "tier": "loud" }
+{ "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tag": "task-7", "badge": 2, "timestamp": 1794650400000, "tier": "loud", "projectId": 3 }
 ```
 `title` is the row's subject: the task, tree, schedule or session title (a row without one takes the event label). `body` is the event label (Needs input, Failed, Ready to start, Task completed, Tree completed, Schedule started, Schedule skipped, Session finished; an older task `done` row reads Run finished), then the project, then `on <machine>` while Stage lists more than one machine and the row's session connection runs on a machine other than the main one ("Needs input · stage · on studio"). The main machine (the server's own) is never named, so a named machine always means another one. Tree and schedule rows, and tasks with no session yet, name no machine. `timestamp` is when the event happened (Unix ms).
 `tier` is how loudly devices alert: `loud` for needs input (alerts again, with sound; the service worker sets `requireInteraction`, which keeps it on screen on desktop Chromium), `normal` for failed and schedule skipped (alerts again, with sound), `quiet` for everything else (task and tree completed, ready, session finished, schedule started: replaces silently, `silent`, no `renotify`). The test notification is `normal`.
+`projectId` is the one project the event is about, omitted for several or none. Its icon ([project icons](projects.md#project-icons), `icon.png`) is content art; Stage's icon stays the sender. The desktop app shows it beside the text. The service worker shows it on Android only, where `icon` is separate from the app's own mark; elsewhere `icon` stays the app icon (iOS and Safari ignore it). A device waits at most 3 seconds for it, then alerts without.
 Needs-input payloads open their task or the inbox. Open in T3 continues the conversation.
 `tag` replaces an older notification for the same task (`task-<id>`), tree (`tree-<id>`), schedule (`schedule-<id>`) or external session (`session-<connectionId>:<externalSessionId>`). The service worker sets `renotify` for `loud` and `normal` tiers to alert again and closes shown notifications with the same tag on iOS. Its `badge` is `/icons/badge-96.png`, a white step mark on transparent that Android masks to a silhouette. TTL is 24 hours; a test notification has 5 minutes. Urgency is `high` for needs input and `normal` otherwise. The push service retains the latest pending message for a topic, derived from the tag and, in shared access, the binding.
 

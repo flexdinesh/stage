@@ -40,6 +40,10 @@ type Payload struct {
 	// TeamID is the team a redeemed shared push belongs to (#903); its
 	// URL then carries the team (/t/<id>/...). Omitted elsewhere.
 	TeamID int64 `json:"teamId,omitempty"`
+	// ProjectID is the one project the event is about; devices with a place
+	// for content art fetch its icon (GET /api/projects/{id}/icon.png).
+	// Omitted for several or none.
+	ProjectID int64 `json:"projectId,omitempty"`
 }
 
 // teamPayload scopes p to team: the team's app path and its ID.
@@ -346,6 +350,9 @@ func PayloadFor(n db.Notification, badge int, machine string) Payload {
 	p := Payload{Title: n.Title, URL: n.URL, Tag: db.TagForKey(key), Badge: badge, Tier: TierFor(n.Event)}
 	if !n.CreatedAt.IsZero() {
 		p.Timestamp = n.CreatedAt.UnixMilli()
+	}
+	if n.ProjectID != nil {
+		p.ProjectID = *n.ProjectID
 	}
 	parts := []string{label}
 	if strings.TrimSpace(n.Title) == "" {

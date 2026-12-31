@@ -20,6 +20,7 @@ var _ alerts.Sink = mygoSink{}
 func (mygoSink) Show(ctx context.Context, n alerts.Note) error {
 	err := mygo.NewNotification(mygo.NotificationOptions{
 		ID: n.ID, Title: n.Title, Body: n.Body, Group: group(n), Silent: n.Silent,
+		Image: n.Image,
 	}).ShowContext(ctx)
 	if errors.Is(err, mygo.ErrNotificationsDenied) {
 		return alerts.ErrDenied

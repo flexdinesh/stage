@@ -2452,6 +2452,8 @@ export interface Notification {
   /** Snapshot at send time. */
   title: string;
   projectTitle: string | null;
+  /** Live: the one project the entry is about; null for several, none or a deleted subject. Absent on an older server. */
+  projectId?: number | null;
   /** Stored notification destination (historical values are preserved). */
   url: string;
   createdAt: string;
@@ -2481,6 +2483,8 @@ export interface WaitingSession {
   externalSessionId: string;
   title: string;
   projectTitle: string | null;
+  /** Absent on an older server. */
+  projectId?: number | null;
   /** The session's working folder when its harness reports one (null for T3). */
   directory: string | null;
 }

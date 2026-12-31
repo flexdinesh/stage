@@ -24,6 +24,8 @@ interface Payload {
   tier: Tier | null;
   /** Teams v1: the team the push belongs to (its url carries `/t/<team>`); null on personal and pre-Teams servers. */
   team: number | null;
+  /** The one project the event is about; null for several, none or an older server. */
+  project: number | null;
 }
 
 interface DeliveryRef {
@@ -31,13 +33,14 @@ interface DeliveryRef {
   eventId: number;
 }
 
-const FALLBACK: Payload = { title: "stage", body: "Something changed. Open stage to see it.", url: "/", tag: null, badge: null, timestamp: null, tier: null, team: null };
+const FALLBACK: Payload = { title: "stage", body: "Something changed. Open stage to see it.", url: "/", tag: null, badge: null, timestamp: null, tier: null, team: null, project: null };
 const PRIVATE_REQUEST: RequestInit = { credentials: "same-origin", cache: "no-store", redirect: "error" };
 let sessionGeneration = 0;
 /** The team this device last bound push to (the app tells the worker); null when unknown. */
 let boundTeam: number | null = null;
 
-function teamId(raw: unknown): number | null {
+/** A positive database id (a team, a project). */
+function rowId(raw: unknown): number | null {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? raw : null;
 }
 
@@ -70,7 +73,7 @@ function safeUrl(raw: unknown): string | null {
 
 function parsePayload(raw: unknown, shared: boolean): Payload | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { title, body, url, tag, badge, timestamp, tier, teamId: team }: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
+  const { title, body, url, tag, badge, timestamp, tier, teamId: team, projectId }: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
   if (typeof title !== "string" || title === "") return null;
   const path = safeUrl(url);
   const count = typeof badge === "number" && Number.isFinite(badge) && badge >= 0 ? Math.floor(badge) : null;
@@ -83,7 +86,8 @@ function parsePayload(raw: unknown, shared: boolean): Payload | null {
     badge: count,
     timestamp: typeof timestamp === "number" && Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null,
     tier: tier === "loud" || tier === "normal" || tier === "quiet" ? tier : null,
-    team: teamId(team),
+    team: rowId(team),
+    project: rowId(projectId),
   };
 }
 
@@ -170,7 +174,7 @@ async function closeAllShown(): Promise<void> {
 /** The team a shown notification belongs to (stored in its data); null when it has none. */
 function shownTeam(n: Notification): number | null {
   const data: unknown = n.data;
-  return typeof data === "object" && data !== null && "team" in data ? teamId(data.team) : null;
+  return typeof data === "object" && data !== null && "team" in data ? rowId(data.team) : null;
 }
 
 /**
@@ -204,7 +208,7 @@ self.addEventListener("message", (event) => {
     event.waitUntil(clearNotificationSession());
   }
   if (typeof data === "object" && data !== null && "type" in data && data.type === "notification-scope-changed") {
-    event.waitUntil(changeScope("teamId" in data ? teamId(data.teamId) : null));
+    event.waitUntil(changeScope("teamId" in data ? rowId(data.teamId) : null));
   }
 });
 
@@ -222,6 +226,27 @@ function inTeam<T extends { url: string }>(windows: readonly T[], team: number |
   return team === null ? [...windows] : windows.filter((w) => windowTeam(w) === team);
 }
 
+/**
+ * The project's icon as a data URL, for Android only: there `icon` is art beside the text, with the app named by the
+ * badge and header. Elsewhere it is the alert's only Stage mark, so it stays Stage. Null (the Stage icon) when it is
+ * missing or slow: a push must show promptly.
+ */
+async function projectIcon(p: Payload): Promise<string | null> {
+  if (p.project === null || !/Android/.test(self.navigator.userAgent)) return null;
+  try {
+    const response = await fetch(`/api/projects/${p.project}/icon.png`, {
+      ...PRIVATE_REQUEST,
+      ...(p.team === null ? {} : { headers: { "Stage-Team-Id": String(p.team) } }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok || response.headers.get("Content-Type") !== "image/png") return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return `data:image/png;base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`;
+  } catch {
+    return null;
+  }
+}
+
 async function showPush(p: Payload, ref: DeliveryRef | null, generation: number): Promise<void> {
   const windows = inTeam(await self.clients.matchAll({ type: "window", includeUncontrolled: true }), p.team);
   if (generation !== sessionGeneration) return;
@@ -232,10 +257,11 @@ async function showPush(p: Payload, ref: DeliveryRef | null, generation: number)
   const focused = windows.some((w) => w.focused && w.visibilityState === "visible");
   const tasks: Promise<void>[] = [updateBadge(p.badge)];
   if (!(focused && maySkipNotification())) {
+    const icon = await projectIcon(p);
     const options: ShowOptions = {
       ...tierOptions(p),
       body: p.body,
-      icon: ICON,
+      icon: icon ?? ICON,
       badge: BADGE,
       data: ref === null ? { url: p.url, tag: p.tag } : p.team === null ? { ...ref, tag: p.tag } : { ...ref, tag: p.tag, team: p.team },
     };
@@ -322,7 +348,7 @@ self.addEventListener("push", (event) => {
 async function clickTarget(data: unknown, generation: number): Promise<{ url: string; team: number | null }> {
   if (hasDeliveryRef(data)) {
     const ref = deliveryRef(data);
-    const stored = typeof data === "object" && data !== null && "team" in data ? teamId(data.team) : null;
+    const stored = typeof data === "object" && data !== null && "team" in data ? rowId(data.team) : null;
     const payload = ref === null ? null : await redeem(ref, generation);
     // An unredeemable alert opens home, and still never in another team's window.
     return payload === null ? { url: "/", team: stored } : { url: payload.url, team: payload.team };

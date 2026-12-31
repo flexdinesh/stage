@@ -56,11 +56,12 @@ function runWorker({ respond, tags = () => Response.json({ tags: [payload.tag] }
     addEventListener: (name, handler) => handlers.set(name, handler),
   };
   function fetch(path, init) {
-    requests.push([path, structuredClone(init)]);
+    const { signal: _signal, ...sent } = init ?? {};
+    requests.push([path, structuredClone(sent)]);
     if (path === tagsPath) return tags(init);
     return respond(path, init);
   }
-  runInNewContext(workerSource, { self, fetch, URL });
+  runInNewContext(workerSource, { self, fetch, URL, AbortSignal, btoa, Uint8Array });
   function dispatch(type, data) {
     let pending;
     handlers.get(type)({ ...data, waitUntil(promise) { pending = promise; } });
@@ -433,4 +434,27 @@ test("a Red alert click opens Red's link in Red's window while Red is bound, and
   await alone.click(alone.shown[0]);
   assert.deepEqual(alone.navigated, []);
   assert.deepEqual(alone.opened, ["/"]);
+});
+
+const png = () => new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/png" } });
+
+test("the project icon is art on Android only; the Stage icon stays elsewhere, and when the icon fails", async (t) => {
+  const icon = "/api/projects/5/icon.png";
+  const cases = [
+    { name: "Android", userAgent: "Android Chrome/140", answer: png, want: "data:image/png;base64,AQID" },
+    { name: "Android, no icon", userAgent: "Android Chrome/140", answer: () => new Response(null, { status: 404 }), want: "/icons/icon-192.png" },
+    { name: "Android, offline", userAgent: "Android Chrome/140", answer: () => Promise.reject(new TypeError("offline")), want: "/icons/icon-192.png" },
+    { name: "desktop", userAgent: "Chrome/140", answer: png, want: "/icons/icon-192.png" },
+  ];
+  for (const { name, userAgent, answer, want } of cases) {
+    await t.test(name, async () => {
+      const worker = runWorker({ userAgent, respond: (path) => path === icon ? answer() : Response.json({ ...payload, url: "/t/4/tasks/7", teamId: 4, projectId: 5 }) });
+      await worker.push(ref);
+      assert.equal(worker.shown.length, 1);
+      assert.equal(worker.shown[0].icon, want);
+      assert.equal(worker.shown[0].badge, "/icons/badge-96.png");
+      const asked = worker.requests.find(([path]) => path === icon);
+      assert.equal(asked?.[1].headers["Stage-Team-Id"], name === "desktop" ? undefined : "4");
+    });
+  }
 });

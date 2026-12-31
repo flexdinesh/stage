@@ -12,7 +12,9 @@ import (
 	"sync"
 
 	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
 )
@@ -24,6 +26,9 @@ import (
 var geistBlack []byte
 
 var badgeFont = sync.OnceValues(func() (*opentype.Font, error) { return opentype.Parse(geistBlack) })
+
+// wideFont draws the project initials geistBlack has no glyph for.
+var wideFont = sync.OnceValues(func() (*opentype.Font, error) { return opentype.Parse(gobold.TTF) })
 
 // Geometry, in the 512-unit space of apps/web/public/logo.svg. Every
 // style keeps its art inside the maskable safe zone (a circle of radius
@@ -114,6 +119,60 @@ func BadgePNG(size int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// InitialsPNG draws a project's initials on its color (a Palette id) at
+// size×size, as the app's ProjectIcon does. It fails when no font has every
+// glyph.
+func InitialsPNG(initials, colorID string, size int) ([]byte, error) {
+	sw, ok := swatch(colorID)
+	if !ok || initials == "" {
+		return nil, fmt.Errorf("no icon for %q on %q", initials, colorID)
+	}
+	f, err := initialsFont(initials)
+	if err != nil {
+		return nil, err
+	}
+	tile, err := parseHex(sw.Tile)
+	if err != nil {
+		return nil, err
+	}
+	fg, err := parseHex(sw.Fg)
+	if err != nil {
+		return nil, err
+	}
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	draw.Draw(img, img.Bounds(), &image.Uniform{tile}, image.Point{}, draw.Src)
+	c := canvas{img: img, scale: float32(size) / unit}
+	if err := c.textIn(f, initials, unit/2, unit/2, unit*0.7, unit*0.58, fg); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// initialsFont is the first font with a glyph for every character of s.
+func initialsFont(s string) (*opentype.Font, error) {
+	for _, load := range []func() (*opentype.Font, error){badgeFont, wideFont} {
+		f, err := load()
+		if err != nil {
+			return nil, err
+		}
+		var b sfnt.Buffer
+		covered := true
+		for _, r := range s {
+			if i, err := f.GlyphIndex(&b, r); err != nil || i == 0 {
+				covered = false
+			}
+		}
+		if covered {
+			return f, nil
+		}
+	}
+	return nil, fmt.Errorf("no glyphs for %q", s)
+}
+
 type canvas struct {
 	img   *image.RGBA
 	scale float32
@@ -145,6 +204,10 @@ func (c canvas) text(s string, cx, cy, maxW, maxSize float64, col color.RGBA) er
 	if err != nil {
 		return err
 	}
+	return c.textIn(f, s, cx, cy, maxW, maxSize, col)
+}
+
+func (c canvas) textIn(f *opentype.Font, s string, cx, cy, maxW, maxSize float64, col color.RGBA) error {
 	size := maxSize
 	if w := measure(f, s, 100); w > 0 {
 		size = min(maxSize, maxW/w*100)

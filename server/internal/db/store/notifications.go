@@ -56,14 +56,17 @@ type Notification struct {
 	TaskID       *int64            `json:"taskId"`
 	// TreeID and ScheduleID name a tree_completed or schedule_* entry's
 	// subject (nil otherwise, or once it is deleted).
-	TreeID            *int64     `json:"treeId"`
-	ScheduleID        *int64     `json:"scheduleId"`
-	ExternalSessionID *string    `json:"externalSessionId"` // the session's external id: the task's, else the notification's
-	Title             string     `json:"title"`
-	ProjectTitle      *string    `json:"projectTitle"`
-	URL               string     `json:"url"`
-	CreatedAt         time.Time  `json:"createdAt"`
-	ReadAt            *time.Time `json:"readAt"`
+	TreeID            *int64  `json:"treeId"`
+	ScheduleID        *int64  `json:"scheduleId"`
+	ExternalSessionID *string `json:"externalSessionId"` // the session's external id: the task's, else the notification's
+	Title             string  `json:"title"`
+	ProjectTitle      *string `json:"projectTitle"`
+	// ProjectID is the subject's one project now (nil for several, none or a
+	// deleted subject), so a row can show the project's icon and link to it.
+	ProjectID *int64     `json:"projectId"`
+	URL       string     `json:"url"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ReadAt    *time.Time `json:"readAt"`
 	// CurrentState: the task's state or an external session's observed state. nil = unknown (deleted/unobserved).
 	CurrentState *TaskState `json:"currentState"`
 	// AgentRun: the task has an open agent claim now (ADR 0016); false for
@@ -130,6 +133,7 @@ type WaitingSession struct {
 	ExternalSessionID string  `json:"externalSessionId"`
 	Title             string  `json:"title"`
 	ProjectTitle      *string `json:"projectTitle"`
+	ProjectID         *int64  `json:"projectId"`
 	// Directory is the session's working folder when the harness reports
 	// one.
 	Directory *string `json:"directory"`

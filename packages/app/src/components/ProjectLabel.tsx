@@ -5,7 +5,7 @@ import { IconProject } from "./icons.tsx";
 import { ProjectIcon } from "./ProjectIcon.tsx";
 import { TextLink, cx } from "./ui.tsx";
 
-/** A project to name; `id` null names it without a link (an older server sent only its title). */
+/** A project to name; `id` null names it without a link or icon (several projects, a deleted one, or an older server). */
 export interface ProjectRefLike {
   id: number | null;
   title: string;
@@ -17,12 +17,14 @@ export interface ProjectRefLike {
  * baseline with no vertical-align nudge. `linkClassName` lifts the links above a row's target (`rowLiftClass`).
  * `wrap` lets long names wrap anywhere instead of cutting with an ellipsis. `compact` counts several projects
  * (`2 projects`, unlinked, the names in its title) where a line has no room for them. `title` false leaves the
- * tooltip to an enclosing element. Nothing for no projects.
+ * tooltip to an enclosing element. `onNavigate` runs when a link is followed (a drawer closes itself). Nothing for no
+ * projects.
  */
 export function ProjectLabel({
   projects,
   link = true,
   linkClassName,
+  onNavigate,
   wrap = false,
   compact = false,
   title = true,
@@ -31,6 +33,7 @@ export function ProjectLabel({
   projects: readonly ProjectRefLike[];
   link?: boolean;
   linkClassName?: string | undefined;
+  onNavigate?: (() => void) | undefined;
   wrap?: boolean;
   compact?: boolean;
   title?: boolean;
@@ -56,7 +59,7 @@ export function ProjectLabel({
               {p.id === null ? <IconProject /> : <ProjectIcon id={p.id} title={p.title} />}
             </span>
             {link && p.id !== null ? (
-              <TextLink to={`/projects/${p.id}`} {...(linkClassName === undefined ? {} : { className: linkClassName })}>
+              <TextLink to={`/projects/${p.id}`} onClick={onNavigate} {...(linkClassName === undefined ? {} : { className: linkClassName })}>
                 {p.title}
               </TextLink>
             ) : (

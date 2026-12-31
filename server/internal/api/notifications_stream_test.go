@@ -71,6 +71,7 @@ type streamRow struct {
 	Body      string    `json:"body"`
 	URL       string    `json:"url"`
 	Tier      string    `json:"tier"`
+	ProjectID int64     `json:"projectId"`
 }
 
 func decodeEvent[T any](t *testing.T, ev sseEvent, name string) T {
@@ -179,7 +180,7 @@ func TestNotificationStreamReplay(t *testing.T) {
 	ev := nextSSE(t, events, true)
 	got := decodeEvent[streamRow](t, ev, "notification")
 	want := streamRow{ID: taskRow, Event: "needs_input", Read: false, Tag: fmt.Sprintf("task-%d", tk.ID),
-		Title: "Say OK", Body: "Needs input · " + project, URL: fmt.Sprintf("/tasks/%d/session", tk.ID), Tier: "loud"}
+		Title: "Say OK", Body: "Needs input · " + project, URL: fmt.Sprintf("/tasks/%d/session", tk.ID), Tier: "loud", ProjectID: p.ID}
 	if got.CreatedAt.IsZero() || ev.id != fmt.Sprint(taskRow) {
 		t.Fatalf("createdAt/id %+v %s", got, ev.id)
 	}
