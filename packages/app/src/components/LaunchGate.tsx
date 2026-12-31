@@ -1,5 +1,5 @@
 // Connection operations and launch readiness for task and session controls. Read each connection's declarations
-// once for the whole app and reuse the status row's live queries.
+// once for the whole app and poll each connection's live status for every reader.
 import { useMutation, useQueries, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { connectionCapabilityOptions, keys, useConnections, useDestinations, useHarnesses, useInvalidateWork, useMachines } from "../api/queries.ts";
@@ -80,7 +80,6 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
   const reads = useConnectionStatuses(
     targets.filter((t) => machineSetupState(t.machine) === "ready"),
     harnesses.kindName,
-    { poll: false },
   );
   const byId = new Map<number, HarnessSummary>(reads.map(({ connection, view }) => [connection.connectionId, view.summary]));
   const availability: Availability = (c) => c === undefined ? { kind: "hidden" }

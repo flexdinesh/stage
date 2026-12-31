@@ -51,8 +51,8 @@ export function harnessStatusKeys(kinds: readonly Harness[]): (readonly unknown[
 
 /**
  * Each connection's live status view on its own machine, in input order: its kind's entry, else the generic status.
- * `name` is a kind's display name (generic summaries name it); `poll: false` reads what another observer (the status
- * button) keeps fresh, without a second poll of the same status.
+ * `name` is a kind's display name (generic summaries name it); `poll: false` reads what another observer (the launch
+ * gate) keeps fresh, without a second poll of the same status.
  */
 export function useConnectionStatuses<C extends MachineConnection>(
   connections: readonly C[],

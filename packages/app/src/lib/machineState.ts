@@ -55,6 +55,29 @@ export function machineUpdateNote(m: Pick<Machine, "status" | "label" | "update"
   return updateRetry(m, now)?.short ?? (m.update?.status === "behind" ? "behind" : null);
 }
 
+/** The machines in a line, for the navigation: the one that needs the user and why, how many do, or who is online. */
+export interface MachinesSummary<M> {
+  tone: MachineChip["tone"];
+  text: string;
+  /** The one machine that needs the user and its reason; `text` is both. */
+  one?: { machine: M; reason: string };
+}
+
+export function machinesSummary<M extends Pick<Machine, "label" | "online">>(machines: readonly M[], needing: readonly { machine: M; tone: "need" | "bad"; reason: string }[]): MachinesSummary<M> | null {
+  const [first] = needing;
+  if (first !== undefined) {
+    if (needing.length > 1) return { tone: needing.some((n) => n.tone === "bad") ? "bad" : "need", text: attentionText(needing.length) };
+    return { tone: first.tone, text: `${first.machine.label} · ${first.reason}`, one: { machine: first.machine, reason: first.reason } };
+  }
+  if (machines.length === 0) return null;
+  const online = machines.filter((m) => m.online).length;
+  const away = machines.length - online;
+  return away === 0 ? { tone: "ok", text: `${online} online` }
+    : { tone: "idle", text: [...(online === 0 ? [] : [`${online} online`]), `${away} offline`].join(" · ") };
+}
+
+export const attentionText = (n: number): string => `${n} ${n === 1 ? "needs" : "need"} attention`;
+
 /** "updating to 1a2b3c4d5e6f · 3m" while an update runs on the machine; else null. */
 export function machineUpdating(m: Pick<Machine, "update">, now: number): string | null {
   const last = m.update?.last;

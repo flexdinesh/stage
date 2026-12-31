@@ -135,7 +135,7 @@ export function claudeFix(s: Pick<HarnessStatus, "state">): string | null {
   return s.state === "logged_out" ? "claude auth login" : null;
 }
 
-/** The settings menu's Status summary for Claude Code. */
+/** Claude Code's status summary. */
 export function claudeSummary(read: StatusRead<HarnessStatus>, name: string): HarnessSummary {
   if (read.checking) return { harness: CLAUDE, state: "checking", tone: "idle", label: `Checking ${name}` };
   const s = read.data;
@@ -144,11 +144,7 @@ export function claudeSummary(read: StatusRead<HarnessStatus>, name: string): Ha
   return { harness: CLAUDE, state: chip.label, tone: chip.tone, label: `${name} ${chip.label}` };
 }
 
-/** The status panel: which Claude and how updates arrive, or the reason as the error line. */
-export function claudeStatusView(read: StatusRead<HarnessStatus>, name: string, now: number = Date.now()): StatusView {
-  const s = read.data;
-  const problem = s === undefined ? null : reasonOf(s);
-  const events = s === undefined || problem !== null ? null : (claudeDetails(s)?.events ?? null);
-  const lines = [s === undefined || problem !== null ? "" : claudeIdentity(s), events === null ? "" : `updates ${updatesText(events, now).text}`].filter((l) => l !== "");
-  return { summary: claudeSummary(read, name), detail: { lines, error: problem ?? read.error } };
+/** Claude Code's status view: the reason as its error, else the failed fetch. */
+export function claudeStatusView(read: StatusRead<HarnessStatus>, name: string): StatusView {
+  return { summary: claudeSummary(read, name), error: (read.data === undefined ? null : reasonOf(read.data)) ?? read.error };
 }

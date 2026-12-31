@@ -13,7 +13,7 @@ import { ProjectMachineLine } from "./DuplicateHint.tsx";
 import { MORE_DESTINATIONS } from "./destinations.ts";
 import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { IconArrowRight, IconFilter, IconMore, IconUndo } from "./icons.tsx";
-import { attentionText, useMachineAttention } from "./MachineAttention.ts";
+import { useMachineAttention } from "./MachineAttention.ts";
 import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
 import { useCatalogProject, useScope } from "./Scope.tsx";
 import { ProjectIcon } from "./ProjectIcon.tsx";
@@ -387,25 +387,28 @@ export function MoreNav() {
     storage.set(MORE_KEY, open ? null : MORE_OPEN);
     setOpen(!open);
   };
+  // The row's tooltip and, for screen readers, its text say which machine and why.
+  const why = attention.tone === null ? undefined : attention.summary?.text;
   const mark = attention.tone === null ? null : (
     <>
       <Marker tone={attention.tone} />
-      <span className="sr-only">{attentionText(attention.machines.length)}</span>
+      <span className="sr-only">{why}</span>
     </>
   );
+  const marked = !open && current !== MACHINES_PATH;
   // The startup markup holds every row; the start script keeps this device's.
   const shown = MORE_DESTINATIONS.filter((d) => open || boot?.prerender === true || d.to === current);
   return (
     <>
-      <button type="button" aria-expanded={open} onClick={toggle} className={cx(navRowClass(false), "group/fold")}>
+      <button type="button" aria-expanded={open} onClick={toggle} title={marked ? why : undefined} className={cx(navRowClass(false), "group/fold")}>
         <span className="flex shrink-0"><IconMore /></span>
         <span className="min-w-0 flex-1 truncate">More</span>
-        {open || current === MACHINES_PATH ? null : mark}
+        {marked ? mark : null}
         <DisclosureChevron open={open} className="group-hover/fold:text-fg" />
       </button>
       {shown.map(({ to, label, icon: Icon }) => (
         <div key={to} className="contents" {...bootVariant(boot, `more:${to}`)}>
-          <SideLink to={to} icon={<Icon />} label={label} {...(to === MACHINES_PATH && mark !== null ? { count: mark } : {})} />
+          <SideLink to={to} icon={<Icon />} label={label} {...(to === MACHINES_PATH && mark !== null ? { count: mark, title: why } : {})} />
         </div>
       ))}
     </>
@@ -413,9 +416,9 @@ export function MoreNav() {
 }
 
 /** A main view in the sidebar: icon, label and an optional count, its right edge on the project rows' counts. */
-export function SideLink({ to, icon, label, count, touch = false }: { to: string; icon: ReactNode; label: string; count?: ReactNode; touch?: boolean }) {
+export function SideLink({ to, icon, label, count, title, touch = false }: { to: string; icon: ReactNode; label: string; count?: ReactNode; title?: string | undefined; touch?: boolean }) {
   return (
-    <NavLink to={to} end={to === "/"} className={({ isActive }) => navRowClass(isActive, touch)}>
+    <NavLink to={to} end={to === "/"} title={title} className={({ isActive }) => navRowClass(isActive, touch)}>
       <span className="flex shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {count === undefined ? null : <span className="flex shrink-0">{count}</span>}

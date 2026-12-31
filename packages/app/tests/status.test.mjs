@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectionStatusItem } from "../src/lib/connections.ts";
-import { ownState, statusGroups, statusRow } from "../src/lib/status.ts";
+import { ownState } from "../src/lib/status.ts";
 
 const now = Date.parse("2026-12-20T12:00:00Z");
 const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -37,20 +37,13 @@ test("a machine that cannot answer says why on its chip, and its connections sho
     const i = item(machine, undefined);
     assert.deepEqual(chip(i), expected);
     assert.equal(ownState(i), null);
-    // Still counted: the sentence and the cog's badge read the connection's tone.
+    // Still a problem on the Dashboard, which reads the connection's tone.
     assert.equal(i.tone, expected.tone);
   }
 });
 
-test("a single machine has no header to carry a chip; its rows keep their state", () => {
+test("a single machine has no presence; its rows keep their state", () => {
   const i = item(main, ok, false);
   assert.equal(i.machinePresence, undefined);
   assert.equal(ownState(i), "connected");
-});
-
-test("every connection of a machine falls under one header, even when only that machine has connections", () => {
-  const away = { ...worker, status: "offline", lastSeenAt: ago(6) };
-  const { items } = statusRow([item(away, undefined, true, 7), item(away, undefined, true, 8)], { checking: false, empty: "" });
-  const groups = statusGroups(items);
-  assert.deepEqual(groups.map((g) => [g.group, g.items.length, g.items[0].machinePresence.chip]), [["travelbook", 2, "offline · 6m"]]);
 });

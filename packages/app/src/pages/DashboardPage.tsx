@@ -11,7 +11,7 @@ import { GROUP_META, GroupPanel, GroupPanelSkeleton, StatCount, useGroupFold } f
 import { TaskRows } from "../components/TaskList.tsx";
 import { TreeItem } from "../components/trees/TreeItem.tsx";
 import { TreeRowsSkeleton } from "../components/trees/TreeRow.tsx";
-import { useStatus } from "../components/StatusRow.tsx";
+import { useStatusItems } from "../components/StatusItems.ts";
 import { CompleteAllActions, CompleteAllFailures, CompletionLinger, useCompleteAll, useCompletionLinger } from "../components/QuickComplete.tsx";
 import { QUIET_GROUPS, awaitingReview, dashboardGroups, dashboardProblems, groupTasks, harnessNotice, needsYouCount, type GroupKey } from "../lib/dashboard.ts";
 import { MACHINES_PATH, connectionSettingsPath } from "../lib/machinePages.ts";
@@ -68,15 +68,15 @@ function InFlight({ cells }: { cells: InFlightCell[] }) {
 }
 
 /**
- * Below the page title: "Connect a harness" while none is set up, else one alert per connection problem the status
- * button shows (every set-up connection on every machine, read on its machine), linking to Settings. Planning never
+ * Below the page title: "Connect a harness" while none is set up, else one alert per connection problem
+ * (every set-up connection on every machine, read on its machine), linking to Settings. Planning never
  * waits on a connection.
  */
 function HarnessNotices() {
   const harnesses = useHarnesses();
-  // The server's view (a set-up connection of any harness), as the status control uses: a disconnected harness stays quiet.
+  // The server's view (a set-up connection of any harness), as the status items use: a disconnected harness stays quiet.
   const notice = harnessNotice(harnesses.loaded ? harnesses.list : null);
-  const { row } = useStatus();
+  const { items } = useStatusItems();
   if (notice === "connect") {
     return (
       <Alert tone="need" className="mb-3.5 max-lg:mt-3.5">
@@ -84,7 +84,7 @@ function HarnessNotices() {
       </Alert>
     );
   }
-  const problems = dashboardProblems(row.items);
+  const problems = dashboardProblems(items);
   if (problems.length === 0) return null;
   return (
     <div className="mb-3.5 flex flex-col gap-2 max-lg:mt-3.5">
