@@ -1,5 +1,4 @@
-// Codex's status as the settings menu status, its Settings row and a Config panel's Harness row read it.
-import { relativeTime } from "../../lib/format.ts";
+// Codex's status as the status items, its connection row and a Config panel's Harness row read it.
 import { harnessSummary, type HarnessSummary, type HarnessTone, type StatusRead, type StatusView } from "../../lib/connections.ts";
 import { CODEX_KIND, codexAccountShort, codexState } from "./codex.ts";
 import type { CodexState, CodexStatus } from "./types.ts";
@@ -37,10 +36,5 @@ export function codexErrorText(read: StatusRead<CodexStatus>): string | null {
   return reason === "" ? null : reason;
 }
 
-/** Codex's status view: the CLI version and account, then when it was checked. */
-export function codexStatusView(read: StatusRead<CodexStatus>, now: number = Date.now()): StatusView {
-  const d = read.data;
-  const checkedAt = d?.details?.checkedAt ?? null;
-  const lines = d === undefined ? [] : [codexRowDetail(d), checkedAt === null ? "" : `checked ${relativeTime(checkedAt, now)}`].filter((l) => l !== "");
-  return { summary: codexSummary(read), detail: { lines, error: codexErrorText(read) } };
-}
+/** Codex's status view. */
+export const codexStatusView = (read: StatusRead<CodexStatus>): StatusView => ({ summary: codexSummary(read), error: codexErrorText(read) });

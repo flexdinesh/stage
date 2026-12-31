@@ -1,5 +1,4 @@
-// OpenCode's status as the settings menu status, its Settings row and a Config panel's Harness row read it.
-import { relativeTime } from "../../lib/format.ts";
+// OpenCode's status as the status items, its connection row and a Config panel's Harness row read it.
 import type { HarnessSummary, StatusRead, StatusView } from "../../lib/connections.ts";
 import { OPENCODE_KIND } from "./api.ts";
 import { openCodeChip, serviceHostText, signInText } from "./opencode.ts";
@@ -24,12 +23,5 @@ export function openCodeErrorText(read: StatusRead<OpenCodeStatus>): string | nu
   return data.state === "unavailable" || data.state === "rejected" ? (data.reason ?? null) : null;
 }
 
-/** OpenCode's status view: the service's host and sign-in, then when it was checked. */
-export function openCodeStatusView(read: StatusRead<OpenCodeStatus>, now: number = Date.now()): StatusView {
-  const d = read.data;
-  const lines =
-    d === undefined
-      ? []
-      : [[d.endpoint === "" ? null : serviceHostText(d), signInText(d, now)].filter((p) => p !== null).join(" · "), `checked ${relativeTime(d.checkedAt ?? null, now)}`];
-  return { summary: openCodeSummary(read, now), detail: { lines, error: openCodeErrorText(read) } };
-}
+/** OpenCode's status view. */
+export const openCodeStatusView = (read: StatusRead<OpenCodeStatus>): StatusView => ({ summary: openCodeSummary(read), error: openCodeErrorText(read) });

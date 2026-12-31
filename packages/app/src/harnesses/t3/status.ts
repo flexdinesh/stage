@@ -1,4 +1,4 @@
-// T3's status as the settings menu status, its Settings row and a Config panel's Harness row read it.
+// T3's status as the status items, its connection row and a Config panel's Harness row read it.
 import { relativeTime } from "../../lib/format.ts";
 import type { HarnessSummary, StatusRead, StatusView } from "../../lib/connections.ts";
 import { T3_KIND } from "./api.ts";
@@ -37,18 +37,5 @@ export function t3ErrorText(read: StatusRead<T3Status>): string | null {
   return (data?.state === "unreachable" ? data.probeError : null) ?? data?.lastError ?? read.error;
 }
 
-/** T3's status view: which T3 and its URL, then the last full sync and when the token expires. */
-export function t3StatusView(read: StatusRead<T3Status>, now: number = Date.now()): StatusView {
-  const d = read.data;
-  const expires = d?.tokenExpiresAt ?? null;
-  const lines = [
-    [d === undefined ? null : t3Identity(d), d?.t3Url ?? null].filter((p) => p !== null && p !== "").join(" · "),
-    [
-      d?.lastFullSyncAt == null ? null : `synced ${relativeTime(d.lastFullSyncAt, now)}`,
-      expires === null ? null : `token ${d?.state === "expired" ? "expired" : "expires"} ${relativeTime(expires, now)}`,
-    ]
-      .filter((p) => p !== null)
-      .join(" · "),
-  ].filter((l) => l !== "");
-  return { summary: t3Summary(read), detail: { lines, error: t3ErrorText(read) } };
-}
+/** T3's status view. */
+export const t3StatusView = (read: StatusRead<T3Status>): StatusView => ({ summary: t3Summary(read), error: t3ErrorText(read) });

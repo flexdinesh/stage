@@ -1,4 +1,4 @@
-// A harness's status reader as registry slots: every connection's view on its own machine (the settings menu status and
+// A harness's status reader as registry slots: every connection's view on its own machine (the status items and
 // launch gate), and the live chip on the harness scope's machine (a Config panel's Harness row).
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHarnessApi, useScopedKey } from "../api/harnessScope.tsx";
@@ -40,7 +40,7 @@ export function statusSlots<S>(reader: StatusReader<S>): Pick<HarnessSlots, "use
     LiveChip: function LiveChip({ kind, name, children }) {
       const read = statusRead(useScopedStatus(reader, kind));
       const view = reader.view(read, kind, name);
-      return children(liveChip(view.summary, read.data === undefined ? "" : reader.rowDetail(read.data), view.detail.error));
+      return children(liveChip(view.summary, read.data === undefined ? "" : reader.rowDetail(read.data), view.error));
     },
   };
 }

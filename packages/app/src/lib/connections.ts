@@ -1,6 +1,6 @@
-// Harness status as the settings menu's Status section (lib/status.ts, components/StatusRow.tsx), a
-// Settings connection row and a Config panel's Harness row (components/ConnectionState.tsx) read it: the generic
-// reading and the shapes every harness's reader returns. A harness's own reader lives with it (src/harnesses/).
+// Harness status as a status item (lib/status.ts), a machine's connection row and a Config panel's Harness row
+// (components/ConnectionState.tsx) read it: the generic reading and the shapes every harness's reader returns. A
+// harness's own reader lives with it (src/harnesses/).
 import type { ConnectionPhase, Harness, HarnessConnection, HarnessStatus, Machine } from "../api/types.ts";
 import { connectedRows, connectionRows } from "./connectionRows.ts";
 import { machinePresence, machineSetupAlert, machineSetupState, machineStatusLabel } from "./machines.ts";
@@ -59,22 +59,15 @@ export function harnessSummary(read: StatusRead<HarnessStatus>, kind: Harness, n
   return { harness: kind, state, tone, label: `${name} ${state}` };
 }
 
-/** A connection's detail lines and error line in the status panel. */
-export interface StatusDetail {
-  lines: string[];
+/** A connection's live status as the status items and launch gate read it: its summary, and why it is not connected. */
+export interface StatusView {
+  summary: HarnessSummary;
   error: string | null;
 }
 
-/** A connection's live status as the status row and launch gate read it: its summary and its panel detail. */
-export interface StatusView {
-  summary: HarnessSummary;
-  detail: StatusDetail;
-}
-
-/** A generic harness's status view: its summary, and why it is not connected (reason, else last error) as the detail. */
+/** A generic harness's status view. */
 export function harnessStatusView(read: StatusRead<HarnessStatus>, kind: Harness, name: string): StatusView {
-  const reason = read.data?.reason ?? read.data?.lastError ?? "";
-  return { summary: harnessSummary(read, kind, name), detail: { lines: reason === "" ? [] : [reason], error: read.error } };
+  return { summary: harnessSummary(read, kind, name), error: read.error };
 }
 
 /** A Config panel Harness row's chip; `fixable`: Settings can fix it, so the row links there. */
@@ -113,11 +106,11 @@ export function liveChip(summary: Pick<HarnessSummary, "tone" | "state" | "label
   return { tone: summary.tone, label: summary.state, title, fixable: summary.tone === "need" || summary.tone === "bad" };
 }
 
-/** A set-up connection the settings menu status reads, with the machine that runs it. */
+/** A set-up connection the status items read, with the machine that runs it. */
 export interface StatusTarget {
   connectionId: number;
   harness: Harness;
-  machine: Pick<Machine, "id" | "kind" | "label" | "color" | "icon" | "formFactor" | "status" | "statusReason" | "lastSeenAt" | "os">;
+  machine: Pick<Machine, "id" | "kind" | "label" | "status" | "statusReason" | "lastSeenAt" | "os">;
 }
 
 /** Every machine's set-up connections (its connected Settings rows; disconnected ones are not), in machine order. */
@@ -129,21 +122,20 @@ export function statusTargets(
 }
 
 /**
- * A connection's status item. With `grouped` (two or more machines) its section is its machine and its sentence names
- * the machine; otherwise one Harnesses section, as on a single machine. Negotiation counts as checking. A machine
- * offline a short while is expected (away: grey, not a problem); offline past STALE_AFTER_MS or never connected needs
- * a look (yellow); a protocol mismatch is a red problem. `machinePresence` is the chip of its machine's header. `summary`: the live read on a machine that can; undefined: checking.
+ * A connection's status item. With `grouped` (two or more machines) its sentence names the machine. A machine
+ * offline a short while is expected (grey, not a problem); offline past STALE_AFTER_MS or never connected needs
+ * a look (yellow); a protocol mismatch is a red problem. `summary`: the live read on a machine that can; undefined: checking.
  */
 export function connectionStatusItem(target: StatusTarget, name: string, summary: Pick<HarnessSummary, "tone" | "state" | "label"> | undefined, grouped: boolean, now: number = Date.now()): StatusItem {
   const { machine } = target;
   const presence = machinePresence(machine, now);
   const base = {
-    key: String(target.connectionId), group: grouped ? machine.label : "Harnesses", name, machine: machine.label, harness: target.harness,
-    ...(grouped ? { machineId: machine.id, machineLook: machine, machinePresence: presence } : {}),
+    key: String(target.connectionId), name, machine: machine.label, harness: target.harness,
+    ...(grouped ? { machinePresence: presence } : {}),
   };
   switch (machineSetupState(machine)) {
     case "offline": {
-      if (presence.kind === "away") return { ...base, tone: "idle", away: true, state: presence.chip, label: `${machine.label} offline` };
+      if (presence.kind === "away") return { ...base, tone: "idle", state: presence.chip, label: `${machine.label} offline` };
       if (presence.kind === "stale") return { ...base, tone: "need", state: presence.chip, label: `${machine.label} offline for ${presence.since ?? ""}` };
       return { ...base, tone: "need", state: presence.chip, label: `${machine.label}'s worker never connected` };
     }
@@ -156,20 +148,4 @@ export function connectionStatusItem(target: StatusTarget, name: string, summary
   }
   if (summary === undefined) return { ...base, tone: "idle", state: CHECKING_STATE, label: `Checking ${name}` };
   return { ...base, tone: summary.tone, state: summary.state, label: grouped ? `${summary.label} on ${machine.label}` : summary.label };
-}
-
-/** Detail lines of a connection whose machine cannot answer. */
-export function unreachableDetail(m: Omit<StatusTarget["machine"], "id">): string[] {
-  switch (machineSetupState(m)) {
-    case "offline":
-      // Its state already reads "offline · 4d" (machinePresence).
-      return [];
-    case "negotiating":
-    case "needs_update": {
-      const reason = machineSetupAlert(m);
-      return reason === null ? [] : [reason];
-    }
-    case "ready":
-      return [];
-  }
 }

@@ -18,7 +18,7 @@ import { RemoveMachineDialog } from "./MachineSettings.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { OfflineGuideView } from "./OfflineGuide.tsx";
 import { ProjectIcon } from "./ProjectIcon.tsx";
-import { useStatus } from "./StatusRow.tsx";
+import { useStatusItems } from "./StatusItems.ts";
 import { Button, Muted, Panel, QueryState, Row, RowList, StateText, TextLink } from "./ui.tsx";
 
 export function MachineOverview({ machine: m }: { machine: Machine }) {
@@ -95,12 +95,12 @@ function Total({ reading: r }: { reading: MachineReading }) {
 
 /** Its connected harnesses and how each stands; a machine that is away has them waiting for it. */
 function Harnesses({ machine: m }: { machine: Machine }) {
-  const { row } = useStatus();
+  const status = useStatusItems();
   const here = new Set(m.connections.map((c) => String(c.id)));
-  const items = row.items.filter((i) => here.has(i.key));
+  const items = status.items.filter((i) => here.has(i.key));
   return (
     <Panel title="Harnesses" flush actions={<TextLink to={machinePath(m.id, "harnesses")} variant="hover" className="text-small">Manage</TextLink>}>
-      {items.length === 0 ? <Muted className="block px-3 py-2">{row.kind === "checking" ? "Checking" : "None connected."}</Muted> : (
+      {items.length === 0 ? <Muted className="block px-3 py-2">{status.loaded ? "None connected." : "Checking"}</Muted> : (
         <RowList label={`Harnesses on ${m.label}`}>
           {items.map((i) => {
             const state = ownState(i);
