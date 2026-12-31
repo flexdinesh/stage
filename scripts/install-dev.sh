@@ -37,10 +37,17 @@ Piped, it builds from a cached clone of $STAGE_DEV_REPO
 EOF
 }
 
+# fail MESSAGE [CODE [FIX]]: report and exit. A worker update reads the reason
+# from $STAGE_INSTALL_RESULT (docs/install.md "Exit codes").
 fail() {
   printf 'install-dev: %s\n' "$1" >&2
+  if [ -n "${STAGE_INSTALL_RESULT:-}" ]; then
+    printf '{"ok":false,"code":%s,"message":"%s","fix":"%s"}\n' "${2:-1}" "$(json "$1")" "$(json "${3:-}")" >"$STAGE_INSTALL_RESULT" || true
+  fi
   exit "${2:-1}"
 }
+# json TEXT: TEXT as the inside of a JSON string.
+json() { printf '%s' "$1" | tr '\n\t' '  ' | sed 's/[\\"]/\\&/g'; }
 say() { printf 'install-dev: %s\n' "$1"; }
 
 MODE=desktop CLI_NAME='' CHECK=0 FORCE=0 WORKING_TREE=0 SHA='' NO_SERVICE=0
@@ -88,8 +95,8 @@ if [ -n "$SHA" ]; then
 fi
 
 [ "$(id -u)" != 0 ] || fail "do not run as root" 7
-command -v mise >/dev/null 2>&1 || fail "mise is required (https://mise.jdx.dev)" 7
-command -v git >/dev/null 2>&1 || fail "git is required" 7
+command -v mise >/dev/null 2>&1 || fail "mise is required (https://mise.jdx.dev)" 7 "install mise with \`curl https://mise.run | sh\`"
+command -v git >/dev/null 2>&1 || fail "git is required" 7 "install git with this machine's package manager"
 
 case "$(uname -s)" in
   Linux) OS=linux ;;
@@ -144,7 +151,7 @@ field() {
 
 # A mode switch is refused by the installer anyway; refuse before building.
 if [ -f "$RECORD" ] && [ "$(field mode)" != "$MODE" ]; then
-  fail "Stage Dev is installed in $(field mode) mode; run scripts/uninstall-dev.sh first, then install in $MODE mode" 7
+  fail "Stage Dev is installed in $(field mode) mode; run scripts/uninstall-dev.sh first, then install in $MODE mode" 7 "run \`scripts/uninstall-dev.sh\`, then install again"
 fi
 
 TMP='' WT=''
@@ -177,7 +184,7 @@ fi
 if [ "$WORKING_TREE" = 0 ]; then
   git -C "$REPO" remote get-url origin >/dev/null 2>&1 || fail "$REPO has no origin remote" 7
   cgit -C "$REPO" fetch --quiet origin ||
-    fail "git fetch origin failed; nothing was built (local refs are never used instead)" 10
+    fail "git fetch origin failed; nothing was built (local refs are never used instead)" 10 "check that this machine can reach GitHub; a private repository needs \`gh auth login\`"
   if [ -z "$SHA" ]; then
     SHA=$(git -C "$REPO" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') ||
       fail "origin has no main branch" 10
@@ -235,10 +242,30 @@ fi
 PREFIX=stage-dev WORKER_ONLY=0
 if [ "$MODE" = worker ]; then PREFIX=stage-dev-worker WORKER_ONLY=1; fi
 
+# without_mise_tools: PATH less the tool directories of an activated mise.
+# mise leaves those where they are, so a system Go ahead of them would run
+# with the pinned Go's GOROOT and fail to compile; without them mise puts the
+# pinned tools first.
+without_mise_tools() {
+  (
+    installs="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/installs"
+    out='' IFS=:
+    set -f
+    for dir in $PATH; do
+      case "$dir" in
+        "$installs"/*) ;;
+        *) out="$out${out:+:}$dir" ;;
+      esac
+    done
+    printf '%s' "$out"
+  )
+}
+
 # Pinned toolchain, optional checks, then the build. The temp worktree is
 # trusted for these commands only (no persistent mise trust). Chained with
 # && because set -e does not apply inside a subshell tested with ||.
 (
+  PATH=$(without_mise_tools) && export PATH
   cd "$SRC" && export MISE_TRUSTED_CONFIG_PATHS="$SRC" &&
     if [ "$WORKER_ONLY" = 1 ] && [ "$CHECK" = 0 ]; then
       mise install go && STAGE_DIST_OUT="$OUT" STAGE_DIST_WORKER_ONLY=1 mise run --skip-tools dist

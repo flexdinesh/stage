@@ -10,9 +10,11 @@ package main
 // repeat and refusals, never a real build or install.
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,6 +51,7 @@ esac
 // tree it runs in (fails when the tree has BREAK).
 const stubMise = `#!/bin/sh
 printf '%s %s\n' "$PWD" "$*" >>"$MISE_LOG"
+[ -z "${MISE_PATH_LOG:-}" ] || printf '%s\n' "$PATH" >"$MISE_PATH_LOG"
 if [ "$1" = run ] && [ "$2" = --skip-tools ]; then shift 2; set -- run "$@"; fi
 [ "$1" = run ] && [ "$2" = dist ] || exit 0
 [ ! -f BREAK ] || { echo 'stub: build failed' >&2; exit 1; }
@@ -750,4 +753,65 @@ func TestInstallDevWorker(t *testing.T) {
 	}
 	mustContain(t, r, "installed in worker mode")
 	f.cleanPiped(before)
+}
+
+// TestInstallDevHidesActivatedMiseTools: tool dirs an activated mise left on
+// PATH do not reach the build, where they would keep a system Go ahead of the
+// pinned one.
+func TestInstallDevHidesActivatedMiseTools(t *testing.T) {
+	f := newDevFixture(t)
+	data := filepath.Join(f.home, "mise data")
+	tool := filepath.Join(data, "installs", "go", "1.2.3", "bin")
+	shims := filepath.Join(data, "shims")
+	log := filepath.Join(f.logs, "path.log")
+	r := f.run("install-dev.sh", []string{"MISE_DATA_DIR=" + data, "MISE_PATH_LOG=" + log,
+		"PATH=" + strings.Join([]string{f.bin, tool, shims, os.Getenv("PATH")}, ":")}, "--worker", f.main)
+	if r.code != 0 || r.recorded != f.main {
+		t.Fatalf("exit %d, recorded %q\n%s", r.code, r.recorded, r.out)
+	}
+	got := strings.Split(strings.Join(lines(log), ""), ":")
+	if slices.Contains(got, tool) {
+		t.Fatalf("mise tool dir reached the build: %v", got)
+	}
+	if !slices.Contains(got, f.bin) || !slices.Contains(got, shims) {
+		t.Fatalf("lost other PATH entries: %v", got)
+	}
+}
+
+// TestInstallDevReportsFailure: a failure is written where a worker update
+// asks for it, as JSON.
+func TestInstallDevReportsFailure(t *testing.T) {
+	f := newDevFixture(t)
+	read := func(name string, wantCode int, args ...string) (message, fix string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "result.json")
+		r := f.run("install-dev.sh", []string{"STAGE_INSTALL_RESULT=" + path}, args...)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, r.out)
+		}
+		var got struct {
+			OK      bool
+			Code    int
+			Message string
+			Fix     string
+		}
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatalf("%s: %v in %s", name, err, b)
+		}
+		if got.OK || got.Code != wantCode || r.code != wantCode {
+			t.Fatalf("%s: %+v, exit %d", name, got, r.code)
+		}
+		return got.Message, got.Fix
+	}
+	if m, fix := read("build", 1, f.broken); fix != "" || !strings.Contains(m, "build failed") {
+		t.Fatalf("build: %q, fix %q", m, fix)
+	}
+	if m, _ := read("quoted", 2, `--"odd\option`); m != `unknown option --"odd\option` {
+		t.Fatalf("quoted: %q", m)
+	}
+	git(t, f.checkout, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	if m, fix := read("offline", 10, "--worker"); !strings.Contains(m, "fetch") || !strings.Contains(fix, "GitHub") {
+		t.Fatalf("offline: %q, fix %q", m, fix)
+	}
 }

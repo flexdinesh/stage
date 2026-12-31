@@ -23,6 +23,7 @@ const notificationKeySQL = `CASE
   WHEN n.url ~ '^/tasks/[0-9]+(/session)?$' THEN 'task:' || split_part(n.url, '/', 3)
   WHEN n.url ~ '^/trees/[0-9]+$' THEN 'tree:' || substr(n.url, 8)
   WHEN n.url ~ '^/schedules/[0-9]+$' THEN 'schedule:' || substr(n.url, 12)
+  WHEN n.url ~ '^/machines/[0-9]+/settings$' THEN 'machine:' || split_part(n.url, '/', 3)
   WHEN n.session_id IS NOT NULL THEN 'session:' || (SELECT connection_id || ':' || external_id FROM session_identities WHERE id=n.session_id)
   ELSE 'notification:' || n.id END`
 

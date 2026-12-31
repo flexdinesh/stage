@@ -24,6 +24,7 @@ func caseTagForKey(t *testing.T, open Factory) {
 		"task:7":          "task-7",
 		"tree:3":          "tree-3",
 		"schedule:4":      "schedule-4",
+		"machine:5":       "machine-5",
 		"project:5":       "",
 		"session:1:ext-1": "session-1:ext-1",
 		"session:1:a:b":   "session-1:a:b",

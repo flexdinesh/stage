@@ -31,8 +31,8 @@ var baselineSeeds = map[string]string{
 	"machine_registrations":         "machine_id = 1 AND team_id = 1 AND owner_user_id = 1 AND identity_key = '' AND origin = 'legacy' AND legacy_access_at IS NOT NULL",
 	"machine_grants":                "machine_id = 1 AND team_id = 1 AND grantee_user_id IS NULL AND origin = 'legacy' AND granted_by_user_id IS NULL",
 	"preferences":                   "id = 1",
-	"notification_preferences":      `user_id = 1 AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped"]'::jsonb`,
-	"team_notification_preferences": `team_id = 1 AND user_id = 1 AND origin = 'legacy' AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped"]'::jsonb`,
+	"notification_preferences":      `user_id = 1 AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped","update_blocked"]'::jsonb`,
+	"team_notification_preferences": `team_id = 1 AND user_id = 1 AND origin = 'legacy' AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped","update_blocked"]'::jsonb`,
 	"harness_settings":              `machine_id = 1 AND settings = '{}'::jsonb`,
 	"harness_sync_status":           `last_error IS NULL AND last_full_sync_at IS NULL`,
 }

@@ -166,12 +166,12 @@ Pass `-` as the text to read it from stdin.
 | `stage machine key ls` / `rm ID` | List or revoke enrollment keys. |
 | `stage machine rename ID LABEL` / `rm ID` | Rename a worker or revoke its access. |
 | `stage machine update ID` | Request an update. Use `--to` for a specific build. |
-| `stage machine policy ID POLICY` | Set `off`, `notify` or `auto`. |
+| `stage machine policy ID POLICY` | Set `off`, `notify` or `auto`. New machines use `auto`. |
 | `stage worker join LINK` | Pair once. For unattended joins use a server URL and `--key-file`. |
 | `stage worker run` | Run in the foreground with optional `--listen` and `--local-harnesses`. |
 | `stage worker service` | Use start, restart, stop, status, logs, enable, disable, linger or uninstall. |
 | `stage worker harness` | List or configure this machine’s harnesses using the harness operations above. |
-| `stage worker status` / `update` | Check connectivity or update this worker. |
+| `stage worker status` / `update` | Check connectivity and the last failed update, or update this worker. |
 | `stage worker leave` | Remove this machine and its config. `--local` forgets it only here. |
 
 ## Shared access

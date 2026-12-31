@@ -97,8 +97,8 @@ export async function clearPushSession(): Promise<void> {
   await closeSystemNotifications();
 }
 
-/** Group tags (task-, tree-, schedule-, session-) close once their group has no unread notification. */
-const GROUP_TAG = /^(task|tree|schedule|session)-/;
+/** Group tags (task-, tree-, schedule-, machine-, session-) close once their group has no unread notification. */
+const GROUP_TAG = /^(task|tree|schedule|machine|session)-/;
 
 /**
  * Shown tags to close: group tags whose group has no unread notification

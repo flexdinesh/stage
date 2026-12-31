@@ -23,6 +23,8 @@ const notificationKeySQL = `CASE
     THEN 'task:' || substr(n.url, 8, length(n.url) - 15)
   WHEN n.url GLOB '/trees/[0-9]*' AND substr(n.url, 8) NOT GLOB '*[^0-9]*' THEN 'tree:' || substr(n.url, 8)
   WHEN n.url GLOB '/schedules/[0-9]*' AND substr(n.url, 12) NOT GLOB '*[^0-9]*' THEN 'schedule:' || substr(n.url, 12)
+  WHEN n.url GLOB '/machines/[0-9]*/settings' AND substr(n.url, 11, length(n.url) - 19) NOT GLOB '*[^0-9]*'
+    THEN 'machine:' || substr(n.url, 11, length(n.url) - 19)
   WHEN n.session_id IS NOT NULL THEN 'session:' || (SELECT connection_id || ':' || external_id FROM session_identities WHERE id=n.session_id)
   ELSE 'notification:' || n.id END`
 

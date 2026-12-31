@@ -22,13 +22,13 @@ const effectiveMachineColor = `COALESCE(NULLIF(color_override, ''), auto_color)`
 const effectiveMachineFormFactor = `CASE WHEN icon_override IN ('laptop', 'desktop', 'server') THEN icon_override ELSE form_factor END`
 
 func (r machines) List(ctx context.Context, id int64) ([]store.MachineInfo, error) {
-	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli,`+effectiveMachineColor+`,color_override,`+effectiveMachineFormFactor+`,distro,icon_override,run_limit FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,update_alert,os,cli,`+effectiveMachineColor+`,color_override,`+effectiveMachineFormFactor+`,distro,icon_override,run_limit FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := collectRows(rows, func(r rowScanner) (store.MachineInfo, error) {
 		var m store.MachineInfo
-		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI, &m.Color, &m.ColorOverride, &m.FormFactor, &m.Distro, &m.IconOverride, &m.RunLimit)
+		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.UpdateAlert, &m.OS, &m.CLI, &m.Color, &m.ColorOverride, &m.FormFactor, &m.Distro, &m.IconOverride, &m.RunLimit)
 		m.Connections = []store.MachineConnection{}
 		return m, err
 	})
@@ -110,7 +110,7 @@ func (r machines) ColorsForUpdate(ctx context.Context, teamID int64) ([]string, 
 
 func (r machines) InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint, autoColor string) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO machines(label,created_by_user_id,last_seen_at,version,fingerprint,auto_color) VALUES($1,$2,stage_now(),$3,$4,$5) RETURNING id`, label, createdBy, version, fingerprint, autoColor).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO machines(label,created_by_user_id,last_seen_at,version,fingerprint,auto_color,update_policy) VALUES($1,$2,stage_now(),$3,$4,$5,'auto') RETURNING id`, label, createdBy, version, fingerprint, autoColor).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -149,6 +149,11 @@ func (r machines) SetRunLimit(ctx context.Context, id int64, limit *int) (bool, 
 
 func (r machines) SetUpdatePolicy(ctx context.Context, id int64, policy string) (bool, error) {
 	res, err := r.Exec(ctx, `UPDATE machines SET update_policy=$2 WHERE id=$1 AND removed_at IS NULL`, id, policy)
+	return res.RowsAffected() > 0, err
+}
+
+func (r machines) SetUpdateAlert(ctx context.Context, id int64, target string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET update_alert=$2 WHERE id=$1 AND removed_at IS NULL AND update_alert<>$2`, id, target)
 	return res.RowsAffected() > 0, err
 }
 

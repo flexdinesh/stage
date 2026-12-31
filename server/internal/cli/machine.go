@@ -224,7 +224,7 @@ func printPairing(w io.Writer, p client.Pairing) {
 }
 
 // updateCell is a machine's update column: status and policy, the target
-// when behind ("-" for the local machine).
+// when behind and what stops it ("-" for the local machine).
 func updateCell(u *client.MachineUpdate) string {
 	if u == nil {
 		return "-"
@@ -236,6 +236,12 @@ func updateCell(u *client.MachineUpdate) string {
 			t = t[:12]
 		}
 		cell += " (" + t + ")"
+	}
+	switch {
+	case u.Problem != nil && u.Retry != nil:
+		cell += ", retrying: " + u.Problem.Summary
+	case u.Problem != nil:
+		cell += ", needs you: " + u.Problem.Summary
 	}
 	return cell + " [" + u.Policy + "]"
 }

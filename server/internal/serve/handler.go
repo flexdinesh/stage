@@ -29,7 +29,7 @@ func newHandler(o Options, h *host, a *accessMode, rt *workRuntime) http.Handler
 		Inbox: rt.inbox, Instance: h.meta, OnTreeChange: rt.kickTrees,
 		Access: a.api, InstallationID: a.state.ID,
 		LiveConnectors: rt.connectors,
-		Harnesses:      rt.registry, Channels: rt.channels, Load: rt.load, Machines: rt.hosts, Updates: api.NewUpdates(rt.store, rt.channels, o.UpdateMain, updateSource(o.UpdateSource), h.logger),
+		Harnesses:      rt.registry, Channels: rt.channels, Load: rt.load, Machines: rt.hosts, Updates: api.NewUpdates(rt.store, rt.channels, o.UpdateMain, updateSource(o.UpdateSource), rt.notifier.Record, h.logger),
 		MCP: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { mcpHandler.ServeHTTP(w, r) }),
 	})
 	mcpHandler = a.api.MCP(agenttools.HTTPHandler(&agenttools.Ops{

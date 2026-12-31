@@ -14,11 +14,11 @@ import (
 type Item struct {
 	ID int64
 	// Event: needs_input, failed, ready, completed, tree_completed,
-	// schedule_started, schedule_skipped or done.
+	// schedule_started, schedule_skipped, done or update_blocked.
 	Event     string
 	CreatedAt time.Time
 	Read      bool
-	// Tag is the group (task-<n>, tree-<n>, schedule-<n>, session-<id>), ""
+	// Tag is the group (task-<n>, tree-<n>, schedule-<n>, machine-<n>, session-<id>), ""
 	// for identity-less rows.
 	Tag   string
 	Title string
@@ -110,6 +110,8 @@ func Target(id string, known map[string]string) string {
 		derived = "/trees/" + strings.TrimPrefix(id, "tree-")
 	case strings.HasPrefix(id, "schedule-"):
 		derived = "/schedules/" + strings.TrimPrefix(id, "schedule-")
+	case strings.HasPrefix(id, "machine-"):
+		derived = "/machines/" + strings.TrimPrefix(id, "machine-") + "/settings"
 	case strings.HasPrefix(id, "session-"):
 		derived = "/?inbox"
 	}
@@ -119,10 +121,10 @@ func Target(id string, known map[string]string) string {
 	return "/"
 }
 
-// isGroupTag reports whether id is a task-, tree-, schedule- or session-
+// isGroupTag reports whether id is a task-, tree-, schedule-, machine- or session-
 // group (closed when its group has no unread rows).
 func isGroupTag(id string) bool {
-	for _, prefix := range []string{"task-", "tree-", "schedule-", "session-"} {
+	for _, prefix := range []string{"task-", "tree-", "schedule-", "machine-", "session-"} {
 		if strings.HasPrefix(id, prefix) {
 			return true
 		}

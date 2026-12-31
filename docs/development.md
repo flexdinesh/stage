@@ -149,7 +149,8 @@ server, database or desktop app.
    stage-dev worker status
    ```
 
-Update with `stage-dev worker update [--to SHA]`, or rerun the installer.
+The server updates a worker on Auto, the default for a new machine. To update by
+hand, run `stage-dev worker update [--to SHA]` or rerun the installer.
 
 **Switch from desktop or headless.** Each OS user can have only one Stage Dev
 mode, so uninstall first. This removes the app and server but keeps their data:
@@ -197,7 +198,9 @@ is on the same machine.
 - **`git fetch origin failed`**: check the network. Private origins need git credentials, or `gh auth login` for piped installs.
 - **`origin has no commit`**: push the commit and pass its full hash.
 - **`installed in ... mode`**: [uninstall](#uninstall) before switching modes.
-- **`build failed`**: read the output above it. Stage Dev was not changed.
+- **`build failed`**: read the output above it. Stage Dev was not changed. The
+  build uses mise's pinned Go, not one an activated mise or the system put on
+  `PATH`.
 - **Other exit codes**: [install.md](install.md#exit-codes).
 
 Never test installer changes in your real home. Use `mise run check` and

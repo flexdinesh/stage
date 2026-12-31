@@ -301,6 +301,20 @@ func (w *runner) updateState(update func(State) State) {
 // updateWatchEvery is how often a live channel checks the update record.
 const updateWatchEvery = 5 * time.Second
 
+// buildWatchTicks is how many of those checks pass between looks at whether
+// the worker can update itself: looking for a missing tool starts a login
+// shell.
+const buildWatchTicks = 12
+
+// abilityStamp identifies whether b can update itself and what stops it,
+// without the numbers its message may hold.
+func abilityStamp(b workerchan.Build) string {
+	if b.Blocker != nil {
+		return b.Blocker.Summary
+	}
+	return strconv.FormatBool(b.Updatable) + b.Reason
+}
+
 // updateStamp identifies the update record's content (its modification
 // time and size; zero when none). A running record whose process ended
 // changes what ReadUpdate reports, so it counts too.
@@ -516,6 +530,8 @@ type channel struct {
 	cancel      context.CancelCauseFunc
 	serverKinds []string
 	readyMu     sync.Mutex
+	// ability is the abilityStamp last published (under readyMu).
+	ability string
 
 	mu    sync.Mutex
 	calls map[string]context.CancelFunc
@@ -613,12 +629,13 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 		defer t.Stop()
 		updates = t.C
 	}
-	for {
+	for tick := 1; ; {
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-updates:
-			if stamp := c.w.updateStamp(); stamp != lastUpdate {
+			tick++
+			if stamp := c.w.updateStamp(); stamp != lastUpdate || tick%buildWatchTicks == 0 && c.abilityChanged() {
 				lastUpdate = stamp
 				if err := c.ready(); err != nil {
 					c.cancel(fmt.Errorf("update worker capabilities: %w", err))
@@ -632,6 +649,15 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 			}
 		}
 	}
+}
+
+// abilityChanged reports whether the worker became able or unable to update
+// itself since the last ready.
+func (c *channel) abilityChanged() bool {
+	now := abilityStamp(c.w.o.Updater.Build())
+	c.readyMu.Lock()
+	defer c.readyMu.Unlock()
+	return now != c.ability
 }
 
 func (c *channel) ready() error {
@@ -651,6 +677,7 @@ func (c *channel) ready() error {
 	}
 	if u := c.w.o.Updater; u != nil {
 		b := u.Build()
+		c.ability = abilityStamp(b)
 		if last, err := ReadUpdate(c.w.dir); err != nil {
 			c.w.log.Warn("worker update record", "err", err)
 		} else {

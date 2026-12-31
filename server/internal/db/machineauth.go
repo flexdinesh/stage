@@ -652,8 +652,8 @@ func (s *Store) RenameMachine(ctx context.Context, id int64, label string) error
 // Worker update policies (machines.update_policy, migration 0058).
 const (
 	UpdatePolicyOff    = "off"    // never update
-	UpdatePolicyNotify = "notify" // report an available update (default)
-	UpdatePolicyAuto   = "auto"   // the worker updates itself
+	UpdatePolicyNotify = "notify" // report an available update
+	UpdatePolicyAuto   = "auto"   // the worker updates itself (default)
 )
 
 // SetMachineUpdatePolicy sets a machine's worker update policy (an
@@ -669,6 +669,12 @@ func (s *Store) SetMachineUpdatePolicy(ctx context.Context, id int64, policy str
 		err = ErrNotFound
 	}
 	return err
+}
+
+// SetMachineUpdateAlert records target as the update the machine's owner is
+// told about ("": none pending) and reports whether it is new.
+func (s *Store) SetMachineUpdateAlert(ctx context.Context, id int64, target string) (bool, error) {
+	return write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Machines().SetUpdateAlert(ctx, id, target) })
 }
 
 // RemoveMachine removes a remote machine: its token is revoked and its

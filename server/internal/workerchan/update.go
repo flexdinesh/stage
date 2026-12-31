@@ -2,6 +2,7 @@ package workerchan
 
 import (
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -73,8 +74,38 @@ type Build struct {
 	// Updatable: the worker accepts KindWorkerUpdate. Reason says why not.
 	Updatable bool   `json:"updatable"`
 	Reason    string `json:"reason,omitempty"`
+	// Blocker is Reason with its fix (nil when Updatable, and from older
+	// workers).
+	Blocker *Blocker `json:"blocker,omitempty"`
 	// LastUpdate is the latest update this worker ran (nil: none).
 	LastUpdate *UpdateRecord `json:"lastUpdate,omitempty"`
+}
+
+// Blocker is what stops a worker update and how the user fixes it.
+type Blocker struct {
+	// Summary is a few words that read on after "can't update: ".
+	Summary string `json:"summary"`
+	Message string `json:"message"`
+	Fix     string `json:"fix,omitempty"`
+	// Command is what to run on the machine, when the fix is one command.
+	Command string `json:"command,omitempty"`
+	// Log: nothing explains the problem but the run's log.
+	Log bool `json:"log,omitempty"`
+}
+
+// NewBlocker is a Blocker whose fix may end in one `command`.
+func NewBlocker(summary, message, fix string) *Blocker {
+	b := &Blocker{Summary: summary, Message: message, Fix: fix}
+	if rest, ok := strings.CutSuffix(strings.TrimSuffix(fix, "."), "`"); ok && strings.Count(rest, "`") == 1 {
+		text, command, _ := strings.Cut(rest, "`")
+		b.Fix, b.Command = strings.TrimSpace(text), command
+	}
+	return b
+}
+
+// Block makes b not updatable because of why.
+func (b *Build) Block(why *Blocker) {
+	b.Updatable, b.Reason, b.Blocker = false, why.Message, why
 }
 
 // MigrationReason explains why an older combined install cannot self-update.
@@ -109,6 +140,8 @@ type UpdateRecord struct {
 	// Exit is the installer's exit code once finished.
 	Exit    int    `json:"exit"`
 	Message string `json:"message,omitempty"`
+	// Fix is the installer's fix for a failed run ("" none known).
+	Fix     string `json:"fix,omitempty"`
 	LogTail string `json:"logTail,omitempty"`
 	// PID is the updating process while running.
 	PID int `json:"pid,omitempty"`

@@ -149,6 +149,8 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 
 - Workspace add (additive, no version bump; [ADR 0012](../adr/0012-harness-workspace-add.md)): `POST /api/connections/:connectionId/workspaces`, capabilities `workspaceSources` and operation `workspaceAdd`, field kind `path`, MCP `list_workspace_sources` and `add_workspace`, CLI `stage workspaces sources|add`. Project events add type `workspace_added` and `actor`, `cause` and `sourceMachineId`. Workers relay `adapter.workspaceAdd` behind the `workspaceAdder` trait without a protocol change.
 
+- Worker update recovery (additive, no version bump; [ADR 0045](../adr/0045-worker-update-recovery.md)): `Machine.update` adds `problem` and `retry`, `update.last` adds `fix`; event `update_blocked`, group `machine:<id>`, tag `machine-<id>`. New machines default to the `auto` policy. `POST /api/machines/{id}/update` asks a worker that said it cannot update itself again, instead of refusing at once. Migration 0106.
+
 Task detail and MCP `get_task` omit the former `batch` field. To list tasks created by a session, use `originConnectionId` and `originSessionId` on `GET /api/tasks` or `list_tasks {originSession}` in MCP.
 
 Removed inputs return 400. MCP and CLI surface the same validation text where applicable. The push endpoint checks removed fields in the raw request before strict decoding or ingest. In the message, `i` is the zero-based observation index.
@@ -157,7 +159,7 @@ Removed inputs return 400. MCP and CLI surface the same validation text where ap
 |---|---|
 | `settledFrom` on `GET /api/tasks` or `GET /api/trees` | `settledFrom was removed in API v9; use completedFrom` |
 | `state=settled` or `settled` in MCP `list_tasks.states` | `state settled was removed in API v9; use state done (completedAt marks acceptance)` |
-| `settled` in `events` on `PUT /api/preferences/notifications` | `event settled was removed in API v9; use completed (want needs_input, failed, ready, completed, tree_completed, schedule_started, schedule_skipped, done)` |
+| `settled` in `events` on `PUT /api/preferences/notifications` | `event settled was removed in API v9; use completed (want needs_input, failed, ready, completed, tree_completed, schedule_started, schedule_skipped, done, update_blocked)` |
 | `settled` in MCP `wait_task.until` or CLI `--until` | `until: settled was removed in API v9; wait for done` |
 | Group key starting with `thread:` on `GET /api/notifications?group=` or `POST /api/notifications/read` | `group key thread:... was renamed in API v9; use session:<connectionId>:<externalSessionId>` |
 | Pushed observation `artifacts` | `observations[i].artifacts was removed in API v9` |

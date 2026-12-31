@@ -5,7 +5,7 @@ import type { Machine } from "../api/types.ts";
 import { connectedRows, connectionRows, machineRole } from "../lib/connectionRows.ts";
 import { machinePath } from "../lib/machinePages.ts";
 import { machineReadings, noReadings, type MachineReading } from "../lib/machineLoad.ts";
-import { machineChip, machineProblem, machineUpdating } from "../lib/machineState.ts";
+import { machineChip, machineProblem, machineUpdateNote, machineUpdating } from "../lib/machineState.ts";
 import { osLabel } from "../lib/machines.ts";
 import { useNow } from "../lib/now.ts";
 import { connectionOnly, machineAccessLine } from "../lib/sharing.ts";
@@ -38,6 +38,7 @@ function MachineRow({ machine: m }: { machine: Machine }) {
   const now = useNow(60_000);
   const problem = machineProblem(m, useBrokenConnections()(m));
   const updating = machineUpdating(m, now);
+  const note = machineUpdateNote(m, now);
   const chip = machineChip(m, now);
   const shared = connectionOnly(m);
   const kinds = shared ? m.connections.map((c) => c.harness) : connectedRows(connectionRows(m, harnesses.connection)).map((r) => r.harness);
@@ -56,7 +57,7 @@ function MachineRow({ machine: m }: { machine: Machine }) {
         </span>
         {updating !== null ? <StateText tone="run">{updating}</StateText>
           : problem !== null ? <StateText tone="need" className="whitespace-normal wrap-anywhere">{problem}</StateText>
-          : <Meta className="wrap-anywhere">{[machineRole(m), ...(shared ? [] : [osLabel(m.os, m.distro)]), ...(m.update?.status === "behind" ? ["behind"] : [])].join(" · ")}</Meta>}
+          : <Meta className="wrap-anywhere">{[machineRole(m), ...(shared ? [] : [osLabel(m.os, m.distro)]), ...(note === null ? [] : [note])].join(" · ")}</Meta>}
         {access === null ? null : <Meta className="wrap-anywhere">{access}</Meta>}
       </div>
       {readings.length === 0 ? <p className="col-span-3 text-small text-muted empty:hidden @4xl:col-span-4 @4xl:empty:block">{instead}</p> : (

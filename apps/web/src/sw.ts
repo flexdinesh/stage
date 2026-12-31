@@ -292,7 +292,7 @@ async function closeViewed(generation: number, team: number | null): Promise<voi
     const unread = new Set(raw.tags.filter((t: unknown): t is string => typeof t === "string"));
     for (const n of shown) {
       const tag = tagOf(n);
-      if (tag !== null && /^(task|tree|schedule|session)-/.test(tag) && !unread.has(tag)) n.close();
+      if (tag !== null && /^(task|tree|schedule|machine|session)-/.test(tag) && !unread.has(tag)) n.close();
     }
   } catch {
     // Offline or unsupported; the next sync retries.

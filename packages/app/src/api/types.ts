@@ -874,6 +874,22 @@ export interface MachineUpdate {
   reason?: string;
   /** The worker's latest update run. */
   last: MachineUpdateRun | null;
+  /** What keeps a behind worker from its target (absent: nothing known, or an older server). */
+  problem?: MachineUpdateProblem;
+  /** Stage's next own try, counting the first; absent with a problem: the user has to act. */
+  retry?: { at: string; attempt: number; attempts: number };
+}
+/** Why a worker's update is stuck and how to fix it. */
+export interface MachineUpdateProblem {
+  /** A few words: "not enough disk space". */
+  summary: string;
+  message: string;
+  /** Leads into command when both are set. */
+  fix?: string;
+  /** Run on that machine. */
+  command?: string;
+  /** Only the run's log explains it. */
+  log?: boolean;
 }
 /** One worker update run. */
 export interface MachineUpdateRun {
@@ -915,7 +931,7 @@ export interface EnrollmentKey {
   maxUses: number | null;
   /** The machines it added. */
   uses: number;
-  /** The update policy of the machines it adds; "": the default (notify). */
+  /** The update policy of the machines it adds; "": the default (auto). */
   updatePolicy: MachineUpdatePolicy | "";
   lastUsedAt: string | null;
   /** Past expiresAt: it no longer joins machines. */
@@ -2425,7 +2441,7 @@ export interface Badge {
  * What a notification reports, by subject. Tasks: needs_input, failed, ready, completed (accepted by inference or
  * an agent, never your own completion). Trees: tree_completed. Schedules: schedule_started, schedule_skipped
  * (skipped or missed). Untracked sessions: needs_input, failed, done ("Session finished"); older task rows also
- * carry done ("Run finished").
+ * carry done ("Run finished"). Machines: update_blocked (a worker on Auto can't update until the user acts).
  */
 export type NotificationEvent =
   | "needs_input"
@@ -2435,7 +2451,8 @@ export type NotificationEvent =
   | "tree_completed"
   | "schedule_started"
   | "schedule_skipped"
-  | "done";
+  | "done"
+  | "update_blocked";
 
 export interface Notification {
   links?: ExecutionLinks;

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
 // Status is `stage worker status`: the local config, the local worker
@@ -17,6 +19,8 @@ type Status struct {
 	// Server is the live check against the main server (null when not
 	// joined).
 	Server *ServerStatus `json:"server"`
+	// Update is the last update when it did not succeed (null otherwise).
+	Update *workerchan.UpdateRecord `json:"update,omitempty"`
 }
 
 // ConfigStatus is worker.json, without the token.
@@ -81,6 +85,9 @@ func ReadStatus(ctx context.Context, configPath string, hc *http.Client) (Status
 	c, err := LoadConfig(configPath)
 	if errors.Is(err, ErrNotJoined) {
 		return st, StatusNotJoined
+	}
+	if u, _ := ReadUpdate(dir); u != nil && u.State != workerchan.UpdateSucceeded {
+		st.Update = u
 	}
 	if err != nil {
 		st.Config.Error = err.Error()

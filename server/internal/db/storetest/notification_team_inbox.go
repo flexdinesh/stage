@@ -97,10 +97,19 @@ func caseNotificationTeamInbox(t *testing.T, open Factory) {
 			t.Fatalf("%s groups %+v cover %d events, want %d", label, groups, events, len(want))
 		}
 	}
+	// A machine's event is private to its owner, in the machine's team.
+	machine := pairMachine(t, s, ctx, "worker").MachineID
+	mustScopes(t, w.e, func(r store.TeamScopes) error { return r.SetRegistration(ctx, machine, w.blue, w.bob) })
+	blocked, err := s.InsertNotification(ctx, db.NewNotification{Event: db.EventUpdateBlocked, MachineID: &machine, Title: "worker can't update",
+		URL: "/machines/" + itoa(machine) + "/settings", TeamScoped: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	machineTag := "machine-" + itoa(machine)
 	redTag, blueTag, privTag := "task-"+itoa(redTask.ID), "task-"+itoa(blueTask.ID), "task-"+itoa(privTask.ID)
 	check("alice red", as(w.red, w.alice), []int64{redFailed, private, muted}, 2, sorted(redTag, privTag))
 	check("bob red", as(w.red, w.bob), []int64{redFailed, live, muted}, 1, []string{redTag})
-	check("bob blue", as(w.blue, w.bob), []int64{blueFailed, blueReady}, 1, []string{blueTag})
+	check("bob blue", as(w.blue, w.bob), []int64{blueFailed, blueReady, blocked}, 2, sorted(blueTag, machineTag))
 	// Carol muted ready: her copy reads as read; Tara, Red's team admin,
 	// gets no private entry.
 	check("carol red", as(w.red, w.carol), []int64{redFailed, muted}, 1, []string{redTag})
@@ -152,7 +161,7 @@ func caseNotificationTeamInbox(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	check("bob red after read", as(w.red, w.bob), []int64{redFailed, live, muted}, 0, []string{})
-	check("bob blue after red read", as(w.blue, w.bob), []int64{blueFailed, blueReady}, 1, []string{blueTag})
+	check("bob blue after red read", as(w.blue, w.bob), []int64{blueFailed, blueReady, blocked}, 2, sorted(blueTag, machineTag))
 
 	// Joining later shows retained visible history as read.
 	dave := insertMember(t, s, "dave@example.test")
@@ -167,11 +176,11 @@ func caseNotificationTeamInbox(t *testing.T, open Factory) {
 	if _, err := s.NotificationForPush(ctx, push(w.red), live, true); !errors.Is(err, db.ErrNotFound) {
 		t.Fatalf("removed bob red push: %v", err)
 	}
-	check("bob blue after removal", as(w.blue, w.bob), []int64{blueFailed, blueReady}, 1, []string{blueTag})
+	check("bob blue after removal", as(w.blue, w.bob), []int64{blueFailed, blueReady, blocked}, 2, sorted(blueTag, machineTag))
 
 	// Unrestricted reads (legacy servers, background work) see every entry.
 	all, err := s.ListNotifications(db.WithUser(ctx, db.DefaultUser), 20, nil)
-	if err != nil || len(all) != 7 {
+	if err != nil || len(all) != 8 {
 		t.Fatalf("unrestricted list %v, %v", ids(all), err)
 	}
 }

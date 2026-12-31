@@ -10,6 +10,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
+	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
 // Worker updates (docs/adr/0015-worker-updates.md, docs/api.md "Machines").
@@ -39,12 +40,17 @@ type updateJSON struct {
 	Reason string  `json:"reason,omitempty"`
 	// Last is the worker's latest update run (null: none reported).
 	Last *workerchan.UpdateRecord `json:"last"`
+	// Problem is what keeps a behind worker from Target (absent: nothing
+	// known). Retry is Stage's next own try; without it the user has to act.
+	Problem *workerchan.Blocker `json:"problem,omitempty"`
+	Retry   *updates.Retry      `json:"retry,omitempty"`
 }
 
 // NewUpdates is the worker update service of a server running main (zero:
 // this binary's build). gh nil: no GitHub reads; commits and releases
-// compare only when equal.
-func NewUpdates(store *db.Store, hub *workerchan.Hub, main updates.Build, gh updates.GitHub, log *slog.Logger) *updates.Service {
+// compare only when equal. record notifies a machine's owner of an update
+// that needs them (nil: nobody).
+func NewUpdates(store *db.Store, hub *workerchan.Hub, main updates.Build, gh updates.GitHub, record workevent.Recorder, log *slog.Logger) *updates.Service {
 	if main == (updates.Build{}) {
 		main = updates.Build{Version: buildinfo.Version, Commit: buildinfo.Revision()}
 	}
@@ -55,6 +61,19 @@ func NewUpdates(store *db.Store, hub *workerchan.Hub, main updates.Build, gh upd
 		Policy: func(ctx context.Context, id int64) (string, error) {
 			m, err := store.GetMachineInfo(ctx, id)
 			return m.UpdatePolicy, err
+		},
+		Alert: func(ctx context.Context, id int64, target string, why *workerchan.Blocker) error {
+			// Read first: this runs on every report of a worker.
+			if m, err := store.GetMachineInfo(ctx, id); err != nil || m.UpdateAlert == target {
+				return err
+			}
+			return record.Write(ctx, store, func(tx *db.Store) ([]workevent.Notice, error) {
+				told, err := tx.SetMachineUpdateAlert(ctx, id, target)
+				if err != nil || !told || why == nil {
+					return nil, err
+				}
+				return []workevent.Notice{{Update: &workevent.UpdateBlocked{MachineID: id, Summary: why.Summary}}}, nil
+			})
 		},
 		Logger: log,
 	})
@@ -83,6 +102,8 @@ func (s *server) machineUpdate(ctx context.Context, m db.MachineInfo, out *machi
 	if b != nil {
 		out.Build = &buildJSON{Identity: b.Identity, Version: b.Version, Commit: b.Commit, Channel: b.Channel, Mode: b.Mode, Updatable: b.Updatable, Reason: b.Reason}
 		u.Last = s.Updates.LastUpdate(m.ID, b.LastUpdate)
+		next := s.Updates.Outlook(m.ID, b, a, m.UpdatePolicy)
+		u.Problem, u.Retry = next.Problem, next.Retry
 	}
 }
 
@@ -116,9 +137,11 @@ func (s *server) updateMachine(w http.ResponseWriter, r *http.Request) error {
 	if b == nil {
 		return &db.ConflictError{Code: workerchan.CodeUpdateUnavailable, Msg: "This worker does not report its build: update Stage on it by hand once."}
 	}
-	if !b.Updatable {
-		return &db.ConflictError{Code: workerchan.CodeUpdateUnavailable, Msg: b.Reason}
+	if reason := b.MigrationReason(); reason != "" {
+		return &db.ConflictError{Code: workerchan.CodeUpdateUnavailable, Msg: reason}
 	}
+	// A worker that reported it cannot update looks again when asked: the
+	// user may just have fixed it.
 	to := body.To
 	if to == "" {
 		a := s.Updates.Assess(r.Context(), b)

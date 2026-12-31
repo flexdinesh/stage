@@ -77,7 +77,11 @@ Machines don't share a checkout. Work passes between them as [pushed branches](/
 
 ## Keep workers up to date
 
-When a worker is behind the server, its page under **Machines** offers the update. You can also run `stage worker update --to X.Y.Z` on that machine, with your server's version.
+New workers update themselves when you update your server. Running sessions keep going. To start updates yourself, open the machine's **Settings** tab and pick **Notify**.
+
+If an update fails, Stage tries again when the problem may pass, such as a lost connection. If it needs you, Stage sends a notification. The machine's **Settings** tab then says what went wrong and how to fix it. Press **Retry update** when you're done.
+
+You can also run `stage worker update --to X.Y.Z` on that machine, with your server's version. `stage worker status` shows why the last update failed.
 
 ## Auth proxy
 

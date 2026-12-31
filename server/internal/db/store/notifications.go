@@ -33,19 +33,23 @@ const (
 	// EventDone: an untracked session's run finished ("Session finished").
 	// Older task rows also carry it ("Run finished").
 	EventDone NotificationEvent = "done"
+	// EventUpdateBlocked: a worker on the auto policy cannot update until the
+	// user fixes something (ADR 0045).
+	EventUpdateBlocked NotificationEvent = "update_blocked"
 )
 
 // NotificationEvents: every event, in display order.
 var NotificationEvents = []NotificationEvent{
 	EventNeedsInput, EventFailed, EventReady, EventCompleted,
 	EventTreeCompleted, EventScheduleStarted, EventScheduleSkipped, EventDone,
+	EventUpdateBlocked,
 }
 
 // DefaultNotifyEvents: the filter of an account that never saved one
 // (every event but schedule_started).
 var DefaultNotifyEvents = []NotificationEvent{
 	EventNeedsInput, EventFailed, EventReady, EventCompleted,
-	EventTreeCompleted, EventScheduleSkipped, EventDone,
+	EventTreeCompleted, EventScheduleSkipped, EventDone, EventUpdateBlocked,
 }
 
 // Notification is an inbox entry (docs/api.md "Notifications inbox").
@@ -76,11 +80,14 @@ type Notification struct {
 
 // NewNotification is what the notifier records.
 type NewNotification struct {
-	Session      *SessionRef
-	Event        NotificationEvent
-	TaskID       *int64
-	TreeID       *int64
-	ScheduleID   *int64
+	Session    *SessionRef
+	Event      NotificationEvent
+	TaskID     *int64
+	TreeID     *int64
+	ScheduleID *int64
+	// MachineID is a machine event's subject, for its scope. It is not
+	// stored: the entry's URL keeps the machine.
+	MachineID    *int64
 	Title        string
 	ProjectTitle *string
 	URL          string
@@ -140,7 +147,7 @@ type WaitingSession struct {
 }
 
 // Notifications is the inbox repository. A group key is task:<id> |
-// tree:<id> | schedule:<id> | session:<connection>:<external id> |
+// tree:<id> | schedule:<id> | machine:<id> | session:<connection>:<external id> |
 // notification:<id>.
 type Notifications interface {
 	// Insert stores n with its resolved session identity and returns its id.

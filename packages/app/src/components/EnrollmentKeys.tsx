@@ -154,7 +154,7 @@ function KeyForm({ id, onCreated }: { id: string; onCreated: (k: NewEnrollmentKe
         <div className="md:self-start">
           <Segmented<KeyPolicy> fill label="Update policy for machines it adds" value={policy} options={KEY_POLICIES} onChange={setPolicy} />
         </div>
-        <p className="text-meta text-muted">The update policy of the machines it adds. Default notifies. A container&apos;s image is its update path.</p>
+        <p className="text-meta text-muted">The update policy of the machines it adds. Default is Auto. A container&apos;s image is its update path.</p>
       </div>
       {needsPublicURL ? (
         <Alert tone="plain">

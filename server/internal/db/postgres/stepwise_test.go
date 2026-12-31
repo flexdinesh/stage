@@ -155,6 +155,23 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	105: {{name: "goals are gone", seed: seedV0032(), check: func(t *testing.T, pool *sql.DB) {
 		wantTeamRows(t, pool, `SELECT count(*) FROM information_schema.tables WHERE table_name IN ('goals', 'goal_items')`, "0")
 	}}},
+	106: {{name: "entries and saved filters kept; existing machines and keys keep their policy", seed: seedV0032(
+		`INSERT INTO machines(id,label) VALUES(2,'worker')`,
+		`INSERT INTO notifications(event,title,url) VALUES('done','Old run','/tasks/5')`,
+		`UPDATE notification_preferences SET notify_events='["failed"]' WHERE user_id=1`,
+		`INSERT INTO enrollment_keys(secret_hash,created_by_user_id,update_policy) VALUES(decode(repeat('ab',32),'hex'),1,''),(decode(repeat('cd',32),'hex'),1,'off')`,
+	), check: func(t *testing.T, pool *sql.DB) {
+		wantTeamRows(t, pool, `SELECT event, url FROM notifications`, "done|/tasks/5")
+		wantPGRows(t, pool, `SELECT notify_events::text FROM notification_preferences WHERE user_id=1`, `["failed", "update_blocked"]`)
+		wantTeamRows(t, pool, `SELECT update_policy, update_alert FROM machines WHERE id=2`, "notify|")
+		wantTeamRows(t, pool, `SELECT update_policy FROM enrollment_keys ORDER BY id`, "notify", "off")
+		if _, err := pool.Exec(`INSERT INTO notifications(event,title,url) VALUES('update_blocked','box','/machines/2/settings')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(`INSERT INTO notifications(event,title,url) VALUES('settled','t','/')`); err == nil {
+			t.Fatal("notification event check accepted settled")
+		}
+	}}},
 }
 
 // v0104Goals has a done goal with items, a private one, and a deleted goal 7.
