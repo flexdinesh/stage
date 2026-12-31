@@ -103,7 +103,7 @@ export function connectionGate(
     case "needs_update":
       return { tone: "idle", label: machineStatusLabel(machine.status), title: machineSetupAlert(machine) ?? "", fixable: false };
     case "ready":
-      return connection.configured ? "live" : { tone: "idle", label: "disconnected", title: "Not connected. Connect it in Settings.", fixable: true };
+      return connection.configured ? "live" : { tone: "idle", label: "disconnected", title: "Not connected. Connect it in Machines.", fixable: true };
   }
 }
 

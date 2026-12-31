@@ -122,7 +122,7 @@ func (a *Adapter) Launch(ctx context.Context, in execution.Intent, _ execution.C
 		return execution.Observation{}, &execution.Rejected{Reason: err.Error()}
 	}
 	if fi, err := os.Stat(a.cli.Bin); err != nil || fi.IsDir() || fi.Mode().Perm()&0o111 == 0 {
-		return execution.Observation{}, &execution.Rejected{Reason: fmt.Sprintf("Stage can't run %s. Check the Claude command in Settings.", a.cli.Bin)}
+		return execution.Observation{}, &execution.Rejected{Reason: fmt.Sprintf("Stage can't run %s. Check the Claude command in Machines.", a.cli.Bin)}
 	}
 	if err := removeLegacyImages(in.Directory); err != nil {
 		a.log.Warn("claude: remove old project images", "dir", LegacyImageRoot(in.Directory), "err", err)
@@ -145,7 +145,7 @@ func (a *Adapter) Launch(ctx context.Context, in execution.Intent, _ execution.C
 	res, err := a.cli.Launch(call, in.Directory, Args(in, att, settings)...)
 	var start *StartError
 	if errors.As(err, &start) {
-		return reject(fmt.Sprintf("Stage can't run %s (%v). Check the Claude command in Settings.", a.cli.Bin, start.Err))
+		return reject(fmt.Sprintf("Stage can't run %s (%v). Check the Claude command in Machines.", a.cli.Bin, start.Err))
 	}
 	if err != nil {
 		return execution.Observation{}, fmt.Errorf("claude --bg: %w", err)

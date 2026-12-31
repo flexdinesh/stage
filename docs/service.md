@@ -162,8 +162,8 @@ template (`STAGE_LISTEN=unix`) and never overwrites it. Apply edits with
   only, in its data dir: [storage.md](storage.md#engines-and-selection)). So are the removed harness keys (`T3_URL`,
   `T3_PUBLIC_URL`, `T3_ADMIN_TOKEN`, `OPENCODE_URL`, `OPENCODE_PUBLIC_URL`,
   `OPENCODE_WEB_URL`, `OPENCODE_USERNAME`, `OPENCODE_PASSWORD`): the error
-  says to remove the line and set the connection up in Settings >
-  Connections.
+  says to remove the line and set the connection up under
+  Machines.
 - `STAGE_LISTEN` must include `unix` (the socket desktop and CLI use); add
   TCP for a browser with `unix,127.0.0.1:7380`.
 - To enable shared access, set `STAGE_MULTI_USER=1` in `service.env`. For
@@ -383,7 +383,7 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
   so hosted harnesses (Claude Code) may run on this machine, as under the
   server service ([runtime.md](runtime.md#machine-profile-and-hosted-harnesses));
   nothing in `worker.env` turns that off, and a harness still runs only
-  once it is connected in Settings > Connections. Claude Code uses the
+  once it is connected under Machines. Claude Code uses the
   `claude` command, login and config directory the service's environment
   sees; a launch starts Claude's daemon in its own systemd user scope
   (Linux), so restarting the worker leaves sessions running.
@@ -404,7 +404,7 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
   server's `service.env` takes (`T3_FAKE`, `T3_FAKE_SEED`, `T3_BIN`). Harnesses
   can add comments for their options to the generated worker template. The
   removed harness keys are errors, as in `service.env`; connections are set
-  up in Settings > Connections ([execution.md](execution.md#remote-machines)).
+  up under Machines ([execution.md](execution.md#remote-machines)).
   `--managed` ignores `STAGE_DATA_DIR`, `STAGE_WORKER_CONFIG`,
   `STAGE_WORKER_LISTEN` and the harness options in the inherited
   environment, like the server, and refuses `--listen`.

@@ -25,7 +25,7 @@ export const connectionOnly = (m: Pick<Machine, "access">): boolean => m.access 
 /** Owner operations (rename, remove, update, disconnect, retire): everyone before Teams, else the owner in person. */
 export const ownsMachine = (m: Pick<Machine, "access">): boolean => m.access === undefined || m.access.share;
 
-/** Harness setup reads, Add connection and configuration: everyone before Teams, else the owner or a machine grant. */
+/** Harness setup reads, Add harness and configuration: everyone before Teams, else the owner or a machine grant. */
 export const configuresMachine = (m: Pick<Machine, "access">): boolean => m.access === undefined || m.access.addConnections;
 
 /** Owner operations on a connection (forget or retire): everyone before Teams, else its registration's owner. */

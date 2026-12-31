@@ -40,7 +40,7 @@ func localSetup(ctx context.Context, profile harness.Profile, d harness.Descript
 		return nil
 	}
 	if profile.Kind == harness.ProfileContainer {
-		return &execution.Availability{Reason: "Stage runs in a container. Use Add connection to pair with a remote service."}
+		return &execution.Availability{Reason: "Stage runs in a container. Use Add harness to pair with a remote service."}
 	}
 	site := actionSite{connector: c}
 	actions, _, err := site.liveSetupActions(ctx, d.Setup.Actions[i:i+1])

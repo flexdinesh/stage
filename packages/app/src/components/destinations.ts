@@ -1,7 +1,7 @@
 // Navigation destinations shared by the shell (components/SettingsMenu.tsx).
 
 import { adminLinks, type AdminLink, type AdminScope } from "../lib/adminAccess.ts";
-import { IconAdmin, IconInstance, IconNotes, IconSettings, IconSnippets, IconStats } from "./icons.tsx";
+import { IconAdmin, IconInstance, IconMachines, IconNotes, IconSettings, IconSnippets, IconStats } from "./icons.tsx";
 import type { IconComponent } from "./ui.tsx";
 
 export interface Destination {
@@ -13,11 +13,12 @@ export interface Destination {
 /** The settings menu's links, in order. */
 const SETTINGS_DESTINATIONS: readonly Destination[] = [
   { to: "/settings", label: "Settings", icon: IconSettings },
-  { to: "/snippets", label: "Snippets", icon: IconSnippets },
 ];
 
-/** The phone More sheet leads with these: the bottom tabs have no room for them. */
+/** What sits behind More, in order: the sidebar folds it, the phone sheet leads with it (lib/boot.ts MORE_PATHS). */
 export const MORE_DESTINATIONS: readonly Destination[] = [
+  { to: "/machines", label: "Machines", icon: IconMachines },
+  { to: "/snippets", label: "Snippets", icon: IconSnippets },
   { to: "/notes", label: "Notes", icon: IconNotes },
   { to: "/stats", label: "Stats", icon: IconStats },
 ];

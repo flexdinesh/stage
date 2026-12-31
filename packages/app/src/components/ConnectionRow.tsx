@@ -1,4 +1,4 @@
-// One Settings > Connections row (name and where, state, Manage; on phone the whole row opens Manage) and the harness
+// One Machines > Harnesses row (name and where, state, Manage; on phone the whole row opens Manage) and the harness
 // scope of a machine. A row only opens things: Disconnect and Remove connection live in its drawer. A harness's own row
 // (src/harnesses/) fills it in.
 import { createContext, useContext, useEffect, useId, useMemo, useRef, type ReactNode } from "react";
@@ -21,7 +21,7 @@ export function MachineScope({ machine, children }: { machine: Pick<Machine, "id
 }
 
 /**
- * The connection a row shows and whether a link targets it (Settings › Connections ?connection=id). Teams v1 adds the
+ * The connection a row shows and whether a link targets it (Machines › Harnesses ?connection=id). Teams v1 adds the
  * viewer's access: its neutral owner line, and Share for the owner.
  */
 export const ConnectionRowTarget = createContext<{

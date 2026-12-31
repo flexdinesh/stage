@@ -142,6 +142,7 @@ var operationKinds = map[execution.Op][]string{
 	execution.OpSessionRename:   {KindSessionRename},
 	execution.OpWorkspaceAdd:    {KindWorkspaceAdd, KindWorkspaces},
 	execution.OpDirectoryBrowse: {KindDirectoryBrowse},
+	execution.OpSessionList:     {KindSessionList},
 }
 
 func (a *Adapter) limitOperations(c *execution.Capabilities) {
@@ -190,6 +191,15 @@ func (a *Adapter) limitOperations(c *execution.Capabilities) {
 	}
 	if c.Operations[execution.OpDirectoryBrowse].Available && !a.Implements(execution.TraitOf[execution.DirectoryBrowser]()) {
 		c.Operations[execution.OpDirectoryBrowse] = execution.Availability{Reason: "This worker connection does not offer folder browsing. Type the path."}
+	}
+	// A worker predating session lists cannot declare them.
+	if !slices.Contains(snapshot.ChannelKinds, KindSessionList) {
+		if c.Operations == nil {
+			c.Operations = make(map[execution.Op]execution.Availability)
+		}
+		c.Operations[execution.OpSessionList] = execution.Availability{Reason: "Update Stage on the worker machine to list its active sessions."}
+	} else if c.Operations[execution.OpSessionList].Available && !a.Implements(execution.TraitOf[execution.SessionLister]()) {
+		c.Operations[execution.OpSessionList] = execution.Availability{Reason: "This worker connection does not list active sessions."}
 	}
 }
 

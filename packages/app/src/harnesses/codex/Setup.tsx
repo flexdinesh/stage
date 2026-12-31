@@ -1,4 +1,4 @@
-// Codex connection panel (Settings > Connections, in the Manage drawer): the CLI's versions, account, CODEX_HOME and
+// Codex connection panel (Machines > Harnesses, in the Manage drawer): the CLI's versions, account, CODEX_HOME and
 // app-server daemon; when not connected, why and the command that fixes it, then Connect; Check again and Disconnect
 // once connected; the CLI path setting. Logic: codex.ts, status.ts (codexSummary).
 import { useMutation, useQueryClient } from "@tanstack/react-query";

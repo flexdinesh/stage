@@ -59,7 +59,7 @@ test("add options: connectable harnesses are listed and existing ones are disabl
   assert.deepEqual(connectShortcuts(addConnectionOptions(KINDS, [{ harness: "t3", disconnected: true }])), [{ kind: "opencode", name: "OpenCode", label: "Connect OpenCode", reason: null }]);
 });
 
-test("Add connection is disabled when a machine cannot serve setup or has nothing to add", () => {
+test("Add harness is disabled when a machine cannot serve setup or has nothing to add", () => {
   const some = addConnectionOptions(KINDS, [{ harness: "t3" }]);
   const all = addConnectionOptions(KINDS, [{ harness: "t3" }, { harness: "opencode" }]);
   assert.equal(addConnectionReason(main, some), null);
@@ -88,7 +88,7 @@ test("add options: harnesses requiring local processes are listed in either sess
   ], "an unavailable harness gets no shortcut");
 });
 
-test("Add connection stays openable while an unavailable harness explains itself", () => {
+test("Add harness stays openable while an unavailable harness explains itself", () => {
   const unavailable = hosted({ available: false, connectable: false, reason: WHY });
   const connected = [{ harness: "t3" }, { harness: "opencode" }];
   assert.equal(addConnectionReason(main, addConnectionOptions([...KINDS, unavailable], connected)), null);
@@ -167,13 +167,13 @@ test("container offers remote pairing even when another machine already has the 
   assert.equal(opts[0].note, "remote only · on devbox and travelbook");
   assert.equal(opts[0].reason, null);
   assert.equal(connectShortcuts(opts)[0].reason, "Local setup is unavailable.");
-  assert.equal(emptyConnectionsHint(main, true, ["devbox", "travelbook"]), "Local setup is unavailable in this container. Use devbox or travelbook, or pair a remote service from Add connection.");
-  assert.equal(emptyConnectionsHint(main, true), "Local setup is unavailable in this container. Add a worker, or pair a remote service from Add connection.");
+  assert.equal(emptyConnectionsHint(main, true, ["devbox", "travelbook"]), "Local setup is unavailable in this container. Use devbox or travelbook, or pair a remote service from Add harness.");
+  assert.equal(emptyConnectionsHint(main, true), "Local setup is unavailable in this container. Add a worker, or pair a remote service from Add harness.");
 });
 
 test("automatic setup failures name only affected harnesses without claiming they are missing", () => {
-  assert.equal(emptyConnectionsHint(studio, false, [], ["T3", "OpenCode"]), "Automatic setup for T3 and OpenCode is unavailable on studio. Use Add connection to pair manually.");
-  assert.equal(emptyConnectionsHint(main, false, [], ["OpenCode"]), "Automatic setup for OpenCode is unavailable on workstation. Use Add connection to pair manually.");
+  assert.equal(emptyConnectionsHint(studio, false, [], ["T3", "OpenCode"]), "Automatic setup for T3 and OpenCode is unavailable on studio. Use Add harness to pair manually.");
+  assert.equal(emptyConnectionsHint(main, false, [], ["OpenCode"]), "Automatic setup for OpenCode is unavailable on workstation. Use Add harness to pair manually.");
 });
 
 test("Teams: a connection-only recipient's rows are its granted connections, read as set up; owner rows hide from grantees' Previous connections", async () => {

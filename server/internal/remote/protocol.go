@@ -44,6 +44,7 @@ const (
 	KindAct                  = "adapter.act"
 	KindWorkspaceAdd         = "adapter.workspaceAdd"
 	KindDirectoryBrowse      = "adapter.directoryBrowse"
+	KindSessionList          = "adapter.sessionList"
 	KindInventory            = "ops.inventory"
 )
 

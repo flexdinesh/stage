@@ -1,11 +1,11 @@
-// Which connections new work can pick (task and schedule forms, Add workspace) and which need repair in Settings. One
+// Which connections new work can pick (task and schedule forms, Add workspace) and which need repair. One
 // rule for every picker and Settings' attention count: a placeholder never set up and a retired connection are not
-// listed; an offline machine's connection stays choosable (it comes back); a broken one is fixed in Settings.
+// listed; an offline machine's connection stays choosable (it comes back); a broken one is fixed on its machine's page.
 import type { HarnessConnection, Machine } from "../api/types.ts";
 import type { HarnessSummary } from "./connections.ts";
 import { isDisconnected } from "./harnesses.ts";
 import { machineSetupAlert, machineSetupState } from "./machines.ts";
-import { SETTINGS_PATH } from "./settings.ts";
+import { MACHINES_PATH, connectionSettingsPath } from "./machinePages.ts";
 
 export type ConnectionAvailability =
   /** Not a choice: retired, or a placeholder never set up (it holds nothing). */
@@ -14,7 +14,7 @@ export type ConnectionAvailability =
   | { kind: "runnable" }
   /** Its machine is offline or still connecting: work can be planned and starts once it is back. */
   | { kind: "offline"; lastSeenAt: string | null }
-  /** Needs repair in Settings: `label` is its chip, `reason` why. */
+  /** Needs repair: `label` is its chip, `reason` why. */
   | { kind: "broken"; label: string; reason: string };
 
 type Connection = Pick<HarnessConnection, "active" | "configured" | "label" | "tasks" | "bindings">;
@@ -35,7 +35,7 @@ export function connectionAvailability(
   const state = machine === undefined ? "ready" : machineSetupState(machine);
   if (state === "offline" || state === "negotiating") return { kind: "offline", lastSeenAt: machine?.lastSeenAt ?? null };
   if (state === "needs_update") return { kind: "broken", label: "needs update", reason: (machine === undefined ? null : machineSetupAlert(machine)) ?? "" };
-  if (!connection.configured) return { kind: "broken", label: "disconnected", reason: "Not connected. Reconnect it in Settings." };
+  if (!connection.configured) return { kind: "broken", label: "disconnected", reason: "Not connected. Reconnect it in Machines." };
   if (live !== undefined && (live.tone === "need" || live.tone === "bad")) return { kind: "broken", label: live.state, reason: live.label };
   return { kind: "runnable" };
 }
@@ -56,7 +56,7 @@ export function connectionChoices<T extends { id: number }>(
     if (state.kind === "broken") broken.push(c.id);
   }
   // GET /machines also lists recorded connections the machine profile no longer permits.
-  // They have a Settings row, but GET /connections leaves them out of the planning catalog.
+  // They have a row on their machine, but GET /connections leaves them out of the planning catalog.
   const known = new Set(connections.map((c) => c.id));
   for (const machine of machines) {
     const state = machineSetupState(machine);
@@ -68,12 +68,9 @@ export function connectionChoices<T extends { id: number }>(
   return { choices, broken, sole: runnable.length === 1 ? runnable[0] : undefined };
 }
 
-/** Settings › Connections, scrolled to one connection's row (outlined there). */
-export const connectionSettingsPath = (id: number): string => `${SETTINGS_PATH.connections}?connection=${id}`;
-
 /** The picker footer: how many broken connections are left out, linked to the first one; else Manage connections. */
 export function pickerFooter(broken: readonly number[]): { text: string | null; link: string; to: string } {
   const first = broken[0];
-  if (first === undefined) return { text: null, link: "Manage connections", to: SETTINGS_PATH.connections };
-  return { text: `${broken.length} unavailable`, link: "Fix in Settings", to: connectionSettingsPath(first) };
+  if (first === undefined) return { text: null, link: "Manage connections", to: MACHINES_PATH };
+  return { text: `${broken.length} unavailable`, link: "Fix in Machines", to: connectionSettingsPath(first) };
 }

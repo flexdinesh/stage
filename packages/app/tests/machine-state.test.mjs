@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { machineContents, machineProblem, machineSettingsLine, machineUpdating } from "../src/lib/machineFold.ts";
+import { machineAttention, machineChip, machineProblem, machineUpdating } from "../src/lib/machineState.ts";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
 const last = { target: "b", channel: "dev", state: "succeeded", startedAt: "2026-12-28T11:00:00Z", exit: 0 };
-const worker = { label: "studio", os: "linux", status: "online", load: { level: "ok", activeRuns: 0 }, update: { policy: "auto", status: "behind", target: "b", last: null } };
+const worker = { label: "studio", kind: "remote", lastSeenAt: "2026-12-28T12:00:00Z", os: "linux", status: "online", load: { level: "ok", activeRuns: 0 }, update: { policy: "auto", status: "behind", target: "b", last: null } };
 const over = { ...worker, load: { level: "overloaded", activeRuns: 1 } };
 const failed = { ...worker, update: { ...worker.update, last: { ...last, state: "rolled_back" } } };
 
-test("a folded machine names every problem inside it, an overload first", () => {
+test("a machine names every problem its chip does not", () => {
   assert.equal(machineProblem(worker, []), null);
-  assert.deepEqual(machineProblem(worker, [{ name: "T3", state: "expired" }]), { tone: "need", text: "T3 expired" });
-  assert.deepEqual(machineProblem({ ...failed, load: over.load }, [{ name: "T3", state: "expired" }]), { tone: "bad", text: "overloaded · T3 expired · last update failed" });
+  assert.deepEqual(machineProblem(worker, [{ name: "T3", state: "expired" }]), "T3 expired");
+  assert.deepEqual(machineProblem({ ...failed, load: over.load }, [{ name: "T3", state: "expired" }]), "T3 expired · last update failed");
 });
 
 test("a failed update to an older target is not a problem", () => {
@@ -25,7 +25,7 @@ test("a machine whose chip carries the state repeats nothing", () => {
 
 test("Auto that cannot run is a problem; under Notify or while it updates it is not", () => {
   const stuck = { ...failed, build: { updatable: false, reason: "needs mise" } };
-  assert.deepEqual(machineProblem(stuck, []), { tone: "need", text: "can't update itself" });
+  assert.equal(machineProblem(stuck, []), "can't update itself");
   assert.equal(machineProblem({ ...stuck, update: { ...worker.update, policy: "notify" } }, []), null);
   const running = { ...stuck, update: { ...worker.update, last: { ...last, state: "running", startedAt: "2026-12-28T11:57:00Z" } } };
   assert.equal(machineProblem(running, []), null);
@@ -33,11 +33,11 @@ test("Auto that cannot run is a problem; under Notify or while it updates it is 
   assert.equal(machineUpdating(failed, NOW), null);
 });
 
-test("rows say what is in a machine and how its settings stand", () => {
-  assert.equal(machineContents(0, worker), "no connections");
-  assert.equal(machineContents(2, over), "2 connections · 1 run");
-  assert.equal(machineSettingsLine(worker, NOW), "load ok · behind · updates auto");
-  assert.equal(machineSettingsLine(over, NOW), "overloaded · behind · updates auto");
-  assert.equal(machineSettingsLine({ ...worker, status: "offline" }, NOW), "updates auto");
-  assert.equal(machineSettingsLine({ ...worker, update: null }, NOW), "load ok");
+test("overloaded, broken and long gone machines need the user; busy and just away ones do not", () => {
+  const busy = { ...worker, load: { level: "busy" } };
+  const away = { ...worker, status: "offline", lastSeenAt: "2026-12-28T09:00:00Z" };
+  const gone = { ...away, lastSeenAt: "2026-12-20T09:00:00Z" };
+  assert.deepEqual([worker, busy, away, over, gone].map((m) => machineAttention(m, [], NOW)), [null, null, null, "bad", "need"]);
+  assert.equal(machineAttention(busy, [{ name: "T3", state: "expired" }], NOW), "need");
+  assert.deepEqual([busy, over, away].map((m) => machineChip(m, NOW).text), ["busy", "overloaded", "offline · 3h"]);
 });

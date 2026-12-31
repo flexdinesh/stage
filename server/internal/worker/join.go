@@ -189,7 +189,7 @@ func join(ctx context.Context, o JoinOptions, base, code string) (JoinResult, er
 	c := Config{Schema: ConfigSchema, URL: base, MachineID: out.MachineID, Label: out.Label, Token: out.Token, JoinedAt: now().UTC()}
 	removeDetachedObservationFiles(o.ConfigPath)
 	if err := SaveConfig(o.ConfigPath, c); err != nil {
-		return JoinResult{}, fmt.Errorf("joined as machine %d but could not save %s (remove the machine in Settings and pair again): %w", c.MachineID, o.ConfigPath, err)
+		return JoinResult{}, fmt.Errorf("joined as machine %d but could not save %s (remove the machine in Machines and pair again): %w", c.MachineID, o.ConfigPath, err)
 	}
 	// A previous machine's final state (revoked, stopped) and harness
 	// credentials no longer apply.
@@ -265,7 +265,7 @@ func Leave(ctx context.Context, o LeaveOptions) (LeaveResult, error) {
 		case Revoked(err):
 			res.AlreadyRemoved = true
 		default:
-			return res, fmt.Errorf("leave: %w (to forget this machine locally anyway: `stage worker leave --local`, then remove it in Settings > Machines)", err)
+			return res, fmt.Errorf("leave: %w (to forget this machine locally anyway: `stage worker leave --local`, then remove it in Machines)", err)
 		}
 	}
 	dir := Dir(o.ConfigPath)

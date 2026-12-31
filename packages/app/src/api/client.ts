@@ -3,7 +3,7 @@ import type {
   IssuedTeamInvite, TeamInvitation, TeamMember, TeamMembershipChange, TeamRole, TeamSummary,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
   Machine, MachineColor, MachineIconName, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
-  AccessLoss, Grant, GrantImpact, GrantList, GrantRecipient, GrantResourceKind, GrantSubject, LoadBucket, MachineRun, MinimalConnection, MinimalMachine,
+  AccessLoss, Grant, GrantImpact, GrantList, GrantRecipient, GrantResourceKind, GrantSubject, LoadBucket, MachineRun, MinimalConnection, MinimalMachine, OutsideSessions,
   PauseWhen, RevocationDisposition, RunStop,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
   CompletionPreview,
@@ -338,6 +338,8 @@ export function createApi(transport: Transport) {
       apiFetch<{accessLoss: AccessLoss}>(`${grantBase(kind, id)}/grants/${grantId}`, choice === undefined ? del : { method: "DELETE", body: choice }),
     /** `from`: an ISO time; `step`: minutes a bucket covers. */
     machineLoadHistory: (id: number, from: string, step: number) => apiFetch<{ buckets: LoadBucket[] }>(`/machines/${id}/load/history${toQuery({ from, step })}`),
+    /** Its active sessions that Stage did not start, from the harnesses that list them. The owner's, never stored. */
+    outsideSessions: (id: number) => apiFetch<OutsideSessions>(`/machines/${id}/sessions`),
     /** Teams v1, the machine's owner: its active runs, task and initiator only where the owner sees the work. */
     machineRuns: (id: number) => apiFetch<{runs: MachineRun[]}>(`/machines/${id}/runs`),
     /**

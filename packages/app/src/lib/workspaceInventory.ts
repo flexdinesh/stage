@@ -1,4 +1,4 @@
-// A connection's workspace inventory as Settings › Connections › Manage reads it (components/WorkspaceInventoryStatus.tsx).
+// A connection's workspace inventory as Machines › Harnesses › Manage reads it (components/WorkspaceInventoryStatus.tsx).
 import type { WorkspaceInventory } from "../api/types.ts";
 
 type InventoryState = NonNullable<WorkspaceInventory["inventory"]>["state"];

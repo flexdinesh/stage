@@ -6,6 +6,11 @@ export function isScopedPath(pathname: string): boolean {
   return pathname === "/" || /^\/(tasks|trees|notes|schedules|stats)\/?$/i.test(pathname);
 }
 
+/** The phone pages under the bottom tabs: the lists above, and Machines, which has no project. */
+export function isTabPage(pathname: string): boolean {
+  return isScopedPath(pathname) || /^\/machines\/?$/i.test(pathname);
+}
+
 /** Where picking a project leads: null on a list it filters in place, the notes list from a note, else the Dashboard. */
 export function scopedHome(pathname: string): string | null {
   if (isScopedPath(pathname)) return null;

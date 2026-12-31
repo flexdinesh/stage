@@ -19,7 +19,8 @@ export const useBoot = () => useContext(BootContext);
 
 /**
  * Marks one variant of a part for the start script: kept when the device's boot record has it ("all": not scoped), or,
- * for the sidebar's history arrows, when the window has none of its own; `strip:…` when the path shows that phone strip.
+ * for the sidebar's history arrows, when the window has none of its own; `strip:…` when the path shows that phone strip,
+ * and `more:…` when the sidebar shows that row under More.
  */
-export const bootVariant = (boot: Boot | null, variant: "team" | "scoped" | "all" | "arrows" | BootStrip): { "data-boot"?: string } =>
+export const bootVariant = (boot: Boot | null, variant: "team" | "scoped" | "all" | "arrows" | `more:${string}` | BootStrip): { "data-boot"?: string } =>
   boot?.prerender === true ? { "data-boot": variant } : {};

@@ -281,6 +281,20 @@ behind the `directoryBrowser` trait.
 [Browse folders API](api/projects.md#browse-folders) ·
 [Execution contract](execution.md#folder-browsing)
 
+### Listing active sessions
+
+If your harness can say which sessions are active, declare `OpSessionList`
+and implement `execution.SessionLister`. A machine's page then shows the ones
+Stage did not start when a person picks All. Return top-level sessions that
+run or wait for their user, not finished or archived ones, and give each the
+links your `LinkResolver` would. Set `NeedsInput` only when the list says so.
+Stop at `MaxActiveSessions` and set `Truncated`. Without such a list, declare
+the operation unavailable with a reason that reads well on that page (Claude
+Code, Codex). Workers relay the call as `adapter.sessionList` behind the
+`sessionLister` trait.
+[Sessions API](api/machines.md#sessions-started-outside-stage) ·
+[Execution contract](execution.md#active-sessions)
+
 ## Choose an extension
 
 Use [ADR 0008 P4](adr/0008-harness-foundation.md#p4) to decide which contract
@@ -291,7 +305,7 @@ degrades through declared availability.
 | --- | --- | --- |
 | Display fact | Show a harness detail such as an endpoint or extra usage information. | `execution.Fact` carries a label, value and tone in status, an observation or an action result. |
 | Scoped action | Relay a harness-specific operation such as labelling a session. | Declare the target, inputs, confirmation, caller authorization and availability. Connection setup uses the connector. Session and project actions use `execution.Actor` and capability declarations. The owner validates opaque input. |
-| Typed operation | Let Stage decide whether it can launch, stop, read a reply, list attention, launch with images, respond, deliver messages, manage, edit or reorder the native queue, read activity, add a workspace or browse folders. | Declare each [`execution.Op`](../server/internal/execution/ops.go) with availability and a reason when unavailable. Use `WorkspaceFeatures` for a workspace-specific declaration. |
+| Typed operation | Let Stage decide whether it can launch, stop, read a reply, list attention, launch with images, respond, deliver messages, manage, edit or reorder the native queue, read activity, add a workspace, browse folders or list active sessions. | Declare each [`execution.Op`](../server/internal/execution/ops.go) with availability and a reason when unavailable. Use `WorkspaceFeatures` for a workspace-specific declaration. |
 | Launch option | Pass a choice, boolean or text value at launch, such as a harness worktree option. | Declare the field in capabilities and validate and translate it from `execution.Config`. Mark it `Fixed` (with a `Default`) when the harness has no setting of its own, so forms offer no "Harness default"; add `ValueNotes` or `UnavailableValues` (with reasons) where a value needs explaining or can't apply on this machine. |
 | Descriptor policy | Apply a Stage invariant such as launch recovery, attribution, identity or completion from a closure signal. | Declare it in the descriptor. Stage interprets the policy for every kind that uses it. A harness whose `respond` lists only some request kinds declares `unlistedRequests` with where to answer the rest (Codex: permission requests, MCP elicitations and secret questions; OpenCode: forms with conditions, hidden or external fields; T3: permission requests). |
 

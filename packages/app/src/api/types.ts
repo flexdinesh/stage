@@ -815,6 +815,32 @@ export interface MachineRun {
   task?: { id: number; title: string };
   initiator?: { userId: number; displayName: string };
 }
+/** An active session no task owns (GET /api/machines/{id}/sessions). */
+export interface OutsideSession {
+  connectionId: number;
+  id: string;
+  title: string;
+  /** It waits for the user; else it works. */
+  needsInput: boolean;
+  /** The project folder it runs in; "" when the harness gives none. */
+  directory: string;
+  links: { native?: string; web?: string; command?: string };
+  createdAt: string;
+  updatedAt: string;
+}
+/** What one connection answered: `reason` when it lists nothing. */
+export interface SessionSource {
+  connectionId: number;
+  available: boolean;
+  reason?: string;
+  /** It has more than are listed. */
+  truncated?: boolean;
+}
+export interface OutsideSessions {
+  sessions: OutsideSession[];
+  sources: SessionSource[];
+  checkedAt: string;
+}
 /** A machine's OS. */
 export type MachineOS = "macos" | "linux" | "other";
 /** GET /api/machines/removed: a removed machine a pairing code can bring back with its id, tasks and connections. */
@@ -995,7 +1021,8 @@ export type OperationId =
   | "activity"
   | "sessionRename"
   | "workspaceAdd"
-  | "directoryBrowse";
+  | "directoryBrowse"
+  | "sessionList";
 export interface Capabilities {
   permissions?: HarnessChoice[];
   /** Harness-wide options, beside the selected model's own (ids never collide). */

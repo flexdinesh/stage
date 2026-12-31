@@ -49,3 +49,4 @@ A bare `#NNN` in the docs, code comments and these records is a maintainer's Sta
 - [0041](0041-events-commands-and-many-servers.md): Events, machine commands and many servers
 - [0042](0042-pause-and-resume.md): Pause and resume
 - [0043](0043-notes.md): Notes
+- [0044](0044-machines-pages.md): Machines pages and sessions started outside Stage

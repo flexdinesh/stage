@@ -249,6 +249,7 @@ func (h *Host) Handlers() map[string]workerchan.WorkerHandler {
 		KindAct:             h.with(act),
 		KindWorkspaceAdd:    h.with(addWorkspace),
 		KindDirectoryBrowse: h.with(browseDirectory),
+		KindSessionList:     h.with(listSessions),
 		KindInventory: func(ctx context.Context, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
 			var r InventoryRequest
 			if err := decode(env, &r); err != nil {

@@ -439,7 +439,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			"POST /api/tasks/{id}/launch-link/preview", "POST /api/tasks/{id}/launch-link",
 			"GET /api/tasks/{id}/actions", "POST /api/tasks/{id}/actions/{action}",
 			"GET /api/connections/{connectionId}/sessions/{id}/context", "POST /api/trees/{id}/target",
-			"GET /api/machines/{id}/load", "GET /api/machines/{id}/load/history", "GET /api/machines/{id}/runs", "POST /api/machines/{id}/runs/{handle}/stop",
+			"GET /api/machines/{id}/load", "GET /api/machines/{id}/load/history", "GET /api/machines/{id}/runs", "GET /api/machines/{id}/sessions", "POST /api/machines/{id}/runs/{handle}/stop",
 			"GET /api/capacity",
 			"GET /api/connections/{id}/grants/{grantId}/impact", "GET /api/machines/{id}/grants/{grantId}/impact",
 			// Inboxes, badges and push (#903).

@@ -213,7 +213,7 @@ func TestLoadRemovedHarnessEnv(t *testing.T) {
 		t.Fatalf("removed %v", cfg.RemovedEnv)
 	}
 	w := cfg.WarnRemovedEnv()
-	if !strings.Contains(w, "HARNESS_URL, HARNESS_PASSWORD") || !strings.Contains(w, "Settings > Connections") || strings.Contains(w, "secret") {
+	if !strings.Contains(w, "HARNESS_URL, HARNESS_PASSWORD") || !strings.Contains(w, "in Machines") || strings.Contains(w, "secret") {
 		t.Fatalf("warning %q", w)
 	}
 }

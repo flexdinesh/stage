@@ -54,7 +54,7 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) Ports, switched
 			return nil, err
 		}
 		if err := validate(public); err != nil {
-			return nil, db.Invalid("saved settings for %s are invalid; update them in Settings > Connections", kind)
+			return nil, db.Invalid("saved settings for %s are invalid; update them in Machines", kind)
 		}
 		return public, nil
 	}

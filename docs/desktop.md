@@ -236,7 +236,7 @@ switcher) for that target's sign-in. Both leave the local service running.
 
 ## Worker
 
-The desktop app manages remote machines through **Settings > Connections** on
+The desktop app manages remote machines through **Machines** on
 the selected server. Its bundled CLI starts only the local Stage server.
 [Stage Worker](install.md) is a separate installation for machines running
 harnesses on behalf of a server. Stage and Stage Worker share a CLI name

@@ -225,7 +225,7 @@ func (a *Adapter) checkedAuth(ctx context.Context, fresh bool) (Auth, error) {
 	case !au.LoggedIn:
 		return au, errors.New("Claude Code isn't logged in. Run `claude auth login` in a terminal.")
 	case a.identity != "" && au.ConfigDirectory != a.identity:
-		return au, fmt.Errorf("Claude Code now uses %s instead of %s. Connect Claude Code again in Settings.", au.ConfigDirectory, a.identity)
+		return au, fmt.Errorf("Claude Code now uses %s instead of %s. Connect Claude Code again in Machines.", au.ConfigDirectory, a.identity)
 	default:
 		return au, nil
 	}
@@ -312,6 +312,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 			execution.OpSessionRename:   {Reason: "Claude Code has no rename interface."},
 			execution.OpWorkspaceAdd:    a.trustAvailability(),
 			execution.OpDirectoryBrowse: {Reason: "Type the path."},
+			execution.OpSessionList:     {Reason: "Claude Code does not report sessions started outside Stage."},
 		},
 		WorkspaceSources: []execution.WorkspaceSource{a.trustSource()},
 		Actions:          actions,

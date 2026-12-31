@@ -90,7 +90,7 @@ func Attach(o Options) *Setup {
 		}
 	}
 	if len(removed) > 0 {
-		s.log.Warn(strings.Join(removed, ", ") + " no longer read; set the connection up in Settings > Connections")
+		s.log.Warn(strings.Join(removed, ", ") + " no longer read; set the connection up in Machines")
 	}
 	o.Host.OnAttached(s.compose)
 	return s

@@ -169,7 +169,7 @@ and `capabilities` and `resolve` ([starts](shared-work.md#starts), #898):
 - A worker-gateway machine agent sees and reads only its own registration
   (`403` otherwise) and never mutates.
 
-**Shared app (#906).** Settings › Connections and project workspace rows
+**Shared app (#906).** Machines and project workspace rows
 show the owner and the caller's effective access from `access`; the owner
 shares and revokes through the grant routes above (subject only, never
 `/api/admin`). Minimal machine and connection views are filled with empty

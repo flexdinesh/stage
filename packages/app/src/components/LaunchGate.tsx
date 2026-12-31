@@ -6,7 +6,8 @@ import { connectionCapabilityOptions, keys, useConnections, useDestinations, use
 import { useApi } from "../platform/context.tsx";
 import { useConnectionStatuses } from "../harnesses/index.ts";
 import type { HarnessConnection, StartTreeResponse, Task } from "../api/types.ts";
-import { connectionAvailability, connectionChoices, connectionSettingsPath, type ConnectionAvailability } from "../lib/connectionAvailability.ts";
+import { connectionAvailability, connectionChoices, type ConnectionAvailability } from "../lib/connectionAvailability.ts";
+import { connectionSettingsPath } from "../lib/machinePages.ts";
 import { autoConnections, busyStart, placesOnStart, type BusyStart, type StartingTask } from "../lib/busyStart.ts";
 import { statusTargets, type HarnessSummary } from "../lib/connections.ts";
 import { NO_HARNESS_BLOCK, accessBlock, accessChanged, startError, connectionBlock, launchBlock, operationReason, readyBlocked, readyTreeStarts, type LaunchBlock, type LaunchTarget, type SessionOperation } from "../lib/launch.ts";
@@ -121,7 +122,7 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
     const reason = c.connection?.active === false
       ? retiredHint(c.name)
       : connections.isSuccess && c.connection === undefined
-        ? "Connect a harness in Settings."
+        ? "Connect a harness in Machines."
         : operationReason(op, read, failure);
     const checking = c.connection?.active !== false && !(connections.isSuccess && c.connection === undefined) && read === undefined && failure === null;
     return reason === null ? null : { kind: "operation", reason, machine: c.where === "" ? undefined : c.machine?.label, fix: null, ...(checking ? { checking } : {}) };

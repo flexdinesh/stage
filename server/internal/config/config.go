@@ -116,7 +116,7 @@ func (c Config) WarnRemovedEnv() string {
 	if len(c.RemovedEnv) == 0 {
 		return ""
 	}
-	return strings.Join(c.RemovedEnv, ", ") + " no longer read; set the connection up in Settings > Connections"
+	return strings.Join(c.RemovedEnv, ", ") + " no longer read; set the connection up in Machines"
 }
 
 // ClaimStaleAfterEnv names the stale time of agent claims (ADR 0025).

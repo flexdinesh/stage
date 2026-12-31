@@ -10,7 +10,9 @@ and the adopted-task prompt of [ADR 0014](0014-session-surface.md). It
 respects [ADR 0007](0007-harness-boundary.md) and builds on
 [ADR 0019](0019-tasks-without-a-connection.md): a create-and-claim needs
 no harness connection, and on [ADR 0021](0021-agent-session-reads.md):
-agents only read sessions.
+agents only read sessions. [ADR 0044](0044-machines-pages.md) lists a
+machine's active sessions again, for people and read only; nothing here is
+adopted or searched.
 [Current contract](../api/agent-run.md#agent-run-tasks)
 
 ## Context

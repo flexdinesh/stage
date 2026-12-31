@@ -71,7 +71,7 @@ member paths, unpacks only the release's `stage`, and runs
 ## Join a worker
 
 On the main server, set [`STAGE_PUBLIC_URL`](runtime.md#remote-main-server-and-workers)
-and open **Settings > Connections > Add machine**. On the extra computer,
+and open **Machines > Add machine**. On the extra computer,
 run the install command pinned to that server's build, then the generated
 `stage worker join` command. A fresh worker installation starts no service.
 

@@ -1,17 +1,14 @@
 // Machine load (GET /api/machines `load`; docs/adr/0038-machine-load.md): whether a machine has room for work. The server
 // judges; this words it. Its history: lib/loadHistory.ts. Rendering: components/MachineLoad.tsx.
-import type { LoadLevel, LoadResource, Machine, MachineLoad } from "../api/types.ts";
+import type { LoadResource, Machine, MachineLoad } from "../api/types.ts";
 import { duration } from "./format.ts";
 
 type LoadMachine = Pick<Machine, "status" | "os" | "load">;
 
-export type LoadTone = "ok" | "need" | "bad" | "idle";
-
-const TONE: Record<LoadLevel, LoadTone> = { ok: "ok", busy: "need", overloaded: "bad", unknown: "idle" };
-
-/** Bytes in GB (1024-based, as the server words its reasons): one decimal under 10. */
+/** Bytes in GB (1024-based, as the server words its reasons), or TB: one decimal under 10. */
 export function gb(bytes: number): string {
   const n = bytes / 1024 ** 3;
+  if (n >= 1000) return `${(n / 1024).toFixed(1)} TB`;
   return `${n < 10 ? n.toFixed(1) : n.toFixed(0)} GB`;
 }
 
@@ -19,57 +16,53 @@ const percent = (n: number) => `${Math.round(n)}%`;
 
 export const memoryUsedPercent = (m: { totalBytes: number; availableBytes: number }): number => (100 * (m.totalBytes - m.availableBytes)) / m.totalBytes;
 
-/** One number on the load line; `tone` where its resource is what made the machine busy or overloaded. */
-export interface LoadFigure {
-  key: LoadResource | "runs";
-  before: string;
+export interface MachineReading {
+  key: LoadResource;
+  /** "23%", or for the disk what is free. */
   value: string;
-  after: string;
-  tone: LoadTone | null;
+  /** How full it is, 0 to 100. */
+  percent: number;
+  /** What it is out of ("of 14 cores"), or how long it has been short ("busy for 6m"). */
+  detail: string;
 }
 
-export interface LoadView {
-  tone: LoadTone;
-  /** The verdict; null while there is none (then `text` alone says why). */
-  word: string | null;
-  text: string | null;
-  figures: LoadFigure[];
-}
-
-/** The machine's load line; null hides it: an older server, or a machine its header already says is away. */
-export function loadView(m: LoadMachine, now: number): LoadView | null {
+/** The machine's current cpu, memory and disk; nothing while it is away or was never read. */
+export function machineReadings(m: LoadMachine, now: number): MachineReading[] {
   const load = m.load;
-  if (load === undefined || m.status !== "online") return null;
-  if (load.level === "unknown") {
-    if (load.unknownReason === "offline") return null;
-    const text = load.unknownReason !== "unsupported" ? "Collecting stats"
-      : m.os === "linux" || m.os === "macos" ? "Update this worker to see its stats"
-      : "No stats on this system";
-    return { tone: "idle", word: null, text, figures: figures(load) };
-  }
-  const [worst] = load.reasons ?? [];
-  const since = worst === undefined ? null : duration(worst.since, new Date(now).toISOString());
-  return {
-    tone: TONE[load.level],
-    word: load.level,
-    text: worst === undefined ? null : `${worst.message}${since === null ? "" : `, for ${since}`}`,
-    figures: figures(load),
+  if (load?.sampledAt === undefined || load.level === "unknown" || m.status !== "online") return [];
+  const short = (key: LoadResource): string | null => {
+    const reason = load.reasons?.find((r) => r.resource === key);
+    const since = reason === undefined ? null : duration(reason.since, new Date(now).toISOString());
+    return reason === undefined ? null : `${reason.level}${since === null ? "" : ` for ${since}`}`;
   };
+  const { cpu, memory, disk } = load;
+  const out: MachineReading[] = [];
+  if (cpu !== undefined) out.push({ key: "cpu", value: percent(cpu.usedPercent), percent: cpu.usedPercent, detail: short("cpu") ?? `of ${coresText(cpu.cores)}` });
+  if (memory !== undefined) {
+    const used = memoryUsedPercent(memory);
+    out.push({ key: "memory", value: percent(used), percent: used, detail: short("memory") ?? memoryText(memory) });
+  }
+  if (disk !== undefined) {
+    out.push({
+      key: "disk", value: `${gb(disk.freeBytes)} free`, percent: memoryUsedPercent({ totalBytes: disk.totalBytes, availableBytes: disk.freeBytes }),
+      detail: short("disk") ?? `of ${gb(disk.totalBytes)}`,
+    });
+  }
+  return out;
 }
 
-/** Nothing without a reading: a run count alone is no load. */
-function figures(load: MachineLoad): LoadFigure[] {
-  if (load.sampledAt === undefined) return [];
-  const tone = (r: LoadResource) => {
-    const reason = load.reasons?.find((x) => x.resource === r);
-    return reason === undefined ? null : TONE[reason.level];
-  };
-  const out: LoadFigure[] = [];
-  if (load.cpu !== undefined) out.push({ key: "cpu", before: "cpu ", value: percent(load.cpu.usedPercent), after: "", tone: tone("cpu") });
-  if (load.memory !== undefined) out.push({ key: "memory", before: "mem ", value: percent(memoryUsedPercent(load.memory)), after: "", tone: tone("memory") });
-  if (load.disk !== undefined) out.push({ key: "disk", before: "disk ", value: gb(load.disk.freeBytes), after: " free", tone: tone("disk") });
-  if (load.activeRuns !== undefined) out.push({ key: "runs", before: "", value: String(load.activeRuns), after: load.activeRuns === 1 ? " run" : " runs", tone: null });
-  return out;
+export const coresText = (n: number): string => `${Number(n.toFixed(1))} core${n === 1 ? "" : "s"}`;
+
+/** "19 GB of 39 GB". */
+export const memoryText = (m: NonNullable<MachineLoad["memory"]>): string => `${gb(m.totalBytes - m.availableBytes)} of ${gb(m.totalBytes)}${m.limited === true ? " limit" : ""}`;
+
+/** Why a machine that answers shows no readings; null when it has them, is away, or its server never says. */
+export function noReadings(m: LoadMachine): string | null {
+  const load = m.load;
+  if (load?.level !== "unknown" || m.status !== "online" || load.unknownReason === "offline") return null;
+  return load.unknownReason !== "unsupported" ? "Collecting stats"
+    : m.os === "linux" || m.os === "macos" ? "Update this worker to see its stats"
+    : "No stats on this system";
 }
 
 /** A picker row's chip for a machine without room, the level alone so names fit beside it; null when it has room or nobody knows. */
@@ -87,6 +80,3 @@ export function overloadText(m: LoadMachine & Pick<Machine, "label">): string | 
   const parts = [...(why === undefined ? [] : [why]), ...(runs === 0 ? [] : [`${runs} run${runs === 1 ? "" : "s"}`])];
   return `${m.label} is overloaded${parts.length === 0 ? "" : `: ${parts.join(", ")}`}`;
 }
-
-/** Settings › Connections with this machine's settings, its load first, open. */
-export const machineStatsPath = (id: number): string => `/settings/connections?machine=${id}`;

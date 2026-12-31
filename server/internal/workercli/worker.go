@@ -186,7 +186,7 @@ func runWorker(ctx context.Context, env cli.Env, args []string) error {
 				cli.KV(w, "deleted", "%s", path)
 			default:
 				cli.Warn(w, "Deleted %s, but the server still lists machine %d", path, res.Config.MachineID)
-				cli.FixLine(w, fmt.Sprintf("remove machine %d in Settings > Connections on the server", res.Config.MachineID))
+				cli.FixLine(w, fmt.Sprintf("remove machine %d in Machines on the server", res.Config.MachineID))
 			}
 			if res.Running {
 				cli.Warn(w, "A worker process still runs here; it stops at its next request (its token is revoked)")
@@ -430,7 +430,7 @@ func printWorkerStatus(w io.Writer, st worker.Status, name string) {
 		if c.Error != "" {
 			cli.KV(w, "error", "%s", cli.ToneBad.Paint(c.Error))
 		} else {
-			cli.KV(w, "join with", "%s %s", cli.CmdText(name+" worker join <link>"), cli.Dim("(from Settings > Connections on the server)"))
+			cli.KV(w, "join with", "%s %s", cli.CmdText(name+" worker join <link>"), cli.Dim("(from Machines on the server)"))
 		}
 	} else {
 		cli.Line(w, workerTone(st), "Machine %d (%s) of %s", c.MachineID, c.Label, c.URL)

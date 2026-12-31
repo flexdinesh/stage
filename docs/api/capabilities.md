@@ -7,7 +7,7 @@ Stage-owned operation availability/reasons, models/options, permissions,
 interaction modes and launch options. `operations` maps every operation
 (`launch`, `stop`, `reply`, `attention`, `images`,
 `respond`, `send`, `steer`, `queue`, `queueManage`, `queueEdit`, `queueReorder`, `activity`, `sessionRename`, `workspaceAdd`,
-`directoryBrowse`) to `{available, reason?}`. An unavailable operation says why.
+`directoryBrowse`, `sessionList`) to `{available, reason?}`. An unavailable operation says why.
 When the selected folder resolves to a different native project, a workspace
 scope can disable `launch` and return `replacementExternalId`. Match that
 external ID and the exact folder in the same connection's refreshed workspace

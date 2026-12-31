@@ -87,7 +87,7 @@ func printOpenCodeStatus(w io.Writer, s openCodeStatus, cli string) {
 	case s.State == "rejected" && s.Auth == "local":
 		NextSteps(w, Step{cli + " harness opencode run connect-local", ""})
 	case s.State == "rejected":
-		NextSteps(w, Step{cli + " harness opencode run pair link=LINK", "or update the OpenCode credentials in Settings"})
+		NextSteps(w, Step{cli + " harness opencode run pair link=LINK", "or update the OpenCode credentials in Machines"})
 	}
 }
 

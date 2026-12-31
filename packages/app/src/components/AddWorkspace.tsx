@@ -10,6 +10,7 @@ import {
   addConnection, addFailure, addRequest, canSubmit, mintRequestId, nextRequestKey, pickSource, requestSignature,
   sourceControl, sourceFields, type AddConnection, type RequestKey,
 } from "../lib/workspaceAdd.ts";
+import { MACHINES_PATH } from "../lib/machinePages.ts";
 import { configuresConnection } from "../lib/sharing.ts";
 import { useApi } from "../platform/context.tsx";
 import { SetupInputs } from "./DeclaredActions.tsx";
@@ -133,7 +134,7 @@ function NoCapableConnection({ add, fixed }: { add: WorkspaceAdd; fixed: boolean
   if (add.options.length === 0) {
     return (
       <Muted>
-        No connected harness. Connect one in <TextLink to="/settings/connections" variant="rest">Settings, Connections</TextLink>.
+        No connected harness. Connect one in <TextLink to={MACHINES_PATH} variant="rest">Machines</TextLink>.
       </Muted>
     );
   }
@@ -149,7 +150,7 @@ function NoCapableConnection({ add, fixed }: { add: WorkspaceAdd; fixed: boolean
         ))}
       </ul>
       {fixed ? null : (
-        <Muted>Check harness setup in <TextLink to="/settings/connections" variant="rest">Settings, Connections</TextLink>.</Muted>
+        <Muted>Check harness setup in <TextLink to={MACHINES_PATH} variant="rest">Machines</TextLink>.</Muted>
       )}
     </div>
   );

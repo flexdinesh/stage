@@ -57,7 +57,7 @@ const ctx = (over = {}) => ({
   destinations: [row],
   name: "T3 · desk",
   where: "on desk",
-  settings: "/settings/connections",
+  settings: "/machines?connection=7",
   ...over,
 });
 
@@ -73,11 +73,11 @@ test("launchBlock checks the exact connection and workspace and requires an expl
   assert.match(launchBlock({ connectionId: subject.connectionId, bindingId: 42 }, ctx())?.reason, /Choose a workspace/);
 });
 
-test("launchBlock refuses a disconnected connection and links to Settings", () => {
+test("launchBlock refuses a disconnected connection and links to Machines", () => {
   const b = launchBlock(subject, ctx({ connection: { active: true, configured: false } }));
   assert.equal(b?.kind, "disconnected");
   assert.equal(b?.reason, "T3 · desk is disconnected. Connect it to start this task.");
-  assert.deepEqual(b?.fix, { label: "Connect in Settings", to: "/settings/connections" });
+  assert.deepEqual(b?.fix, { label: "Connect in Machines", to: "/machines?connection=7" });
 });
 
 test("launchBlock refuses to start while the worker is offline, negotiating, or incompatible", () => {

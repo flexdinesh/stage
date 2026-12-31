@@ -31,10 +31,13 @@ const (
 	// OpDirectoryBrowse lists folders on the harness's host for a path
 	// field (DirectoryBrowser). People only: agents type paths.
 	OpDirectoryBrowse Op = "directoryBrowse"
+	// OpSessionList lists the harness's active sessions, Stage's or not
+	// (SessionLister). People only.
+	OpSessionList Op = "sessionList"
 )
 
 // Ops are every operation, in a fixed order.
-var Ops = []Op{OpLaunch, OpStop, OpReply, OpAttention, OpImages, OpRespond, OpSend, OpSteer, OpQueue, OpQueueManage, OpQueueEdit, OpQueueReorder, OpActivity, OpSessionRename, OpWorkspaceAdd, OpDirectoryBrowse}
+var Ops = []Op{OpLaunch, OpStop, OpReply, OpAttention, OpImages, OpRespond, OpSend, OpSteer, OpQueue, OpQueueManage, OpQueueEdit, OpQueueReorder, OpActivity, OpSessionRename, OpWorkspaceAdd, OpDirectoryBrowse, OpSessionList}
 
 // SessionOps are the operations a session's observation may narrow
 // (Observation.Operations): message delivery.

@@ -56,7 +56,7 @@ to verify packages for every target from the checkout. Only native artifacts
 get smoke-tested. No second host or CI job is required.
 
 Each branch has its own database in `.scratch/dev/<branch>/`. A new one has no
-connections: pair T3 in **Settings > Connections**, or use the fake. Only
+connections: pair T3 under **Machines**, or use the fake. Only
 `mise run up` and `mise run down` touch the self-hosted stack (`compose.yaml`).
 
 To change dev settings, copy `.env.dev.example` to `.env.dev`:
@@ -140,7 +140,7 @@ server, database or desktop app.
    ```
 
 2. On the server, set [`STAGE_PUBLIC_URL`](runtime.md#remote-main-server-and-workers),
-   then open **Settings > Connections > Add machine** and copy the pairing link.
+   then open **Machines > Add machine** and copy the pairing link.
 3. On the worker, join and start the service (installing does not start it):
 
    ```sh
@@ -189,7 +189,7 @@ All paths: [runtime.md](runtime.md#identity-and-paths).
 ## T3
 
 Stage Dev starts unpaired, even when stable Stage is connected. Pair it in
-**Settings > Connections**, or run `stage-dev harness t3 run auto-pair` when T3
+**Machines**, or run `stage-dev harness t3 run auto-pair` when T3
 is on the same machine.
 
 ## Troubleshooting

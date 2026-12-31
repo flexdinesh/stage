@@ -1,17 +1,17 @@
-// A Config panel's Harness row: the harness name, its connection's live state chip (the Settings Connections row's
-// tones, read on the connection's machine) and, while Settings can fix a problem there, a link to it.
+// A Config panel's Harness row: the harness name, its connection's live state chip (its row in Machines, same
+// tones, read on the connection's machine) and, while Machines can fix a problem there, a link to it.
 // Logic: lib/connections.ts (connectionGate, liveChip).
 import type { ReactNode } from "react";
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import type { Harness } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
 import { CHECKING_STATE, connectionGate, type ConnectionChip } from "../lib/connections.ts";
-import { SETTINGS_PATH } from "../lib/settings.ts";
+import { connectionSettingsPath } from "../lib/machinePages.ts";
 import { MachineScope } from "./ConnectionRow.tsx";
 import { NO_HARNESS } from "../lib/harnesses.ts";
 import { Button, Chip, SkeletonLine, TextLink } from "./ui.tsx";
 
-/** The Harness row's value: `children` (the name) with the connection's state chip, and "Fix in Settings" under it on a problem. */
+/** The Harness row's value: `children` (the name) with the connection's state chip, and "Fix in Machines" under it on a problem. */
 export function HarnessConnectionState({ connectionId, children }: { connectionId: number; children: ReactNode }) {
   const harnesses = useHarnesses();
   const { machines } = useMachines();
@@ -19,11 +19,11 @@ export function HarnessConnectionState({ connectionId, children }: { connectionI
   const machine = connection === undefined ? undefined : machines.find((m) => m.id === connection.machineId);
   const gate = connectionGate(connection, machine);
   let state: ReactNode = null;
-  if (gate !== null && gate !== "live") state = <State chip={gate} />;
+  if (gate !== null && gate !== "live") state = <State id={connectionId} chip={gate} />;
   else if (gate === "live" && connection !== undefined && machine !== undefined) {
     state = (
       <MachineScope machine={machine}>
-        <LiveState harness={connection.harness} name={harnesses.kindName(connection.harness)} />
+        <LiveState id={connectionId} harness={connection.harness} name={harnesses.kindName(connection.harness)} />
       </MachineScope>
     );
   }
@@ -50,16 +50,16 @@ export function NoHarness({ onChoose }: { onChoose: (() => void) | null }) {
 }
 
 /** The live chip from the harness's status reader (its registry entry), on the connection's machine. */
-function LiveState({ harness, name }: { harness: Harness; name: string }) {
+function LiveState({ id, harness, name }: { id: number; harness: Harness; name: string }) {
   const { LiveChip } = harnessSlots(harness);
   return (
     <LiveChip kind={harness} name={name}>
-      {(chip) => <State chip={chip} />}
+      {(chip) => <State id={id} chip={chip} />}
     </LiveChip>
   );
 }
 
-function State({ chip }: { chip: ConnectionChip }) {
+function State({ id, chip }: { id: number; chip: ConnectionChip }) {
   if (chip.label === CHECKING_STATE) return <SkeletonLine label={chip.label} className="h-5 w-20" />;
   return (
     <>
@@ -67,8 +67,8 @@ function State({ chip }: { chip: ConnectionChip }) {
         {chip.label}
       </Chip>
       {chip.fixable ? (
-        <TextLink to={SETTINGS_PATH.connections} className="basis-full font-sans text-small text-fg">
-          Fix in Settings
+        <TextLink to={connectionSettingsPath(id)} className="basis-full font-sans text-small text-fg">
+          Fix in Machines
         </TextLink>
       ) : null}
     </>

@@ -138,7 +138,7 @@ func TestServeExitCodes(t *testing.T) {
 		}
 		code, stderr = runMain(t, environ, "serve", "--managed")
 		if code != want || !strings.Contains(stderr, key+" is no longer read") ||
-			!strings.Contains(stderr, "Settings > Connections") || strings.Contains(stderr, "sensitive-value") {
+			!strings.Contains(stderr, "in Machines") || strings.Contains(stderr, "sensitive-value") {
 			t.Fatalf("removed %s: %d %s", key, code, stderr)
 		}
 	}

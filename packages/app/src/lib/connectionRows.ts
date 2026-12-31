@@ -1,4 +1,4 @@
-// Settings Connections: each machine's connection rows and what Add connection offers there. Rows are a machine's
+// Machines: each machine's connection rows and what Add harness offers there. Rows are a machine's
 // active connections that are set up, and disconnected ones (set up once or holding history) to reconnect or remove;
 // one never set up (configured false, nothing on it) is not a row.
 import type { Harness, HarnessConnection, HarnessDescriptor, Machine } from "../api/types.ts";
@@ -94,9 +94,9 @@ export function addConnectionOptions(
 export function emptyConnectionsHint(m: Pick<Machine, "kind" | "label">, container = false, workers: readonly string[] = [], blocked: readonly string[] = []): string {
   if (container) {
     const where = workers.length === 0 ? "Add a worker" : `Use ${listNames(workers, "or")}`;
-    return `Local setup is unavailable in this container. ${where}, or pair a remote service from Add connection.`;
+    return `Local setup is unavailable in this container. ${where}, or pair a remote service from Add harness.`;
   }
-  if (blocked.length > 0) return `Automatic setup for ${listNames(blocked)} is unavailable on ${m.label}. Use Add connection to pair manually.`;
+  if (blocked.length > 0) return `Automatic setup for ${listNames(blocked)} is unavailable on ${m.label}. Use Add harness to pair manually.`;
   return m.kind === "local" ? "No connections. Connect a harness to run tasks here." : `Set up connections here. Harnesses run and sign in on ${m.label}.`;
 }
 
@@ -109,7 +109,7 @@ export function connectShortcuts(options: readonly AddConnectionOption[] | null)
 const ROW_REASONS: readonly (string | null)[] = ["already connected", "disconnected; reconnect it"];
 
 /**
- * Why Add connection is disabled; null when enabled.
+ * Why Add harness is disabled; null when enabled.
  * It stays enabled while a harness is listed as unavailable (`detail`), so its reason can be read in the menu.
  */
 export function addConnectionReason(m: Pick<Machine, "kind" | "status" | "label" | "statusReason">, options: readonly AddConnectionOption[] | null): string | null {

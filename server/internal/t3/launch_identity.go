@@ -44,7 +44,7 @@ func (c *MCPClient) LaunchScope(ctx context.Context, request string) (string, st
 	}
 	env := c.environmentID(ctx)
 	if env == "" {
-		return "", "", "", errors.New("T3 identity unavailable; reconnect in Settings")
+		return "", "", "", errors.New("T3 identity unavailable; reconnect in Machines")
 	}
 	scope, expected := tokenScope(token, request)
 	return scope, env, expected, nil

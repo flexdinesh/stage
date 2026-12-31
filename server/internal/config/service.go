@@ -107,7 +107,7 @@ STAGE_LISTEN=unix
 # STAGE_MULTI_USER=1
 # Agent claims with no note or report this long read stale (default 2h).
 # STAGE_CLAIM_STALE_AFTER=2h
-# Harness connections are set up in Settings > Connections.
+# Harness connections are set up in Machines.
 `
 
 // ParseServiceEnv reads service.env: KEY=VALUE lines, '#' comments, blank
@@ -142,7 +142,7 @@ func parseEnvFile(r io.Reader, name string, allowed, removed []string, fixed boo
 			}
 		}
 		if slices.Contains(removed, k) {
-			return nil, fmt.Errorf("%s line %d: %s is no longer read; remove it and set the connection up in Settings > Connections", name, n, k)
+			return nil, fmt.Errorf("%s line %d: %s is no longer read; remove it and set the connection up in Machines", name, n, k)
 		}
 		if !slices.Contains(allowed, k) {
 			keys := append([]string(nil), allowed...)

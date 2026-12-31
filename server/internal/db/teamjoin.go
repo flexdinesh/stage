@@ -177,7 +177,7 @@ func teamMachineActive(scope JoinScope, h store.IdentityHolder) error {
 	if ownsHolder(scope, h) {
 		return machineActive(h.Label)
 	}
-	return &ConflictError{Code: "machine_active", Msg: "This host is already joined to this team as another person's machine. Ask them to remove it in Settings > Connections, or run `stage worker leave` there, then join again."}
+	return &ConflictError{Code: "machine_active", Msg: "This host is already joined to this team as another person's machine. Ask them to remove it in Machines, or run `stage worker leave` there, then join again."}
 }
 
 // joinIssuer reads a Teams code's or key's scope and checks its issuer is

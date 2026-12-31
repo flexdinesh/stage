@@ -40,6 +40,7 @@ import {
   rowTipClass,
 } from "../components/ui.tsx";
 import { dateTime, relativeTime } from "../lib/format.ts";
+import { MACHINES_PATH } from "../lib/machinePages.ts";
 import { useSearchParam } from "../lib/params.ts";
 import { duplicateHints, duplicateHintText, groupDuplicateFacts, isCurrentGroup, type DuplicateHint } from "../lib/projectGroups.ts";
 
@@ -261,7 +262,7 @@ export function ProjectsPage() {
   const connections = useWorkspaceConnections();
   const hints = duplicateHints(list.map((g) => groupDuplicateFacts(g, harnesses, kinds.get(g.id) ?? [], connections.machines.machines)));
   const title = filter === "history" ? "Project history" : filter === "all" ? "All projects" : "Current projects";
-  const empty = filter === "active" ? <>No projects with current workspaces. <TextLink to="/projects?archived=history">View project history</TextLink> or <TextLink to="/settings/connections">connect a harness</TextLink>.</>
+  const empty = filter === "active" ? <>No projects with current workspaces. <TextLink to="/projects?archived=history">View project history</TextLink> or <TextLink to={MACHINES_PATH}>connect a harness</TextLink>.</>
     : filter === "history" ? "No empty, retired or archived projects." : "No projects yet.";
   const changeSort = (next: Sort) => {
     setSort(next);

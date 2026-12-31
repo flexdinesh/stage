@@ -262,6 +262,7 @@ func operations() map[execution.Op]execution.Availability {
 		execution.OpSessionRename:   {Reason: sessionRenameUnavailable},
 		execution.OpWorkspaceAdd:    {Reason: workspaceAddUnavailable},
 		execution.OpDirectoryBrowse: {Reason: directoryBrowseUnavailable},
+		execution.OpSessionList:     available,
 	}
 }
 

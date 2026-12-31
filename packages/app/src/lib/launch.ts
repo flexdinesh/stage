@@ -128,11 +128,11 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
     }
   }
   if (!connection.configured) {
-    return { kind: "disconnected", reason: `${name} is disconnected. Connect it to ${target}.`, machine: named, fix: { label: "Connect in Settings", to: settings } };
+    return { kind: "disconnected", reason: `${name} is disconnected. Connect it to ${target}.`, machine: named, fix: { label: "Connect in Machines", to: settings } };
   }
   if (live !== undefined && (live.tone === "bad" || live.tone === "need")) {
     const reason = op === "launch" ? "this task cannot start" : `Stage cannot ${target}`;
-    return { kind: "unreachable", reason: `${live.label}${where === "" ? "" : ` ${where}`}, so ${reason}.`, machine: named, fix: { label: "Fix in Settings", to: settings } };
+    return { kind: "unreachable", reason: `${live.label}${where === "" ? "" : ` ${where}`}, so ${reason}.`, machine: named, fix: { label: "Fix in Machines", to: settings } };
   }
   return null;
 }

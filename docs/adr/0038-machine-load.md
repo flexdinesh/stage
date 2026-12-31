@@ -1,6 +1,7 @@
 # ADR 0038. Machine load
 
-Accepted on 2026-12-28.
+Accepted on 2026-12-28. [ADR 0044](0044-machines-pages.md) adds the Machines
+pages and the week.
 
 ## Context
 
@@ -49,7 +50,7 @@ Every machine is sampled every 15 seconds and the main server gives it one
   so it has to outlive the restart every update brings. The server adds
   readings up by the minute, stores them every 5 minutes and at shutdown, and
   deletes them after 7 days ([storage](../storage.md#machine-load)). The app
-  groups them: half hours for a day, minutes for an hour. The last hour of
+  groups them: two hours for a week, half hours for a day, minutes for an hour. The last hour of
   single readings stays in memory for the level.
 - **Color by use, not level.** A machine that never lacks room is `ok` all
   day, so levels alone would paint every hour alike. Charts color how much is
@@ -57,7 +58,7 @@ Every machine is sampled every 15 seconds and the main server gives it one
   and 95% for memory, which sits high on a healthy machine. A full bar is not
   a warning; the level is.
 - **Warn only.** No launch is refused, delayed or moved, and nothing is
-  pushed. The app shows each machine's load in Settings > Connections, marks
+  pushed. The app shows each machine's load under Machines, marks
   busy and overloaded machines in the connection picker, and puts an alert
   on the Dashboard for an overloaded one.
 - **Teams.** Someone who reaches a machine only through a connection sees
@@ -71,8 +72,8 @@ work back. Work placed on a machine by hand still always starts.
 
 ## Left out
 
-More than a week of history, a weekly view, per-process figures, network and GPU, thresholds as
-settings, notifications, and a Machines page.
+More than a week of history, per-process figures, network and GPU, thresholds as
+settings, and notifications.
 
 ## Consequences
 

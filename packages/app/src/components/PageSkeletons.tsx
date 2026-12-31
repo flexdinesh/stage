@@ -1,6 +1,5 @@
 // Pages that load on first visit, drawn while their code loads: the parts that are already known (title, tabs, panel
 // names) in place, bars for the rest. A detail page shows the same skeleton while its record loads.
-import type { ReactNode } from "react";
 import { settingsTabLabel, settingsTabs, type SettingsTab } from "../lib/settings.ts";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { TreeCountStrip } from "./trees/TreeCounts.tsx";
@@ -67,22 +66,11 @@ export function ScheduleSkeleton() {
 
 export function SettingsSkeleton({ tab }: { tab: SettingsTab }) {
   const items = settingsTabs(useSharedAccount() !== null || tab === "account").map((t) => ({ to: t.to, label: t.label, end: t.tab === "general" }));
-  return <TabbedSkeleton title="Settings" name={`${settingsTabLabel(tab)} · Settings`} tabs={items} {...(tab === "connections" ? { width: "", toolbar: CONNECTIONS_TOOLBAR } : { width: "lg:max-w-[720px]" })} />;
+  return <TabbedSkeleton title="Settings" name={`${settingsTabLabel(tab)} · Settings`} tabs={items} width="lg:max-w-[720px]" />;
 }
 
-/** Connections' summary and actions, under the tabs. */
-const CONNECTIONS_TOOLBAR = (
-  <SkeletonReveal className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-    <span className="font-mono text-detail"><SkeletonLine className="w-64" /></span>
-    <span className="flex gap-2 max-lg:hidden">
-      <SkeletonBar className="h-control w-22" />
-      <SkeletonBar className="h-control w-28" />
-    </span>
-  </SkeletonReveal>
-);
-
-/** A page of one area: its title and tab bar over loading panels. Without `tabs`, a bar holds theirs. `toolbar` leads the panels. */
-export function TabbedSkeleton({ title, name, tabs, toolbar, width = "lg:max-w-[880px]" }: { title: string; name?: string; tabs?: readonly TabNavItem[]; toolbar?: ReactNode; width?: string }) {
+/** A page of one area: its title and tab bar over loading panels. Without `tabs`, a bar holds theirs. */
+export function TabbedSkeleton({ title, name, tabs, width = "lg:max-w-[880px]" }: { title: string; name?: string; tabs?: readonly TabNavItem[]; width?: string }) {
   return (
     <>
       <PageHeader title={title} {...(name === undefined ? {} : { name })} {...(tabs === undefined ? {} : { tabs: { label: title, items: tabs } })} />
@@ -90,11 +78,34 @@ export function TabbedSkeleton({ title, name, tabs, toolbar, width = "lg:max-w-[
         <SkeletonReveal className="mb-4 block"><SkeletonBar className="h-11 w-full md:h-[calc(var(--control-h)+2px)] md:w-56" /></SkeletonReveal>
       ) : <TabNav label={title} items={tabs} className="mb-4 max-lg:hidden" />}
       <div className={cx("flex flex-col gap-3.5", width)}>
-        {toolbar}
         <RowsPanel rows={2} />
         <RowsPanel />
       </div>
     </>
+  );
+}
+
+export const MACHINES_META = <SkeletonLine className="w-64" />;
+
+export function MachinesSkeleton() {
+  return (
+    <>
+      <PageHeader title="Machines" tabRoot meta={MACHINES_META} actions={<SkeletonReveal className="flex gap-2"><SkeletonBar className="h-control w-22" /><SkeletonBar className="h-control w-28" /></SkeletonReveal>} />
+      <RowsPanel />
+    </>
+  );
+}
+
+export function MachineSkeleton() {
+  return (
+    <Skeleton label="Loading machine">
+      <div className="mb-4 flex flex-col gap-2">{TITLE_BARS}</div>
+      <SkeletonBar className="mb-4 h-11 w-full md:h-[calc(var(--control-h)+2px)] md:w-72" />
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_18.75rem]">
+        <Panel title="Active now"><Lines widths={["w-3/5", "w-1/2", "w-2/3"]} /></Panel>
+        <Panel title="Harnesses"><Lines widths={["w-1/2", "w-1/3"]} /></Panel>
+      </div>
+    </Skeleton>
   );
 }
 

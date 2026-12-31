@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { cpuTotals, daySummary, loadHeat, loadSlots, loadTicks, loadWindow } from "../src/lib/loadHistory.ts";
+import { cpuTotals, daySummary, loadHeat, loadSlots, loadTicks, loadWindow, weekSummary } from "../src/lib/loadHistory.ts";
 
 const MINUTE = 60_000;
 const zone = process.env.TZ;
@@ -67,4 +67,18 @@ test("totals skip what was not read", () => {
 
 test("a day is marked every six local hours", () => {
   assert.deepEqual(loadTicks("24h", day(() => 1)).map((t) => t.text), ["00:00", "06:00", "12:00", "18:00"]);
+});
+
+/** A week of slots in Melbourne at 20:38, read up to `ends` steps ago. */
+function week(ends) {
+  process.env.TZ = "Australia/Melbourne";
+  const w = loadWindow("7d", Date.parse("2026-12-29T20:38:00+11:00"));
+  const buckets = Array.from({ length: w.count - ends }, (_, i) => ({ at: new Date(w.from + i * w.step * MINUTE).toISOString(), cpuPercent: 10, cpuPeak: 12, memoryPercent: 20, memoryPeak: 21, runs: 0 }));
+  return loadSlots(w, buckets);
+}
+
+test("a week is marked by day, and says where its readings stop", () => {
+  assert.deepEqual(loadTicks("7d", week(0)).map((t) => t.text), ["Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue"]);
+  assert.equal(weekSummary(week(0)), "The last 7 days, in steps of two hours");
+  assert.equal(weekSummary(week(24)), "Last readings Sun, 22:00");
 });

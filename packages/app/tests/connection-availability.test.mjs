@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectionAvailability, connectionChoices, connectionSettingsPath, pickerFooter } from "../src/lib/connectionAvailability.ts";
+import { connectionAvailability, connectionChoices, pickerFooter } from "../src/lib/connectionAvailability.ts";
 
 const setUp = { active: true, configured: true, label: "devbox", tasks: 4, bindings: 1 };
 const placeholder = { active: true, configured: false, label: "", tasks: 0, bindings: 0 };
@@ -33,8 +33,8 @@ test("an offline or connecting machine keeps its connections choosable, even whe
   }
 });
 
-test("disconnected, failing its live check, or a machine that needs an update: repaired in Settings", () => {
-  assert.deepEqual(connectionAvailability(disconnected, main, undefined), { kind: "broken", label: "disconnected", reason: "Not connected. Reconnect it in Settings." });
+test("disconnected, failing its live check, or a machine that needs an update: repaired in Machines", () => {
+  assert.deepEqual(connectionAvailability(disconnected, main, undefined), { kind: "broken", label: "disconnected", reason: "Not connected. Reconnect it in Machines." });
   assert.deepEqual(connectionAvailability(setUp, main, { tone: "need", state: "signed out", label: "Codex signed out" }),
     { kind: "broken", label: "signed out", reason: "Codex signed out" });
   assert.deepEqual(connectionAvailability(setUp, main, { tone: "bad", state: "unreachable", label: "T3 unreachable" }),
@@ -59,8 +59,7 @@ test("a recorded instance excluded by the machine profile still has a repair row
   assert.deepEqual(catalog({ ...worker, status: "offline" }).broken, []);
 });
 
-test("the picker footer counts what it leaves out and links to the first one, else to Settings", () => {
-  assert.deepEqual(pickerFooter([]), { text: null, link: "Manage connections", to: "/settings/connections" });
-  assert.deepEqual(pickerFooter([7, 9]), { text: "2 unavailable", link: "Fix in Settings", to: "/settings/connections?connection=7" });
-  assert.equal(connectionSettingsPath(4), "/settings/connections?connection=4");
+test("the picker footer counts what it leaves out and links to the first one, else to Machines", () => {
+  assert.deepEqual(pickerFooter([]), { text: null, link: "Manage connections", to: "/machines" });
+  assert.deepEqual(pickerFooter([7, 9]), { text: "2 unavailable", link: "Fix in Machines", to: "/machines?connection=7" });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadChip, loadView, overloadText } from "../src/lib/machineLoad.ts";
+import { loadChip, machineReadings, noReadings, overloadText } from "../src/lib/machineLoad.ts";
 
 const NOW = Date.parse("2026-12-27T10:00:00Z");
 const GIB = 1024 ** 3;
@@ -18,26 +18,24 @@ const overloaded = {
 };
 const ok = { ...overloaded, load: { level: "ok", reasons: [], ...reading } };
 
-test("the load line: the verdict, why and for how long, with the resource behind it marked", () => {
-  const view = loadView(overloaded, NOW);
-  assert.equal(view.word, "overloaded");
-  assert.equal(view.tone, "bad");
-  assert.equal(view.text, "memory low, 1.2 GB free, for 6m");
-  assert.deepEqual(view.figures.map((f) => `${f.before}${f.value}${f.after}`), ["cpu 61%", "mem 97%", "disk 146 GB free", "4 runs"]);
-  assert.deepEqual(view.figures.filter((f) => f.tone !== null).map((f) => f.key), ["memory"]);
-  assert.deepEqual({ ...loadView(ok, NOW), figures: [] }, { tone: "ok", word: "ok", text: null, figures: [] });
+test("a machine's figures: what is used, out of what, and how long one has been short", () => {
+  assert.deepEqual(machineReadings(ok, NOW).map((r) => [r.key, r.value, r.detail]), [
+    ["cpu", "61%", "of 14 cores"], ["memory", "97%", "37 GB of 38 GB"], ["disk", "146 GB free", "of 931 GB"],
+  ]);
+  assert.equal(machineReadings(overloaded, NOW).find((r) => r.key === "memory").detail, "overloaded for 6m");
+  assert.equal(Math.round(machineReadings(ok, NOW).find((r) => r.key === "disk").percent), 84);
 });
 
-test("a machine nobody can read never reads ok", () => {
-  const unknown = (unknownReason, os = "linux") => loadView({ ...ok, os, load: { level: "unknown", unknownReason, reasons: [] } }, NOW);
-  assert.equal(unknown("collecting").text, "Collecting stats");
-  assert.equal(unknown("collecting").word, null);
-  assert.deepEqual(loadView({ ...ok, load: { level: "unknown", unknownReason: "unsupported", reasons: [], activeRuns: 2 } }, NOW).figures, []);
-  assert.equal(unknown("unsupported").text, "Update this worker to see its stats");
-  assert.equal(unknown("unsupported", "other").text, "No stats on this system");
-  // The header says it is away; an older server sends no load.
-  assert.equal(loadView({ ...overloaded, status: "offline" }, NOW), null);
-  assert.equal(loadView({ ...ok, load: undefined }, NOW), null);
+test("a machine nobody can read shows no figures and says why", () => {
+  const unknown = (unknownReason, os = "linux") => ({ ...ok, os, load: { level: "unknown", unknownReason, reasons: [], activeRuns: 2 } });
+  assert.deepEqual(machineReadings(unknown("collecting"), NOW), []);
+  assert.equal(noReadings(unknown("collecting")), "Collecting stats");
+  assert.equal(noReadings(unknown("unsupported")), "Update this worker to see its stats");
+  assert.equal(noReadings(unknown("unsupported", "other")), "No stats on this system");
+  // Away, its last reading is not how it is now; an older server sends no load.
+  assert.deepEqual(machineReadings({ ...overloaded, status: "offline" }, NOW), []);
+  assert.equal(noReadings({ ...overloaded, status: "offline" }), null);
+  assert.deepEqual(machineReadings({ ...ok, load: undefined }, NOW), []);
 });
 
 test("pickers mark busy and overloaded machines only", () => {

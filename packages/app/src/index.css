@@ -224,6 +224,11 @@
   .machine-icon { align-items: baseline; }
   .machine-icon > svg { translate: 0 round(calc(6px - (1cap + 2ex) / 6), 1px); }
 }
+/* Leading a page title: one and a half times the drawing, its middle at 9px. */
+.machine-title .machine-icon > svg { width: 19.5px; height: 18px; }
+@supports (translate: 0 round(1cap, 1px)) {
+  .machine-title .machine-icon > svg { translate: 0 round(calc(9px - (1cap + 2ex) / 6), 1px); }
+}
 
 /* Art drawn twice, once per theme (harness marks): the active theme shows one. Same theme resolution as the tokens. */
 .theme-light-only { display: var(--light-mark, block); }

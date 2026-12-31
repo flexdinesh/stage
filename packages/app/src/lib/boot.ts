@@ -1,7 +1,7 @@
 // What the startup screen stands in for before anything about the server or the account is known. Pure, so the
 // pre-React script (packages/app/boot/start.ts) and BootScreen decide alike.
 import { LOGIN_PATH, grantKind } from "./accessPaths.ts";
-import { isScopedPath } from "./scope.ts";
+import { isTabPage } from "./scope.ts";
 
 /** Device preference: how the last start settled. Holds layout facts only, never who signed in or to what. */
 export const BOOT_KEY = "stage-boot";
@@ -67,11 +67,18 @@ export function bootPage(pathname: string): BootPage | null {
 export type BootStrip = `strip:${string}`;
 
 export function bootStrip(pathname: string): BootStrip {
-  return isScopedPath(pathname) ? `strip:${bootNav(pathname) ?? "/"}` : "strip:other";
+  return isTabPage(pathname) ? `strip:${bootNav(pathname) ?? "/"}` : "strip:other";
 }
+
+/** What the sidebar keeps under More, in order. */
+export const MORE_PATHS = ["/machines", "/snippets", "/notes", "/stats"] as const;
+
+/** Device preference: "open" while the sidebar's More is unfolded. */
+export const MORE_KEY = "stage-more";
+export const MORE_OPEN = "open";
 
 /** The navigation entry a path belongs to; null for a page without one. */
 export function bootNav(pathname: string): string | null {
   if (pathname === "/" || pathname === "") return "/";
-  return ["/notes", "/tasks", "/trees", "/schedules", "/stats"].find((to) => pathname === to || pathname.startsWith(`${to}/`)) ?? null;
+  return ["/tasks", "/trees", "/schedules", ...MORE_PATHS].find((to) => pathname === to || pathname.startsWith(`${to}/`)) ?? null;
 }

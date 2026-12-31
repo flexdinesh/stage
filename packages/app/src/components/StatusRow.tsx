@@ -1,9 +1,10 @@
 import { Link } from "react-router";
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import { useConnectionStatuses } from "../harnesses/index.ts";
+import { MACHINES_PATH, connectionSettingsPath } from "../lib/machinePages.ts";
 import { machineSetupState } from "../lib/machines.ts";
 import { CHECKING_STATE, connectionStatusItem, statusTargets, unreachableDetail, type StatusDetail, type StatusView } from "../lib/connections.ts";
-import { ownState, statusGroups, statusRow, type StatusItem, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
+import { ownState, statusGroups, statusRow, type StatusItem, type StatusRow as Row } from "../lib/status.ts";
 import { HarnessLabel } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
@@ -40,7 +41,7 @@ export function useStatus(): { row: Row; details: Details } {
   return { row: statusRow(items, { checking: !loaded, empty: "Connect a harness" }), details };
 }
 
-/** One ruled line per item, each linking to Settings › Connections. */
+/** One ruled line per item, each linking to its row on its machine. */
 function StatusItems({ items, details, touch, onPick }: { items: StatusItem[]; details: Details; touch: boolean; onPick?: (() => void) | undefined }) {
   return (
     <RowList>
@@ -50,7 +51,7 @@ function StatusItems({ items, details, touch, onPick }: { items: StatusItem[]; d
         return (
           <ListRow key={i.key} bare>
             <Link
-              to="/settings/connections"
+              to={connectionSettingsPath(Number(i.key))}
               onClick={onPick}
               className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel focus-visible:-outline-offset-2", touch && "px-4")}
             >
@@ -71,7 +72,7 @@ function StatusItems({ items, details, touch, onPick }: { items: StatusItem[]; d
 }
 
 /**
- * The Status section (settings menu, phone More sheet): a "Status" header with the item count and a Connections link,
+ * The Status section (settings menu, phone More sheet): a "Status" header with the item count and a Machines link,
  * then each item; from two machines up, a header per machine carrying its presence chip. `touch` sizes rows for the
  * phone and wraps their details instead of cutting them.
  */
@@ -85,11 +86,11 @@ export function StatusPanel({ row, details, touch = false, onPick }: { row: Row;
         meta={row.items.length === 0 ? undefined : row.items.length}
         actions={
           <Link
-            to="/settings/connections"
+            to={MACHINES_PATH}
             onClick={onPick}
             className={cx(linkClass("muted"), "flex items-center gap-1 text-small", touch && "min-h-11")}
           >
-            Connections
+            Machines
             <IconStep />
           </Link>
         }
@@ -121,10 +122,3 @@ export function StatusPanel({ row, details, touch = false, onPick }: { row: Row;
     </section>
   );
 }
-
-/** The phone More tab's marker tone: only when something needs attention. */
-export function useStatusAlert(): StatusTone | null {
-  const { row } = useStatus();
-  return row.tone === "need" || row.tone === "bad" ? row.tone : null;
-}
-

@@ -110,11 +110,11 @@ func newService(ctx context.Context, p harness.Ports, local Local) (*Service, er
 	switch {
 	case cfg.Endpoint == "":
 	case id == 0:
-		s.problem = "Verify this OpenCode connection in Settings."
+		s.problem = "Verify this OpenCode connection in Machines."
 	case verified != "" && verified != cfg.Endpoint:
-		s.problem = "Service address changed. Verify this connection in Settings."
+		s.problem = "Service address changed. Verify this connection in Machines."
 	case (cfg.Auth == AuthBasic || cfg.Auth == AuthPaired) && cfg.Credential == (Credential{}):
-		s.problem = "OpenCode credentials are missing. Verify this connection in Settings."
+		s.problem = "OpenCode credentials are missing. Verify this connection in Machines."
 	default:
 		// A moved local service is reconciled by the first health check.
 		if cfg.Auth == AuthLocal {

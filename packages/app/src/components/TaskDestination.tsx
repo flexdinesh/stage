@@ -2,7 +2,8 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { connectionCapabilityOptions, keys, useDestinations, useHarnesses, useMachines } from "../api/queries.ts";
 import type { AddedWorkspace, Harness, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
-import { connectionSettingsPath, pickerFooter } from "../lib/connectionAvailability.ts";
+import { pickerFooter } from "../lib/connectionAvailability.ts";
+import { connectionSettingsPath } from "../lib/machinePages.ts";
 import { age, relativeTime } from "../lib/format.ts";
 import { machinePresence } from "../lib/machines.ts";
 import { loadChip, overloadText } from "../lib/machineLoad.ts";
@@ -349,7 +350,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
     ? pathText === null ? undefined : <span className="font-mono wrap-anywhere">{pathText}</span>
     : <span role="status" className={line.isPath ? "font-mono wrap-anywhere" : undefined}>
         {line.pending === true ? <SkeletonLine label={line.text} className="w-48" /> : line.text}
-        {d.repair === null ? null : <> <TextLink to={d.repair} onClick={leaveForSettings} variant="rest">Fix in Settings</TextLink> or choose another connection.</>}
+        {d.repair === null ? null : <> <TextLink to={d.repair} onClick={leaveForSettings} variant="rest">Fix in Machines</TextLink> or choose another connection.</>}
       </span>;
   const noHarness = !readOnly && d.noChoices && d.repair === null;
   const settings = <TextLink to={d.footer.to} onClick={leaveForSettings} variant="rest">Settings</TextLink>;

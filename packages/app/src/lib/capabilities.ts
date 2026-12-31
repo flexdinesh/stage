@@ -34,9 +34,10 @@ export const OPERATION_LABELS: Record<OperationId, string> = {
   sessionRename: "Rename sessions with the task title",
   workspaceAdd: "Add workspaces from Stage",
   directoryBrowse: "Browse folders for paths",
+  sessionList: "List sessions started outside Stage",
 };
 
-const OPERATIONS: readonly OperationId[] = ["launch", "stop", "images", "respond", "send", "steer", "queue", "queueManage", "queueEdit", "queueReorder", "activity", "sessionRename"];
+const OPERATIONS: readonly OperationId[] = ["launch", "stop", "images", "respond", "send", "steer", "queue", "queueManage", "queueEdit", "queueReorder", "activity", "sessionRename", "sessionList"];
 
 /** One line of a connection's capability list. */
 export interface CapabilityLine {

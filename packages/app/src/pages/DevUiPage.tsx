@@ -605,7 +605,7 @@ export function DevUiPage() {
           <Alert tone="plain" actions={<Button small>Undo</Button>}>
             Saved.
           </Alert>
-          <ErrorText error={new Error("T3 is not reachable. Check the connection in Settings.")} />
+          <ErrorText error={new Error("T3 is not reachable. Check the connection in Machines.")} />
           <InlineError>launch failed: worktree path already exists</InlineError>
           <ConfirmInline confirmLabel="Resume" onConfirm={() => undefined} onCancel={() => undefined}>
             Resume as you? Future runs start on your access.
