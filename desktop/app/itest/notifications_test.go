@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"sync"
@@ -31,6 +32,21 @@ const notifWait = 40 * time.Second
 
 // allEvents is the server's default notification filter.
 var allEvents = []string{"needs_input", "failed", "ready", "done"}
+
+// sameNote compares what a note says, and that exactly the notes of a project
+// (every one but the summary) carry its icon as a PNG.
+func sameNote(got, want alerts.Note) bool {
+	icon := bytes.HasPrefix(got.Image, []byte("\x89PNG\r\n"))
+	if icon != (want.ID != noteID(alerts.SummaryID)) {
+		return false
+	}
+	got.Image, want.Image = nil, nil
+	return reflect.DeepEqual(got, want)
+}
+
+func hasNote(notes []alerts.Note, want alerts.Note) bool {
+	return slices.ContainsFunc(notes, func(n alerts.Note) bool { return sameNote(n, want) })
+}
 
 type shown struct {
 	note alerts.Note
@@ -433,7 +449,7 @@ func TestNotificationsAgainstRealServer(t *testing.T) {
 		row, tk := a.needsInput(tk.ID)
 		live = tk
 		want := alerts.Note{ID: noteID(taskTag(tk.ID)), Title: "Notify live", Body: "Needs input · " + projectTitle, Group: taskTag(tk.ID)}
-		waitUntil(t, "show "+want.ID, notifWait, func() bool { return slices.Contains(h.sink.notes(), want) })
+		waitUntil(t, "show "+want.ID, notifWait, func() bool { return hasNote(h.sink.notes(), want) })
 		if n := h.sink.notes(); len(n) != 1 {
 			t.Fatalf("shows %+v, want only %+v", n, want)
 		}
@@ -534,7 +550,7 @@ func TestNotificationsAgainstRealServer(t *testing.T) {
 		h2.waitSnapshot(t)
 		waitUntil(t, "catch-up shows", notifWait, func() bool { return len(h2.sink.notes()) >= len(want) })
 		time.Sleep(500 * time.Millisecond) // nothing more may follow
-		if got := h2.sink.notes(); !slices.Equal(got, want) {
+		if got := h2.sink.notes(); !slices.EqualFunc(got, want, sameNote) {
 			t.Fatalf("catch-up shows\n got %+v\nwant %+v", got, want)
 		}
 		if got := h2.clickPath(alerts.SummaryID); got != "/?inbox" {
@@ -600,7 +616,7 @@ func TestNotificationsServerRestart(t *testing.T) {
 	tk := a.launch(destination, "Notify restart")
 	row, _ := a.needsInput(tk.ID)
 	first := alerts.Note{ID: noteID(taskTag(tk.ID)), Title: "Notify restart", Body: "Needs input · " + projectTitle, Group: taskTag(tk.ID)}
-	waitUntil(t, "show before restart", notifWait, func() bool { return slices.Contains(h.sink.notes(), first) })
+	waitUntil(t, "show before restart", notifWait, func() bool { return hasNote(h.sink.notes(), first) })
 	if err := h.svc.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -630,12 +646,12 @@ func TestNotificationsServerRestart(t *testing.T) {
 	a.do("GET", fmt.Sprintf("/api/tasks/%d/completion-preview", source.ID), nil, 200, &preview)
 	a.do("POST", fmt.Sprintf("/api/tasks/%d/complete", source.ID), map[string]any{"requestId": "restart-ready", "revision": preview.Revision, "evidenceVersion": preview.EvidenceVersion}, 200, nil)
 	want := alerts.Note{ID: noteID(taskTag(dependent.ID)), Title: "Ready after restart", Body: "Ready to start · " + projectTitle, Group: taskTag(dependent.ID), Silent: true}
-	waitUntil(t, "ready after restart", notifWait, func() bool { return slices.Contains(h.sink.notes(), want) })
+	waitUntil(t, "ready after restart", notifWait, func() bool { return hasNote(h.sink.notes(), want) })
 	time.Sleep(500 * time.Millisecond)
 	if got := a.task(tk.ID).State; got != "needs_input" {
 		t.Fatalf("missing session changed execution state: %s", got)
 	}
-	if got := h.sink.notes()[shows:]; !slices.Equal(got, []alerts.Note{want}) {
+	if got := h.sink.notes()[shows:]; !slices.EqualFunc(got, []alerts.Note{want}, sameNote) {
 		t.Fatalf("notifications after restart: got %+v, want %+v", got, want)
 	}
 }
