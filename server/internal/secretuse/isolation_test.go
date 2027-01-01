@@ -130,7 +130,9 @@ func TestIsolatedDelivery(t *testing.T) {
 	requests.DisallowUnknownFields()
 	replies := json.NewEncoder(io.MultiWriter(stdin, &transcript))
 	sample := rand.Text()[:16] + rand.Text()[:16]
-	for _, want := range []State{Pending, Pending, Approval} {
+	vault := newFixture(t).open()
+	saved := save(t, vault, "example", sample+sample)
+	for _, want := range []State{Pending, Pending, Approval, Pending} {
 		var call struct {
 			ID, Key, Ref string
 			Command      *Command
@@ -151,11 +153,19 @@ func TestIsolatedDelivery(t *testing.T) {
 		if v.Scope != bound || v.Receipt != pending || v.Key != "example" || !same(v.Command, call.Command) {
 			t.Fatal("review differs from request")
 		}
-		var input []byte
-		if want == Pending {
-			input = []byte(sample + sample)
+		var receipt Receipt
+		switch {
+		case call.ID == "saved":
+			decision, selectErr := o.selectSaved(v.Decision, saved)
+			if selectErr != nil {
+				t.Fatal(selectErr)
+			}
+			receipt, err = vault.use(*o, decision, vault.scope.Machine)
+		case want == Pending:
+			receipt, err = o.Decide(v.Decision, true, []byte(sample+sample))
+		default:
+			receipt, err = o.Decide(v.Decision, true, nil)
 		}
-		receipt, err := o.Decide(v.Decision, true, input)
 		if err != nil || receipt.State == Unknown {
 			t.Fatal("isolated delivery failed", err)
 		}

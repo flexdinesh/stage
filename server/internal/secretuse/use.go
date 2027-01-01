@@ -104,6 +104,7 @@ type binding struct {
 type request struct {
 	Receipt
 	key, reason, decision string
+	saved                 selection
 	command               *Command
 	deferred              bool
 	line                  []byte
@@ -293,6 +294,7 @@ func (b *binding) finish(r *request, state State) {
 	r.timer.Stop()
 	clear(r.line)
 	r.line = nil
+	r.saved = selection{}
 	r.decision = ""
 	r.State = state
 	b.active = nil
@@ -325,6 +327,10 @@ func (o Owner) Decide(decision string, allow bool, value []byte) (Receipt, error
 		return Receipt{}, ErrUnavailable
 	}
 	b.mu.Lock()
+	if allow && b.active != nil && b.active.saved.source != nil {
+		b.mu.Unlock()
+		return Receipt{}, ErrConflict
+	}
 	r, err := b.decideLocked(decision, allow, value)
 	if err != nil {
 		b.mu.Unlock()
@@ -335,6 +341,12 @@ func (o Owner) Decide(decision string, allow bool, value []byte) (Receipt, error
 		b.mu.Unlock()
 		return result, nil
 	}
+	return b.executeLocked(r), nil
+}
+
+// executeLocked takes the binding lock from the caller and releases it
+// before dispatch. The approval has already been consumed.
+func (b *binding) executeLocked(r *request) Receipt {
 	line := r.line
 	r.line = nil
 	b.mu.Unlock()
@@ -343,7 +355,11 @@ func (o Owner) Decide(decision string, allow bool, value []byte) (Receipt, error
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.finish(r, state)
-	return r.Receipt, nil
+	return r.Receipt
+}
+
+func validInput(value []byte) bool {
+	return len(value) > 0 && len(value) <= 4096 && utf8.Valid(value) && !bytes.ContainsAny(value, "\r\n\x00")
 }
 
 func (b *binding) decideLocked(decision string, allow bool, value []byte) (*request, error) {
@@ -357,7 +373,7 @@ func (b *binding) decideLocked(decision string, allow bool, value []byte) (*requ
 		return r, nil
 	}
 	if r.State == Pending {
-		if len(value) == 0 || len(value) > 4096 || !utf8.Valid(value) || bytes.ContainsAny(value, "\r\n\x00") {
+		if !validInput(value) {
 			return nil, ErrInvalid
 		}
 		r.line = make([]byte, len(value)+1)

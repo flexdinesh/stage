@@ -50,6 +50,8 @@ func agent() {
 	if receive("succeeded") != ref {
 		os.Exit(4)
 	}
+	fmt.Printf(`{"ID":"saved","Key":"example","Command":%s}`+"\n", cmd)
+	receive("succeeded")
 }
 
 func consume() {

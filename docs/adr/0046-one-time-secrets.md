@@ -185,10 +185,13 @@ and how to exercise the isolated checks.
    the Session Requests panel with a generic Review notification. Preserve
    unrelated harness questions. Store only minimal decision metadata and
    durable consumption IDs. Reconcile interrupted dispatch by receipt.
-4. Add optional encrypted reuse separately. Scope entries to the owner,
-   project and machine. Keep wrapping keys outside storage. Rotation or
-   removal invalidates outstanding approvals. Saving grants no future use.
-   Manage metadata, replacement and deletion in Settings.
+4. [Saved vault custody](../storage.md#saved-vault-custody) is an isolated
+   storage proof. `mise run check:secret-use` exercises encrypted reuse in
+   the same sandbox with synthetic credentials and a test revision authority.
+   Activation still requires independent enrollment, a separated key provider
+   and rollback-resistant state. Saving grants no future use. Replacement,
+   removal and rotation invalidate approvals. Keep Settings disabled until
+   those gates and owner-only management are in place.
 
 The [receipt store](../storage.md#one-time-decisions) adds an unused
 metadata table for gate 3. Until the gates are met there is no new route,

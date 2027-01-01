@@ -514,6 +514,84 @@ or after receipt. Completed results stay final. A restored snapshot cannot
 prove which later effects occurred. Never resume its channels or replay
 an effect from it. A new use requires a fresh request and approval.
 
+## Saved vault custody
+
+**Disabled on every deployment.** Only the isolation proof in
+`server/internal/secretuse` constructs a vault. Stage has no independent
+[owner enrollment](adr/0046-one-time-secrets.md#independent-owner-verification),
+protected revision authority or verified separation of custodian and agent.
+There is no vault directory, key provisioning, new service or schema change
+on an installed system. Neither SQL engine, data copy, harness settings nor
+worker credentials participate. Never import an existing harness secret.
+
+### Provider prerequisites
+
+One custodian owns a scope exclusively. Build it from trusted installation,
+team, initiating account, enrollment generation, project, machine row and
+registration device. Losing exclusivity or any binding invalidates it.
+The proof exercises the [systemd encrypted credential](https://systemd.io/CREDENTIALS/)
+handoff with an in-memory filesystem. An eligible Linux host would need
+the existing server isolated under a dedicated identity, a supervisor-owned
+private read-only credential mount and independently verified
+`LoadCredentialEncrypted=` provenance with host or TPM protection.
+The 0400 file check alone cannot establish any of this. Reject null-key
+encryption, inherited paths, same-user units, ordinary files and shared
+mounts. No macOS or other provider is wired. Tests never access a user
+keychain, real credential mount or live data directory.
+
+Provision a fresh random 32-byte key per scope and positive key version.
+`vaultScope.credential` names the credential by the SHA-256 of the JSON
+scope and decimal version. No key in the workspace, server data directory,
+database, backups, argv, logs, environment or worker. The independent
+authority must enforce key uniqueness, revoke old versions and rotate
+before [Go's AES-GCM limit](https://pkg.go.dev/crypto/cipher#NewGCMWithRandomNonce)
+of 2^32 seals per key, including failed writes and index seals.
+
+### Operations and invalidation
+
+Only the owner side may list metadata. Each create, replace, remove and
+use needs its own verified transaction and live access checks. Match
+`ownerproof.Transaction` to the exact name, canonical entry UUID and
+positive version for existing entries. Creation assigns a new UUID and
+version 1. Replacement advances its version. Removal invalidates the ID
+even if the name is reused. Saving grants no permission to execute.
+
+For a direct command, `Owner.selectSaved` freezes the selection and
+supersedes the ad hoc decision before review. Pass that selection and
+new decision through owner verification. Require the committed
+[one-time decision](#one-time-decisions) before use and a receiver permit
+before execution. The isolated test substitutes its own owner and consumer.
+`vault.use` checks the current scope, selection, request and decision under
+lock. Only the existing private stdin path receives a value. There is no
+raw read, deferred reservation, export or retry on uncertain execution.
+
+### Snapshots and recovery
+
+The custodian keeps up to 128 entries in a private directory outside Stage.
+Each value and the complete catalog use AES-256-GCM with a fresh random
+nonce per seal. Associated data binds the format, scope and key version,
+plus entry UUID, name and version for a value or snapshot UUID for the
+catalog. Each mutation syncs a new immutable file and its directory before
+conditionally advancing the protected head (key version and snapshot UUID).
+Only independent enrollment can assign the initial empty head. Missing
+state never means empty. An uncertain advance locks the instance. Keep both
+files until the authority confirms the winner. Removal of obsolete files is
+best effort. Treat backups and orphan files as sensitive until expired.
+
+- On lock, restart or provider loss discard the instance, revoke pending
+  reviews and recover receipts. Reopen only under fresh authorization.
+  Restore only the exact current ciphertext with its matching external
+  key and rollback-resistant head. Never restore the head from the backup
+  or search old snapshots for one that opens.
+- Rotation requires the old and fresh higher-version keys together.
+  Re-encrypt all entries, bump every version and publish once. Retire the
+  old credential after confirming the new head. Revoke prior selections
+  and approvals. Do not retry an ambiguous publication.
+- If the current key, head or snapshot cannot be recovered independently,
+  existing entries are unavailable. Revoke the old enrollment, advance
+  the protected generation, re-enroll and supply new values. Never
+  regenerate a missing key in place or roll the generation back.
+
 ## Worker observation receipts
 
 `observation_producers` records the committed cursor per machine and
