@@ -9,6 +9,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/google/uuid"
 )
 
@@ -17,6 +18,22 @@ func init() {
 	register("SecretUseRecovery", caseSecretUseRecovery)
 	register("SecretUseScope", caseSecretUseScope)
 	register("SecretUseBounds", caseSecretUseBounds)
+}
+
+// ConfirmedSecretRun provides the same disposable team, connection grant
+// and confirmed attempt to the isolated delivery proof as the storage suite.
+func ConfirmedSecretRun(t *testing.T, open Factory) (*db.Store, context.Context, db.SecretRun, principal.Destination) {
+	t.Helper()
+	w, ctx, run := secretRun(t, open)
+	installation, team := principal.InstallationID(run.Installation), principal.TeamID(w.blue)
+	machine, conn := principal.MachineID(w.laptop), principal.ConnectionID(w.laptopConn)
+	return w.s, ctx, run, principal.Destination{
+		Registration: principal.Registration{Installation: installation, Team: team, Machine: machine,
+			Owner: principal.AccountID(w.alice), Device: run.Registration},
+		Connection: principal.Connection{ID: conn, Registration: machine},
+		Grants: []principal.Grant{{Installation: installation, Team: team, Machine: machine,
+			Connection: conn, Grantee: principal.Grantee{Account: principal.AccountID(w.dave)}}},
+	}
 }
 
 func secretRun(t *testing.T, open Factory) (*stopWorld, context.Context, db.SecretRun) {

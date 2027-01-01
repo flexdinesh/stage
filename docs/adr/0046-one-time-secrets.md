@@ -156,8 +156,9 @@ or a transaction snapshot from the assertion submitter.
 
 - `Begin` stores a private copy of the entire review, including scope,
   request, expiry, key, reason, decision, executable, ordered arguments and
-  directory, alongside the decision revision, operation, saved entry ID
-  and version, machine ID, verified `db.SecretRun` and random challenge.
+  directory, alongside the decision revision, operation, allow or deny
+  choice, saved entry ID and version, machine ID, verified `db.SecretRun`
+  and random challenge.
   The review device must display the scope and action faithfully.
   WebAuthn alone cannot attest what was displayed. Reissuing
   supersedes the previous challenge.
@@ -177,14 +178,39 @@ or a transaction snapshot from the assertion submitter.
   pass the same reference, revision and decision to the
   [receipt store](../storage.md#one-time-decisions) before release.
   Use the UUID revision verbatim and the canonical UUID strings for
-  the review reference and decision. Only a new proposal revision and
-  decision can follow supply. Only a committed transition to `running` permits
-  dispatch. Reject pending reviews across restart or revocation. Never
+  the review reference and decision. Pass the verified `Transaction.Allow`
+  unchanged. Only a new proposal revision and decision can follow an
+  allowed supply. Only a committed transition to `running` permits dispatch.
+  Reject pending reviews across restart or revocation. Never
   reuse a success, log assertions or return verifier diagnostics.
 
 `mise run check:secret-use` also exercises this boundary with disposable
 signing keys and synthetic authenticator responses. It proves neither
 independent enrollment in production nor protection of the review device.
+
+### Composed one-time proof
+
+[The conformance test](../../server/internal/secretuse/flow_test.go) joins
+the private test dispatcher, a confirmed attempt in a temporary claimed
+installation, a disposable authenticator and the isolated stdin consumer.
+The dispatcher binds the agent endpoint. The test broker keeps the local
+reference and decision private and pairs each immutable snapshot with the
+store's canonical reference, decision and revision. The earlier in-memory
+deadline applies throughout. A deferred request spends one decision to
+hold input and requires a fresh signed decision on the exact proposal.
+
+The verifier sees only metadata and the assertion. The receipt store
+rechecks live rights with `auth.Service.StartAccess`. Only committed
+`running` followed by `Receive` returning `true, nil` permits dispatch.
+The receiver reports a coarse result through `Finish`. After a lost
+acknowledgement, discard the binding and recover the receipt as
+`unknown` before accepting traffic. Never replay the command.
+
+This tests ordering and failure handling with synthetic browser facts
+and cancellation signals. It does not prove live sign-out notification,
+independent enrollment, protected custody or any shipped launch channel.
+Saved entries remain a separate isolation test. Only conformance tests
+and unavailable capability descriptions can build on this proof today.
 
 ## Product gates and surfaces
 
