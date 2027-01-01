@@ -47,6 +47,7 @@ type Transaction struct {
 	Review       secretuse.Review
 	Revision     uuid.UUID
 	Operation    Operation
+	Allow        bool // Bind the choice as well as the operation.
 	EntryID      string
 	EntryVersion int64
 }
@@ -161,7 +162,7 @@ func (v *verifier) Begin(a Access, t Transaction) (json.RawMessage, error) {
 		// is a distinct command approval after a verified supply.
 		prev := d.transaction
 		retry := !d.spent && reflect.DeepEqual(prev, t)
-		proposal := d.spent && prev.Operation == SupplyOnly && r.Receipt.State == secretuse.Approval &&
+		proposal := d.spent && prev.Allow && prev.Operation == SupplyOnly && r.Receipt.State == secretuse.Approval &&
 			t.Revision != prev.Revision && r.Decision != prev.Review.Decision &&
 			r.Scope == prev.Review.Scope && r.Key == prev.Review.Key && r.Reason == prev.Review.Reason &&
 			r.Receipt.Expires.Equal(prev.Review.Receipt.Expires)

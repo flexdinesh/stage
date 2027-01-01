@@ -3,9 +3,6 @@ package ownerproof
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"sync"
 	"sync/atomic"
@@ -14,7 +11,6 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
-	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 	"github.com/google/uuid"
 
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -22,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
+	"github.com/flexdinesh/stage/server/internal/secretuse/testdata/authenticator"
 )
 
 const origin = "https://vault.example.org"
@@ -38,38 +35,14 @@ type fixture struct {
 	counter     uint32
 }
 
-func encode(t *testing.T, value any) []byte {
-	t.Helper()
-	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
 func (f *fixture) signEnrollment(t *testing.T) []byte {
 	t.Helper()
-	sig, err := f.issuer.Sign(rand.Reader, encode(t, f.record), &ed25519.Options{Context: enrollmentDomain})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sig
+	return authenticator.Sign(t, f.issuer, f.record)
 }
 
 func setup(t *testing.T) *fixture {
 	t.Helper()
-	root, issuer, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cose, err := webauthncbor.Marshal(map[int]any{1: 1, 3: -8, -1: 6, -2: []byte(pub)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	root, issuer, key, cose := authenticator.Keys(t)
 	pin := Pin{Installation: "test", Origin: origin, TeamID: 2, AccountID: 3, Generation: 1}
 	id := contract.AttemptIdentity{TeamID: 2, InitiatorUserID: 3, Kind: db.InitiatorUser}
 	f := &fixture{
@@ -88,7 +61,7 @@ func setup(t *testing.T) *fixture {
 			},
 			Attempt: contract.Attempt{TaskID: 7, Number: 1, Identity: &id, Revision: 2, Phase: "confirmed"},
 		},
-		tx: Transaction{Revision: uuid.New(), Operation: Use, Review: secretuse.Review{
+		tx: Transaction{Revision: uuid.New(), Operation: Use, Allow: true, Review: secretuse.Review{
 			Scope: secretuse.Scope{Installation: "test", Registration: "registration", Sandbox: "sandbox",
 				TaskID: 7, Attempt: 1, Owner: id, ProjectID: 4,
 				Session: execution.SessionRef{ConnectionID: 6, ExternalSessionID: "session"}},
@@ -97,6 +70,7 @@ func setup(t *testing.T) *fixture {
 			Command: &secretuse.Command{Executable: "/probe", Args: []string{"a", "b c"}, Dir: "/work"},
 		}},
 	}
+	var err error
 	f.v, err = New(root, pin, f.record, f.signEnrollment(t))
 	if err != nil {
 		t.Fatal(err)
@@ -120,17 +94,8 @@ func (f *fixture) begin(t *testing.T) {
 // Produce real WebAuthn signed bytes with a disposable in-memory key.
 func (f *fixture) assertion(t *testing.T) []byte {
 	t.Helper()
-	client := encode(t, f.client)
-	rp, digest := sha256.Sum256([]byte(f.rp)), sha256.Sum256(client)
 	f.counter++
-	data := binary.BigEndian.AppendUint32(append(rp[:], f.flags), f.counter)
-	sig := ed25519.Sign(f.key, append(data, digest[:]...))
-	b64 := base64.RawURLEncoding.EncodeToString
-	return encode(t, map[string]any{
-		"type": "public-key", "id": b64(f.record.CredentialID), "rawId": b64(f.record.CredentialID),
-		"response": map[string]string{"clientDataJSON": b64(client), "authenticatorData": b64(data),
-			"signature": b64(sig), "userHandle": b64(f.record.UserHandle)},
-	})
+	return authenticator.Assertion(t, f.key, f.record.CredentialID, f.record.UserHandle, f.rp, f.client, f.flags, f.counter)
 }
 
 func TestEnrollmentAuthority(t *testing.T) {
@@ -212,6 +177,7 @@ func TestBoundAssertion(t *testing.T) {
 		"channel":          func(f *fixture) { f.a.Run.Binding = uuid.New() },
 		"attempt revision": func(f *fixture) { f.a.Run.AttemptRevision++; f.a.Attempt.Revision++ },
 		"revision":         func(f *fixture) { f.tx.Revision = uuid.New() },
+		"denial":           func(f *fixture) { f.tx.Allow = !f.tx.Allow },
 		"decision":         func(f *fixture) { f.tx.Review.Decision += "changed" },
 		"reason":           func(f *fixture) { f.tx.Review.Reason += "changed" },
 		"expiry":           func(f *fixture) { f.tx.Review.Receipt.Expires = time.Now().Add(time.Minute) },
@@ -342,5 +308,21 @@ func TestSupplyRequiresFreshUse(t *testing.T) {
 	f.begin(t)
 	if err := f.v.Verify(f.a, f.tx, f.assertion(t)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeniedSupplyCannotBecomeUse(t *testing.T) {
+	f := setup(t)
+	command := f.tx.Review.Command
+	f.tx.Operation, f.tx.Review.Command, f.tx.Allow = SupplyOnly, nil, false
+	f.begin(t)
+	if err := f.v.Verify(f.a, f.tx, f.assertion(t)); err != nil {
+		t.Fatal(err)
+	}
+	f.tx.Operation, f.tx.Review.Command, f.tx.Allow = Use, command, true
+	f.tx.Review.Receipt.State = secretuse.Approval
+	f.tx.Review.Decision, f.tx.Revision = uuid.NewString(), uuid.New()
+	if _, err := f.v.Begin(f.a, f.tx); err != ErrDenied {
+		t.Fatal("denial opened a command review")
 	}
 }
