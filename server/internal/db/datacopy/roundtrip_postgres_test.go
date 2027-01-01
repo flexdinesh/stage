@@ -109,6 +109,9 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1, '2026-11-0
 	`INSERT INTO acceptance_requests (task_id, request_id, input, result) VALUES (1, 'r1', '{"b":2, "a":1}', '{"ok": true, "n": 10}')`,
 	`INSERT INTO completion_inferences (task_id, execution_id, signal, acceptance_id) VALUES (1, 'e1', 'settled', 1)`,
 	`INSERT INTO execution_attempts (task_id, attempt, intent, checkpoint, phase, revision, observed_session) VALUES (1, 1, '{"i":1}', '{"version":1,"data":{"k":"v"}}', 'confirmed', 2, '{"s":"x"}')`,
+	`INSERT INTO secret_uses (task_id, attempt, binding, request_id, ref, revision, decision, deferred, expires_at, state, execution_id, received)
+	  VALUES (1, 1, '10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000003',
+	    '10000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000005', 0, '2026-11-09T00:30:00.000001Z', 'unknown', '10000000-0000-4000-8000-000000000006', 1)`,
 	`INSERT INTO execution_observations (session_id, observation) VALUES (1, '{"state":"done","n":1.50,"u":"é"}')`,
 	`INSERT INTO journal_entries (kind, task_id, category, text, request_id, source_session_id, created_by_user_id, source_machine_id) VALUES ('note', 1, 'finding', 'searchable needle text', 'req-1', 1, 2, 2)`,
 	`INSERT INTO journal_entries (kind, tree_id, text, event_type, to_tree_id) VALUES ('event', 1, 'moved', 'task_moved', 1)`,

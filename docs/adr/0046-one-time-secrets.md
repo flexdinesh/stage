@@ -118,6 +118,7 @@ guarantee.
    removal invalidates outstanding approvals. Saving grants no future use.
    Manage metadata, replacement and deletion in Settings.
 
-Until these gates are met there is no new route, tool, UI, worker message,
-database schema or production command runner. This avoids presenting a
+The [receipt store](../storage.md#one-time-decisions) adds an unused
+metadata table for gate 3. Until the gates are met there is no new route,
+tool, UI, worker message or production command runner. This avoids presenting a
 nonfunctional or unsafe fallback to a person entering a secret.

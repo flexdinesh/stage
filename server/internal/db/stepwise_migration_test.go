@@ -174,6 +174,25 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		wantRows(t, pool, `SELECT count(*) FROM sqlite_master WHERE name LIKE 'goal%'`, "0")
 	}}},
 	106: {{"entries, receipts and saved filters kept; existing machines and keys keep their policy", seedV0032(v0106Seed...), checkV0106UpdateAlerts}},
+	107: {{"no implicit receipts; one open per attempt, purged with it", seedV0032(
+		`INSERT INTO projects(id,title) VALUES(4,'P')`,
+		`INSERT INTO tasks(id,project_id,title,prompt) VALUES(6,4,'T','p')`,
+		`INSERT INTO execution_attempts(task_id,attempt,phase) VALUES(6,1,'confirmed')`,
+	), func(t *testing.T, pool *sqlite.DB) {
+		wantRows(t, pool, `SELECT count(*) FROM secret_uses`, "0")
+		const insert = `INSERT INTO secret_uses(task_id,attempt,binding,request_id,ref,revision,decision,deferred,expires_at,state)
+ VALUES(6,1,'binding',$1,$2,'revision','decision',false,'2026-01-01T00:00:00.000000Z','pending_input')`
+		if _, err := pool.Exec(insert, "one", "first"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(insert, "two", "second"); err == nil {
+			t.Fatal("accepted overlapping requests")
+		}
+		if _, err := pool.Exec(`DELETE FROM execution_attempts WHERE task_id=6`); err != nil {
+			t.Fatal(err)
+		}
+		wantRows(t, pool, `SELECT count(*) FROM secret_uses`, "0")
+	}}},
 }
 
 // v0106Seed has an entry with a receipt and a scope, saved filters, a machine
