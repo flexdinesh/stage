@@ -25,17 +25,19 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machineload"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/remote"
+	"github.com/flexdinesh/stage/server/internal/secretuse"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
 // Deps are the API's collaborators.
 type Deps struct {
-	Config config.Config
-	Store  *db.Store
-	Engine *engine.Engine
-	Push   *notify.Notifier
-	Logger *slog.Logger
+	Secrets *secretuse.Service
+	Config  config.Config
+	Store   *db.Store
+	Engine  *engine.Engine
+	Push    *notify.Notifier
+	Logger  *slog.Logger
 	// Inbox wakes GET /api/notifications/stream (nil = a private hub).
 	Inbox *notify.Hub
 	// Instance identifies the running server in GET /api/health (zero in
@@ -153,6 +155,13 @@ var queryRoutes = map[string]bool{
 // and tree targets on usable connections. Routes not listed admit only
 // the default team, still behind the visibility guard (workGuard).
 var convertedRoutes = map[string]bool{
+	"GET " + secretPath + "/support":         true,
+	"POST " + secretPath:                     true,
+	"GET " + secretPath + "/{ref}":           true,
+	"POST " + secretPath + "/{ref}/propose":  true,
+	"GET " + secretPath + "/reviews":         true,
+	"POST " + secretPath + "/{ref}/decision": true,
+
 	"GET /api/tasks":                         true,
 	"POST /api/tasks":                        true,
 	"GET /api/tasks/ready":                   true,
@@ -439,6 +448,13 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	}
 
 	s.registerAuth(mux)
+	agent("GET "+secretPath+"/support", s.secrets)
+	agent("POST "+secretPath, s.secrets)
+	agent("GET "+secretPath+"/{ref}", s.secrets)
+	agent("POST "+secretPath+"/{ref}/propose", s.secrets)
+	passive("GET "+secretPath+"/reviews", s.secrets)
+	h("POST "+secretPath+"/{ref}/decision", s.secrets)
+
 	s.registerGrants(mux)
 	mux.HandleFunc("GET /api/health", s.accessHealth)
 	h("GET /api/me", s.me)

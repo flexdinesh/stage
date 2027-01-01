@@ -1,6 +1,6 @@
 # ADR 0046. One-time secret use
 
-Accepted for the isolation proof. Product integration is gated below.
+Accepted for the isolation proof and the separate opt-in trusted-host path below.
 
 ## Context
 
@@ -16,7 +16,35 @@ environment variable or project membership cannot serve as one. Personal
 mode also grants implicit access. A process running as the Stage user can
 reach the same private files and sockets. See [SECURITY.md](../../SECURITY.md).
 
-## Decision
+## Trusted-host product path
+
+The [one-time request API](../api/secret-requests.md) uses the existing
+[installation trust model](../../SECURITY.md). This decision supersedes
+the product hold below only for that path. The isolated design, enrollment
+requirements and conformance tests still apply to claims of independent
+verification or containment. Saved custody and remote delivery stay disabled.
+
+An ordinary authorized agent can propose public metadata for its current
+Stage attempt. A session hint is untrusted. Storage resolves the canonical
+attempt and its owner, project, connection and registration. A human must
+review each use of the pinned target in Stage. A supply-only decision holds
+input for the remainder of the original ten minutes. A proposal then needs
+a second decision on the exact command. A combined request needs one.
+Decisions spend the current immutable revision through the receipt store.
+A reference, session ID or retry never grants a use.
+
+[Owner transport](../runtime.md#one-time-input) means the owning browser
+session on a shared server, or the local Stage account through the private
+desktop socket or direct loopback on an opted-in personal installation.
+Stage trusts the host account, browser, server, proxy where present, and
+operator-selected consumer. The service handles plaintext in process.
+It cannot establish human presence independently or defend against a
+malicious same-user process, a compromised UI or a consumer that discloses
+its input. Clearing owned buffers is best effort. Only enable this path
+where those assumptions hold. No registrar, extra daemon, Docker or new
+harness operation is involved. No provider is enabled by default.
+
+## Decision for the isolation proof
 
 Keep the approval in Stage, execution with the adapter, and plaintext out
 of the agent protocol. Follow [ADR 0007](0007-harness-boundary.md). A
@@ -120,10 +148,10 @@ consumer. [Live delivery stays blocked](../harnesses.md#private-secret-requests)
 
 ### Independent owner verification
 
-**Activation BLOCKER.** No shipped Stage deployment has a trusted enrollment
+**Isolation proof activation BLOCKER.** No shipped Stage deployment has a trusted enrollment
 path. Only isolated tests provision `server/internal/secretuse/ownerproof`.
 There is no registrar, protected trust configuration, production verifier
-instance or enrollment route. Keep secret entry and use disabled everywhere,
+instance or enrollment route. Keep independently verified entry and use disabled everywhere,
 including personal mode, desktop, CLI, MCP and the owner socket.
 
 Enrollment requires a registrar and review device outside the agent's OS
@@ -209,12 +237,11 @@ acknowledgement, discard the binding and recover the receipt as
 This tests ordering and failure handling with synthetic browser facts
 and cancellation signals. It does not prove live sign-out notification,
 independent enrollment, protected custody or any shipped launch channel.
-Saved entries remain a separate isolation test. Only conformance tests
-and unavailable capability descriptions can build on this proof today.
+Saved entries remain a separate isolation test. The trusted-host product path does not use this verifier or claim these guarantees.
 
 ## Product gates and surfaces
 
-Gate 1 remains **BLOCKED**. The [adapter support matrix and private launch
+For the isolated design, gate 1 remains **BLOCKED**. The [adapter support matrix and private launch
 contract](../harnesses.md#private-secret-requests) describe what is missing
 and how to exercise the isolated checks.
 
@@ -241,7 +268,5 @@ and how to exercise the isolated checks.
    removal and rotation invalidate approvals. Keep Settings disabled until
    those gates and owner-only management are in place.
 
-The [receipt store](../storage.md#one-time-decisions) adds an unused
-metadata table for gate 3. Until the gates are met there is no new route,
-tool, UI, worker message or production command runner. This avoids presenting a
-nonfunctional or unsafe fallback to a person entering a secret.
+Both paths use the [receipt store](../storage.md#one-time-decisions).
+The trusted-host API does not turn on isolated launch support.

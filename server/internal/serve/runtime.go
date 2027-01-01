@@ -3,6 +3,7 @@ package serve
 import (
 	"context"
 	"log/slog"
+	"net"
 	"os"
 	"runtime"
 	"slices"
@@ -27,6 +28,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/release"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/schedule"
+	"github.com/flexdinesh/stage/server/internal/secretuse"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -34,6 +36,7 @@ import (
 // workRuntime is the one background runtime behind every listener: the
 // machines, the engine over them, and the loops that act on its work.
 type workRuntime struct {
+	secrets  *secretuse.Service
 	store    *db.Store
 	logger   *slog.Logger
 	cliName  string // the CLI agent instructions name
@@ -72,6 +75,22 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 		rt.loops.Wait() // background loops exit once ctx ends
 		rt.local.close()
 	})
+	provider := o.SecretTarget
+	// Personal access has no authentication. A public bind or group socket
+	// would give other accounts the same control as the local operator.
+	if a.api == nil {
+		for _, l := range h.listeners {
+			addr, tcp := l.Addr().(*net.TCPAddr)
+			if !l.Spec.Private && (!tcp || !addr.IP.IsLoopback()) {
+				provider = nil
+			}
+		}
+	}
+	secrets, err := secretuse.NewService(ctx, store, a.startAccess, provider)
+	if err != nil {
+		return nil, err
+	}
+	rt.secrets = secrets
 	rt.wireHooks()
 	if err := rt.local.compose(ctx, store, h.cfg, rt.registry, rt.moved.heldElsewhere, o.HarnessOverrides, rt.eng.Kick, rt.cliName, h.logger); err != nil {
 		return nil, err

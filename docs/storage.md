@@ -463,9 +463,22 @@ connection. Each status write updates only its own field.
 
 ## One-time decisions
 
-[ADR 0046](adr/0046-one-time-secrets.md) storage only. No product caller,
-startup hook, transport or runner is enabled. The trusted broker must bind a
-fresh random channel ID to a verified launch and immutable sandbox. It
+[ADR 0046](adr/0046-one-time-secrets.md) defines two callers.
+The [trusted-host API](api/secret-requests.md) uses `Store.HostSecrets`.
+It resolves current local Stage launches, pins the account, membership
+generation, attempt revision, project, session and registration, and
+rechecks the snapshot on every receipt operation. Proposals require live
+read. Decisions, receipt and finish require interaction. A stable UUID
+namespace per installation, task and attempt fences request IDs across
+restart. Request IDs are client UUIDs. Revisions are random and the
+snapshot is process-local. A lost snapshot cannot be recreated by retry.
+Invalidating a review clears held bytes. Where still authorized,
+`ExpireHost` also closes the durable pending row. Otherwise it stays fenced
+until expiry or recovery. Server startup runs recovery before serving even
+with no provider configured.
+
+The isolation proof binds a fresh random channel ID to a verified launch
+and immutable sandbox. Its broker
 retains the exact public snapshots and one-time input in memory, checks
 equality on retries and assigns random UUIDs to requests and immutable
 revisions. Never accept a caller's assertion of equality or derive an ID
@@ -480,7 +493,7 @@ for share. It checks the current confirmed attempt, revision, owner, team,
 project, session, connection, registration, live interaction and start
 rights. Missing or unauthorized requests read as absent. These checks
 do not establish channel identity or fresh human verification. Both are
-required before activation. Cancel the channel and clear held input on
+required for the isolation proof. Cancel the channel and clear held input on
 revocation, reconnect, run end, target change or expiry.
 
 - `s.Request(ctx, id, revision, deferred)` creates a review or returns the

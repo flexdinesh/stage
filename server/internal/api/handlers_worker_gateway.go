@@ -23,6 +23,8 @@ const GatewayPrefix = workerchan.GatewayPath
 var gatewayForbidden = func() *http.ServeMux {
 	m := http.NewServeMux()
 	for _, p := range []string{
+		"GET " + secretPath + "/reviews",
+		"POST " + secretPath + "/{ref}/decision",
 		"POST /api/machines/pairings",
 		"DELETE /api/machines/pairings/{id}",
 		"GET /api/machines/enrollment-keys",

@@ -1,5 +1,5 @@
 // Package secretuse coordinates a single approved use of private input.
-// This is an internal isolation proof (ADR 0046), with no product transport.
+// Bind is the isolation proof. Service implements the trusted-host API (ADR 0046).
 package secretuse
 
 import (
@@ -41,9 +41,9 @@ type Scope struct {
 
 // Command is an argv vector, never interpreted by a shell.
 type Command struct {
-	Executable string
-	Args       []string
-	Dir        string
+	Executable string   `json:"executable"`
+	Args       []string `json:"args"`
+	Dir        string   `json:"dir"`
 }
 
 type State string
@@ -150,7 +150,7 @@ func visible(s string) bool {
 	return utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
-func (b *binding) accepts(c Command) bool {
+func validCommand(c Command) bool {
 	if !path.IsAbs(c.Executable) || !path.IsAbs(c.Dir) || len(c.Args) > 64 {
 		return false
 	}
@@ -161,7 +161,11 @@ func (b *binding) accepts(c Command) bool {
 			return false
 		}
 	}
-	return b.target.SandboxID() == b.scope.Sandbox && b.target.Accepts(*clone(&c))
+	return true
+}
+
+func (b *binding) accepts(c Command) bool {
+	return validCommand(c) && b.target.SandboxID() == b.scope.Sandbox && b.target.Accepts(*clone(&c))
 }
 
 func clone(c *Command) *Command {

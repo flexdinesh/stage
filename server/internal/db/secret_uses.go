@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// SecretRun comes only from a verified launcher. Binding is a fresh random
-// ID for the private channel and immutable sandbox, never a bearer token.
-// The broker cancels that channel on any change of identity or containment.
+// SecretRun names the receipt namespace. The isolation proof binds a
+// random private channel. HostSecrets uses a stable per-attempt namespace.
+// Neither binding is a bearer token.
 type SecretRun struct {
 	Binding                    uuid.UUID
 	Installation, Registration string
@@ -28,10 +28,12 @@ type SecretUseStore struct {
 	s      *Store
 	run    SecretRun
 	access StartAccess
+	host   *HostRun
+	right  LiveRight
 }
 
 func (s *Store) SecretUses(run SecretRun, access StartAccess) SecretUseStore {
-	return SecretUseStore{s, run, access}
+	return SecretUseStore{s: s, run: run, access: access}
 }
 
 // SecretReceipt is internal. Only Ref, State and Expires may reach an agent.
@@ -51,6 +53,22 @@ var (
 
 func (s SecretUseStore) authorize(ctx context.Context, tx store.Tx) error {
 	r := s.run
+	if s.host != nil {
+		if err := tx.Tasks().Lock(ctx, r.TaskID); err != nil {
+			return err
+		}
+		if _, err := tx.Access().InstallationForShare(ctx); err != nil {
+			return err
+		}
+		current, err := hostRun(ctx, tx, r.TaskID, r.Attempt, s.access, s.right)
+		if err != nil {
+			return err
+		}
+		if current != *s.host {
+			return ErrSessionUnavailable
+		}
+		return nil
+	}
 	id, viewer, ok := requestIdentity(ctx)
 	if !ok || *id != r.Owner || id.Kind != InitiatorUser || r.Binding == uuid.Nil || r.Registration == "" || s.access == nil {
 		return ErrSessionUnavailable
@@ -245,6 +263,9 @@ func (s SecretUseStore) Propose(ctx context.Context, ref, original, proposal uui
 // Decide consumes the exact review. Only a successful transition to running
 // permits dispatch. On a lost reply poll Status, never resend.
 func (s SecretUseStore) Decide(ctx context.Context, ref, revision, decision uuid.UUID, allow bool) (SecretReceipt, error) {
+	if s.host != nil && s.right != LiveInteract {
+		return SecretReceipt{}, ErrSessionUnavailable
+	}
 	return s.change(ctx, ref, func(r *store.SecretUse) error {
 		current := secretReceipt(*r)
 		if decision == uuid.Nil || current.Decision != decision || current.Revision != revision {
@@ -265,6 +286,9 @@ func (s SecretUseStore) Decide(ctx context.Context, ref, revision, decision uuid
 // Receive fences the adapter's effect. Only true with nil error permits
 // execution, once. A duplicate (including unknown) never acquires a permit.
 func (s SecretUseStore) Receive(ctx context.Context, ref, revision, executionID uuid.UUID) (bool, error) {
+	if s.host != nil && s.right != LiveInteract {
+		return false, ErrSessionUnavailable
+	}
 	_, err := s.change(ctx, ref, func(r *store.SecretUse) error {
 		if executionID == uuid.Nil || r.ExecutionID != executionID || secretReceipt(*r).Revision != revision || r.State != "running" || r.Received {
 			return ErrSecretConflict
@@ -279,6 +303,9 @@ func (s SecretUseStore) Receive(ctx context.Context, ref, revision, executionID 
 // receipt is safe, but a terminal outcome cannot be rewritten.
 // A sender can close an uncertain send as unknown before receipt, fencing late delivery.
 func (s SecretUseStore) Finish(ctx context.Context, ref, executionID uuid.UUID, state string) (SecretReceipt, error) {
+	if s.host != nil && s.right != LiveInteract {
+		return SecretReceipt{}, ErrSessionUnavailable
+	}
 	return s.change(ctx, ref, func(r *store.SecretUse) error {
 		if state != "succeeded" && state != "failed" && state != "unknown" {
 			return ErrSecretConflict
@@ -290,6 +317,22 @@ func (s SecretUseStore) Finish(ctx context.Context, ref, executionID uuid.UUID, 
 		r.State = state
 		return nil
 	})
+}
+
+// ExpireHost closes an invalidated in-memory review without granting
+// anything. A stale watcher can never interfere with a later dispatch.
+func (s SecretUseStore) ExpireHost(ctx context.Context, ref uuid.UUID) error {
+	if s.host == nil || s.right != LiveInteract {
+		return ErrSessionUnavailable
+	}
+	_, err := s.change(ctx, ref, func(r *store.SecretUse) error {
+		switch r.State {
+		case "pending_input", "ready", "pending_approval":
+			r.State = "expired"
+		}
+		return nil
+	})
+	return err
 }
 
 // RecoverSecretUses runs before admitting channels after restart or restore.
