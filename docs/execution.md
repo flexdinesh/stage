@@ -919,7 +919,13 @@ backlog, which observations do not move.
 **Keep secrets out of questions.** Stage records questions and replies
 on claimed tasks. Harness chat can also be recorded. Never request or share passwords,
 tokens or other private values through prompts, `task ask`, chat, journals,
-task notes or command arguments. Use a harness's own protected request only
+task notes or command arguments. For a current Stage launch, check
+`get_context` or `stage context`. When `secretRequestsAvailable` is true,
+[propose one-time use](api/secret-requests.md#cli-and-mcp) with public metadata.
+The owner supplies input and approves the exact command in Stage. This
+requires a trusted host and enabled consumer. Claims alone are ineligible.
+
+Use a harness's own protected request only
 if it is available and its documentation confirms private delivery to the
 intended consumer without exposing plaintext to the model, session, tool
 history, shell history or logs. Otherwise ask the user to perform the step
@@ -929,7 +935,7 @@ The warning appears in new launch instructions, claim briefs, pickup briefs
 with reporting instructions, `stage guide`, both MCP profiles and the
 repository Stage skill. CLI `task ask` help and the `report_task` description
 warn that Stage records answers. These instructions do not detect or redact secrets.
-[No shipped adapter supports Stage vault delivery](harnesses.md#private-secret-requests).
+[No shipped adapter supports isolated vault delivery](harnesses.md#private-secret-requests).
 
 An agent working a claimed task asks the user with a `needs_input` report
 ([ADR 0016](adr/0016-agent-run-tasks.md#agent-questions)): a question,

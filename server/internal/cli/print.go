@@ -62,6 +62,9 @@ func printContext(w io.Writer, c agenttools.ContextOut) {
 	if c.CallerTaskID != nil {
 		fmt.Fprintf(w, "task     %d\n", *c.CallerTaskID)
 	}
+	if c.LaunchAttempt > 0 {
+		fmt.Fprintf(w, "attempt  %d, secret requests available: %t\n", c.LaunchAttempt, c.SecretRequestsAvailable)
+	}
 	if c.Machines != "" {
 		fmt.Fprintf(w, "machines %s\n", c.Machines)
 	}

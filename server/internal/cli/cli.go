@@ -392,7 +392,15 @@ const agentUsage = `  stage status [--wait DUR]          the server this CLI rea
   stage task ask ID --question TEXT|- [--option O]... [--wait [--timeout 1h]] [reporter] [--request-id KEY]
                                       ask the user on a claimed task: it needs input until answered.
                                       Stage records questions and answers. Never ask for secrets.
+                                      Check stage context for one-time request support.
                                       Prints the question id, or with --wait the answer (exit 3 timeout)
+  stage task request-secret ID --attempt N --request-id UUID --key LABEL --purpose TEXT
+                                      [--dir DIR -- EXECUTABLE [ARG...]]  public fields only, never a value
+  stage task run-with-secret ID --attempt N --ref UUID --dir DIR -- EXECUTABLE [ARG...]
+                                      propose a pinned command for fresh approval after ready
+  stage task secret-status ID --attempt N --ref UUID [--wait-seconds 0..25]
+                                      ref, state and expiry only. Check stage context for support.
+                                      Reuse the request UUID only for identical retries.
   stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
@@ -481,7 +489,7 @@ Teams:  --team ID (env STAGE_TEAM_ID) selects a team per invocation; nothing is 
         team (a different --team is refused) or, on an agent socket, the machine's team.
         stage auth teams [--json] lists yours; stage auth teams accept reads an invitation link
         from stdin.
-Caller: context, creation, journal, claims and reports accept --caller-connection ID --caller-session ID,
+Caller: context, creation, journal, secret requests, claims and reports accept --caller-connection ID --caller-session ID,
         else read STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, else the harness's session
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
         Stage-Caller-Session header on HTTP MCP name the caller per call.

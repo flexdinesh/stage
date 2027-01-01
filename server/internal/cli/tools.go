@@ -115,9 +115,9 @@ func runCall(ctx context.Context, env Env, args []string) error {
 		}
 		input = string(b)
 	}
-	var arguments map[string]any
-	if err := json.Unmarshal([]byte(input), &arguments); err != nil || arguments == nil {
-		return Usagef("call: arguments must be a JSON object: %s", strings.TrimSpace(input))
+	// Preserve the original object for tools that reject duplicate fields.
+	if !strings.HasPrefix(strings.TrimSpace(input), "{") || !json.Valid([]byte(input)) {
+		return Usagef("call: arguments must be a JSON object")
 	}
 	ops := c.ops()
 	cs, err := toolSession(ctx, ops)
@@ -140,7 +140,7 @@ func runCall(ctx context.Context, env Env, args []string) error {
 		warnNewerServer(env.stderr(), env.CLIName(), ops.Client.BaseURL, gap, client.Health{})
 		cs = ss
 	}
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(input)})
 	if err != nil {
 		return err
 	}

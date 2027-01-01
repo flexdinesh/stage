@@ -89,6 +89,49 @@ enters `running`. Terminal states are `denied`, `expired`, `succeeded`,
 can leave effects. A lost acknowledgement can leave `running` until
 recovery. Startup expires open reviews and marks interrupted runs unknown.
 
+## CLI and MCP
+
+Use `stage context --json` or `get_context` first. Use the returned
+`callerTaskId` and `launchAttempt` only when `secretRequestsAvailable` is
+true. A missing caller, unsupported run, older server or failed support
+check leaves the feature off. The check grants no access. Each call uses
+the usual [caller and team selection](agent-interface.md#agent-interface).
+Supply no private values, even as labels, reasons or arguments.
+
+Both MCP profiles (stdio and HTTP) take `taskId`, `attempt` and the optional
+`callerSession` argument on all three tools. The caller must resolve.
+The remaining fields match the agent routes above.
+
+| Tool | Additional fields | CLI |
+| --- | --- | --- |
+| `request_secret` | `requestId`, `key`, `purpose`, optional `command` | `stage task request-secret ID --attempt N --request-id UUID --key LABEL --purpose TEXT [--dir DIR -- EXE ARG...]` |
+| `run_with_secret` | `ref`, `command` | `stage task run-with-secret ID --attempt N --ref REF --dir DIR -- EXE ARG...` |
+| `get_secret_request` | `ref`, optional `waitSeconds` | `stage task secret-status ID --attempt N --ref REF [--wait-seconds 0..25]` |
+
+Generate the request UUID before submitting and retain it for identical
+retries. The CLI passes every argument after the executable literally,
+including empty strings and flags. Quote them for your own shell. Supply
+the operator's exact absolute working directory before `--`. For example,
+given an enabled consumer and a fresh request ID in `$id`, the request looks like this.
+
+```sh
+stage task request-secret 7 --attempt 1 --request-id "$id" --key sample \
+  --purpose "Check the configured account" --json --dir / -- /opt/consume check
+```
+
+For deferred use omit the entire command including `--dir`. Wait for
+`ready`, then propose the command once using the returned reference.
+The owner makes a second decision in Stage. No tool can approve, supply
+input, list keys or retrieve output.
+
+CLI exit 0 means a receipt was read, including denial, expiry or failure.
+Inspect `state` before continuing. `--json` returns the same three fields
+as MCP. A wait defaults to zero and allows five extra seconds for transport.
+A failed request gives a tool error or nonzero exit. Access failures and
+missing work give `session_unavailable`. Unexpected responses or transport
+errors give `secret_uncertain`. Read status by reference when available.
+Never start a replacement use to recover an uncertain result.
+
 ## Owner routes
 
 | Method and suffix | Request | 200 response |
