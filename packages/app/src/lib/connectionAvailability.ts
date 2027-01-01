@@ -68,9 +68,9 @@ export function connectionChoices<T extends { id: number }>(
   return { choices, broken, sole: runnable.length === 1 ? runnable[0] : undefined };
 }
 
-/** The picker footer: how many broken connections are left out, linked to the first one; else Manage connections. */
+/** The picker footer: how many broken connections are left out, linked to the first one; else Manage machines. */
 export function pickerFooter(broken: readonly number[]): { text: string | null; link: string; to: string } {
   const first = broken[0];
-  if (first === undefined) return { text: null, link: "Manage connections", to: MACHINES_PATH };
+  if (first === undefined) return { text: null, link: "Manage machines", to: MACHINES_PATH };
   return { text: `${broken.length} unavailable`, link: "Fix in Machines", to: connectionSettingsPath(first) };
 }

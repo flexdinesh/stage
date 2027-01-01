@@ -34,6 +34,7 @@ import {
   editedProject,
   parseLastDestination,
   planningMode,
+  rememberDestination,
   reviewChoice,
   scheduleBody,
   scheduleUpdateBody,
@@ -41,7 +42,6 @@ import {
   taskUpdateBody,
   taskWorkspaceLocation,
   workspaceIdentity,
-  type LastDestination,
   type ReviewChoice,
   type TaskTemplate,
 } from "../lib/taskForm.ts";
@@ -242,9 +242,10 @@ const controlBar = () => <SkeletonBar className="h-control w-full" />;
 function TaskFormSkeleton({ repeat }: { repeat: boolean }) {
   return (
     <Skeleton label="Loading defaults" className="flex flex-col gap-3.5">
-      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
-        <Field label="Connection">{controlBar}</Field>
-        <Field label="Workspace" hint={<SkeletonBar className="h-3 w-48" />}>{controlBar}</Field>
+      <div className="grid min-w-0 grid-cols-2 gap-3">
+        <Field label="Machine">{controlBar}</Field>
+        <Field label="Harness">{controlBar}</Field>
+        <Field label="Workspace" className="col-span-2" hint={<SkeletonBar className="h-3 w-48" />}>{controlBar}</Field>
       </div>
       <Field label="Title">{controlBar}</Field>
       <Field label="Prompt">{() => <SkeletonBar className="h-44 w-full" />}</Field>
@@ -305,14 +306,15 @@ function TaskFormDrawer({
   const source = existing ?? copySource;
   const savedId = source?.workspaceId || null;
   const savedWorkspace = opened?.task.workspace ?? copySource?.workspace;
-  // A new form opens where the last new work on this device went.
-  const [lastUsed] = useState(() => (source === undefined ? parseLastDestination(storage.get(LAST_DESTINATION_KEY)) : null));
+  // A new form opens where the last new work on this device went; every form knows each machine's last harness.
+  const [lastUsed] = useState(() => parseLastDestination(storage.get(LAST_DESTINATION_KEY)));
   const destination = useTaskDestination({
     initialConnection: source?.connectionId ?? defaultConnection,
     initialWorkspace: savedId === null ? null : {
       id: savedId, label: "Saved workspace", detail: savedWorkspace == null ? "" : taskWorkspaceLocation(savedWorkspace),
     },
     initialAuto: (opened?.task ?? copySource)?.autoMachine === true,
+    allowAuto: s.mode !== "repeat",
     lastUsed,
     allowPrefill: source === undefined,
     projectId: defaultProjectId,
@@ -372,7 +374,7 @@ function TaskFormDrawer({
   // An explicit connection or workspace choice calls resetConfig, even if no model was picked.
   const [defaults] = useState(s);
   const changed = recovery !== undefined && (
-    !keepOriginalConfig || destination.auto || draftConfig !== null || images.items.length > 0 ||
+    !keepOriginalConfig || destination.touched || draftConfig !== null || images.items.length > 0 ||
     !sameValue(s, { ...defaults, mode: planningMode(defaults.mode, destination.offline) })
   );
   const undo = recovery?.undo === true && !recovery.hidden;
@@ -436,7 +438,7 @@ function TaskFormDrawer({
   }
 
   // Only a task can be Auto, and only with a workspace to take its harness and project from.
-  const auto = destination.auto && mode !== "repeat";
+  const auto = destination.auto;
 
   function template(): TaskTemplate {
     if (connection === null) {
@@ -516,11 +518,11 @@ function TaskFormDrawer({
     showPlanningProject && projectId === undefined && (mode === "repeat" ? "project" : "project for backlog"),
     s.title.trim() === "" && "title",
     // A blank prompt is fine: Stage sends the title when it launches the task.
-    full && (isNew || destinationChanged) && connection !== null && !destination.canPlan && "connection",
-    full && requiresLaunch && !bound && (connection === null ? "harness and workspace" : "workspace"),
+    full && (isNew || destinationChanged) && connection !== null && !destination.canPlan && "available harness",
+    full && requiresLaunch && !bound && (connection === null ? "machine" : "workspace"),
     full && mode === "repeat" && !requiresLaunch && connection !== null && !bound && (isNew || destinationChanged) && "workspace",
     full && auto && !requiresLaunch && !bound && "workspace",
-    full && requiresLaunch && bound && !launchable && "available launch connection",
+    full && requiresLaunch && bound && !launchable && "available harness",
     full && bound && (isNew || destinationChanged) && Boolean(caps.data?.replacementExternalId) && "current workspace",
     full && !bound && workspaceId !== null && (isNew || destinationChanged) && "choose or clear workspace",
     full && issues.length > 0 && `resolve ${issues.join(", ")}`,
@@ -537,9 +539,11 @@ function TaskFormDrawer({
     e?.preventDefault();
     if (blocked) return;
     const send = () => save.mutate(undefined, { onSuccess: (saved) => {
-      if (source === undefined) {
-        const last: LastDestination = { connectionId: connection, workspace: selected === undefined ? null : workspaceIdentity(selected) };
-        storage.set(LAST_DESTINATION_KEY, JSON.stringify(last));
+      // Decide later leaves the last destination, so the next form still opens on a machine.
+      if (source === undefined && destination.picked !== undefined) {
+        storage.set(LAST_DESTINATION_KEY, JSON.stringify(rememberDestination(parseLastDestination(storage.get(LAST_DESTINATION_KEY)), {
+          connection: destination.picked, auto, workspace: selected === undefined ? null : workspaceIdentity(selected),
+        })));
       }
       // A new task created to start now is a launch from this device.
       if (saved.kind === "task" && mode === "now" && task === undefined && copySource === undefined) armNotifyAsk();
@@ -617,10 +621,12 @@ function TaskFormDrawer({
           backlogNeedsWorkspace={planning && workspaceId === null}
           repeat={mode === "repeat" ? s.runBy : undefined}
           projectMove={projectMove}
-          onConnection={(id, toAuto) => {
-            destination.chooseConnection(id, toAuto);
+          onDestination={(choice) => {
+            destination.chooseConnection(choice);
             // The same connection keeps its models, so turning Auto on keeps the settings.
-            if (id !== connection) resetConfig();
+            if (choice.connection !== connection) resetConfig();
+            // Nothing can start yet, so the task waits in the backlog.
+            if (choice.connection === null && mode === "now") set({ mode: "backlog" });
           }}
           onWorkspace={(id) => {
             destination.chooseWorkspace(id);
@@ -688,10 +694,10 @@ function TaskFormDrawer({
           />
         ) : null}
         {defaultsUnavailable ? (
-          <Hint className="-mt-1.5">This workspace doesn't offer this connection's Stage defaults, so the harness default applies.</Hint>
+          <Hint className="-mt-1.5">This workspace doesn't offer this harness's Stage defaults, so the harness default applies.</Hint>
         ) : null}
         {!showStageDefaults ? null : atStageDefaults ? (
-          <Hint className="-mt-1.5">Stage defaults for this connection: model and options start here.</Hint>
+          <Hint className="-mt-1.5">Stage defaults for this harness: model and options start here.</Hint>
         ) : (
           <div className="-mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Hint>Custom for this task.</Hint>

@@ -60,6 +60,6 @@ test("a recorded instance excluded by the machine profile still has a repair row
 });
 
 test("the picker footer counts what it leaves out and links to the first one, else to Machines", () => {
-  assert.deepEqual(pickerFooter([]), { text: null, link: "Manage connections", to: "/machines" });
+  assert.deepEqual(pickerFooter([]), { text: null, link: "Manage machines", to: "/machines" });
   assert.deepEqual(pickerFooter([7, 9]), { text: "2 unavailable", link: "Fix in Machines", to: "/machines?connection=7" });
 });

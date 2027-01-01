@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, editedProject, workspaceLine, matchingTaskWorkspace, workspaceIdentity, parseLastDestination, projectConnections, projectRecency, startingConnection, noMatchingWorkspace, fallbackHint } from "../src/lib/taskForm.ts";
+import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, editedProject, workspaceLine, matchingTaskWorkspace, workspaceIdentity, parseLastDestination, projectConnections, projectRecency, startingConnection, noMatchingWorkspace, fallbackHint, autoHome, machineHarness, rememberDestination } from "../src/lib/taskForm.ts";
 import { createVisibility, visibilityHint, visibilityLine } from "../src/lib/visibility.ts";
 
 test("going offline parks immediate work and leaves schedules intact", () => {
@@ -216,13 +216,47 @@ test("misses and fallbacks say where", () => {
 
 test("the last destination reads back from preference storage, or not at all", () => {
   const workspace = { identityKey: "remote:r#.", title: "stage", remote: "r", groupProjectId: 7 };
-  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace })), { connectionId: 5, workspace });
-  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace: null })), { connectionId: 5, workspace: null });
-  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace: { title: 3 } })), { connectionId: 5, workspace: null });
-  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: null, workspace })), { connectionId: null, workspace: null });
+  const last = { connectionId: 5, auto: true, workspace, harnesses: { 2: "codex" } };
+  assert.deepEqual(parseLastDestination(JSON.stringify(last)), last);
+  // Saved before Auto and each machine's harness were kept.
+  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace })), { connectionId: 5, auto: false, workspace, harnesses: {} });
+  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace: { title: 3 }, harnesses: { 2: 3, 4: "t3" } })),
+    { connectionId: 5, auto: false, workspace: null, harnesses: { 4: "t3" } });
+  // "No harness yet" was once remembered: it names no machine to open on.
+  assert.equal(parseLastDestination(JSON.stringify({ connectionId: null, workspace })), null);
   for (const raw of [null, "", "{", "5", "null", "{}", JSON.stringify({ connectionId: "5" }), JSON.stringify({ connectionId: 1.5 })]) {
     assert.equal(parseLastDestination(raw), null);
   }
+});
+
+test("creating work remembers its destination and the harness on that machine; Auto names no machine", () => {
+  const studio = { id: 5, machineId: 1, harness: "codex" };
+  const first = rememberDestination(null, { connection: studio, auto: false, workspace: null });
+  assert.deepEqual(first, { connectionId: 5, auto: false, workspace: null, harnesses: { 1: "codex" } });
+  const second = rememberDestination(first, { connection: { id: 8, machineId: 2, harness: "t3" }, auto: false, workspace: null });
+  assert.deepEqual(second.harnesses, { 1: "codex", 2: "t3" });
+  assert.deepEqual(rememberDestination(second, { connection: { ...studio, id: 4, harness: "t3" }, auto: true, workspace: null }),
+    { connectionId: 4, auto: true, workspace: null, harnesses: { 1: "codex", 2: "t3" } });
+});
+
+test("picking a machine keeps the harness, else takes the one last used there, else the first", () => {
+  assert.equal(machineHarness(["t3", "codex"], "codex", "t3"), "codex");
+  assert.equal(machineHarness(["t3", "codex"], "opencode", "codex"), "codex");
+  assert.equal(machineHarness(["t3", "codex"], "opencode", "claude"), "t3");
+  assert.equal(machineHarness(["t3", "codex"], null, undefined), "t3");
+  assert.equal(machineHarness([], "t3", undefined), undefined);
+});
+
+test("Auto reads its workspace on a machine that runs now and has the project, the current one first", () => {
+  const choices = [{ id: 1, machineId: 1, harness: "t3" }, { id: 2, machineId: 2, harness: "t3" }, { id: 3, machineId: 3, harness: "t3" }, { id: 4, machineId: 1, harness: "codex" }];
+  const home = (s) => autoHome({ harness: "t3", choices, runnable: () => true, candidates: [], current: null, ...s });
+  assert.equal(home({ current: 2 }), 2);
+  assert.equal(home({ current: 4 }), 1);
+  assert.equal(home({ current: 1, candidates: [2, 3] }), 2);
+  assert.equal(home({ current: 3, candidates: [2, 3] }), 3);
+  assert.equal(home({ current: 1, runnable: (c) => c.id !== 1 }), 2);
+  assert.equal(home({ current: 2, runnable: () => false }), 2);
+  assert.equal(home({ harness: "opencode" }), null);
 });
 
 test("workspaces the harness won't start in are listed apart, never chosen or suggested", () => {
@@ -297,9 +331,9 @@ test("clearing a running schedule's harness also clears its workspace and pauses
 
 test("the workspace line with no harness yet says what it means for a task or a schedule", () => {
   const none = { status: null, loading: false, path: null, checkingLaunch: false, backlogNeedsWorkspace: true, hasConnection: false };
-  assert.deepEqual(workspaceLine(none), { text: "Any agent can claim it. Choose a harness and workspace to let Stage run it.", isPath: false });
-  assert.deepEqual(workspaceLine({ ...none, repeat: "stage" }), { text: "Saves paused. Choose a harness and workspace to resume.", isPath: false });
-  assert.deepEqual(workspaceLine({ ...none, repeat: "agent" }), { text: "Each run waits for an agent to claim it. A harness and workspace are optional.", isPath: false });
+  assert.deepEqual(workspaceLine(none), { text: "Any agent can claim it. Choose a machine to let Stage run it.", isPath: false });
+  assert.deepEqual(workspaceLine({ ...none, repeat: "stage" }), { text: "Saves paused. Choose a machine to resume.", isPath: false });
+  assert.deepEqual(workspaceLine({ ...none, repeat: "agent" }), { text: "Each run waits for an agent to claim it. A machine is optional.", isPath: false });
 });
 
 test("the workspace line reads status, then what is still being read, then the path, then what is missing", () => {
@@ -309,6 +343,7 @@ test("the workspace line reads status, then what is still being read, then the p
     { text: "Choose a workspace before starting this backlog task.", isPath: false });
   const chosen = { ...none, hasConnection: true, path: "/home/user/stage" };
   assert.deepEqual(workspaceLine(chosen), { text: "/home/user/stage", isPath: true });
+  assert.deepEqual(workspaceLine({ ...chosen, note: "devbox is offline." }), { text: "devbox is offline.", isPath: false });
   assert.deepEqual(workspaceLine({ ...chosen, checkingLaunch: true }), { text: "Checking launch support", isPath: false, pending: true });
   assert.deepEqual(workspaceLine({ ...chosen, loading: true }), { text: "Loading workspaces", isPath: false, pending: true });
   assert.deepEqual(workspaceLine({ ...chosen, checkingLaunch: true, loading: true, status: "Discovering workspaces…" }),

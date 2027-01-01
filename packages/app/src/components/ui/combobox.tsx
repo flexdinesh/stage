@@ -121,7 +121,7 @@ export function Combobox({
   autoFocus?: boolean | undefined;
   /** Shown before the selected label in a select-only trigger (e.g. a state marker). */
   leading?: ReactNode;
-  /** A select-only trigger also shows the selected option's tag (e.g. a connection's machine). */
+  /** A select-only trigger also shows the selected option's tag (e.g. a task's id). */
   showTag?: boolean | undefined;
   renderDetail?: (option: ComboboxOption) => ReactNode;
   /** A line under the options, above the key hints, e.g. a link to manage what the list offers. */
@@ -461,13 +461,12 @@ export function Combobox({
                 <span className={cx("min-w-0 truncate", o.disabled === true ? "text-muted" : "text-fg")}>
                   <Highlight text={o.label} range={o.labelMatch} />
                 </span>
-                {o.chip === undefined && o.tag === undefined && o.aside === undefined ? null : (
+                {o.chip === undefined && o.tag === undefined && o.aside === undefined && o.marks === undefined ? null : (
                   // Shrinks well before the label, so a long tag truncates instead of the label.
                   <span className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
                     {o.chip === undefined ? null : <Chip tone={o.chipTone ?? "plain"} className="shrink-0">{o.chip}</Chip>}
                     {o.tag === undefined ? null : (
                       <span className="flex min-w-0 items-center gap-1 font-mono text-meta text-muted">
-                        {o.tagIcon}
                         <span className="min-w-0 truncate"><Highlight text={o.tag} range={o.tagMatch} /></span>
                       </span>
                     )}
@@ -481,6 +480,7 @@ export function Combobox({
                         )}
                       </span>
                     )}
+                    {o.marks === undefined ? null : <span className="flex shrink-0 items-center gap-1">{o.marks}</span>}
                   </span>
                 )}
               </span>
@@ -651,7 +651,6 @@ export function Combobox({
               {lead === undefined ? null : <span className="flex self-center">{lead}</span>}
               <span className="min-w-0 truncate">{selected.label}</span>
               <span className="ml-auto flex min-w-0 items-center gap-1 self-center font-mono text-meta text-muted">
-                {selected.tagIcon}
                 <span className="min-w-0 truncate">{selected.tag}</span>
               </span>
             </span>
