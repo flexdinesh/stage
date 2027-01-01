@@ -35,18 +35,24 @@ func TestUpdateHandler(t *testing.T) {
 	build := workerchan.Build{Channel: workerchan.ChannelDev, Updatable: true}
 	var started []workerchan.UpdateRequest
 	startErr := error(nil)
+	busy := true
 	h := updateHandler(dir, Updater{
 		Build: func() workerchan.Build { return build },
 		Start: func(_ context.Context, req workerchan.UpdateRequest) error {
 			started = append(started, req)
 			return startErr
 		},
-	})
+	}, func() bool { return busy })
 	ctx := context.Background()
 
 	if _, err := h(ctx, updateEnvelope(t, workerchan.UpdateRequest{To: "1.2.3"}), nil); remoteCode(err) != workerchan.CodeInvalidTarget {
 		t.Fatalf("version on dev: %v", err)
 	}
+	// A restart would end the command that runs.
+	if _, err := h(ctx, updateEnvelope(t, workerchan.UpdateRequest{To: sha}), nil); remoteCode(err) != workerchan.CodeUpdateRunning || len(started) != 0 {
+		t.Fatalf("busy: %v", err)
+	}
+	busy = false
 	out, err := h(ctx, updateEnvelope(t, workerchan.UpdateRequest{To: sha}), nil)
 	if err != nil || out != (workerchan.UpdateAccepted{Target: sha}) || len(started) != 1 {
 		t.Fatalf("accept: %v %v %v", out, err, started)

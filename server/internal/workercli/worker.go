@@ -15,6 +15,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/elevate"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/install"
@@ -266,9 +267,10 @@ func workerServiceInstalled(ctx context.Context, env cli.Env) bool {
 // the machine's harness environment; credentials stay in the worker dir
 // of configPath. tools finds harness CLIs through the process environment's
 // HOME, PATH and login shell even when harnessEnv is worker.env alone.
-func workerHost(profile harness.Profile, harnessEnv func(string) string, tools toolpath.Tools, configPath, cli string, logger *slog.Logger) func(int64, string, workerchan.Upcall) (worker.Host, func(context.Context) (bool, error)) {
+func workerHost(profile harness.Profile, harnessEnv func(string) string, tools toolpath.Tools, elevated elevate.Host, configPath, cli string, logger *slog.Logger) func(int64, string, workerchan.Upcall) (worker.Host, func(context.Context) (bool, error)) {
 	return func(machineID int64, identity string, call workerchan.Upcall) (worker.Host, func(context.Context) (bool, error)) {
 		h := remote.NewHost(machine.NewLocal(machineID, profile, machine.LocalOps{}))
+		h.Elevated = elevated
 		setup := workersetup.Attach(workersetup.Options{
 			Host:   h,
 			Ports:  workersetup.Ports{Call: call, Creds: worker.NewCredentialStore(configPath, harnesses.LegacySecrets()...)},
@@ -356,7 +358,9 @@ func runWorkerRun(ctx context.Context, env cli.Env, cfgFlag string, managed, loc
 		if opts.Consumer != "" {
 			opts.Harnesses = harnesses.Registry()
 		}
-		opts.ScopedHost = workerHost(profile, harnessEnv, tools, opts.ConfigPath, env.CLIName(), opts.Logger)
+		elevated := elevate.ForProfile(profile, tools.PATH)
+		opts.Busy = elevated.Busy
+		opts.ScopedHost = workerHost(profile, harnessEnv, tools, elevated, opts.ConfigPath, env.CLIName(), opts.Logger)
 		opts.Updater = workerUpdater(env, tools, opts.ConfigPath, managed)
 		opts.Skill = install.Skill(env.InstallDeps(), env.Executable, func(command string) bool {
 			_, err := tools.LookPath(command)

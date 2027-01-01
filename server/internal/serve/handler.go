@@ -27,7 +27,7 @@ func newHandler(o Options, h *host, a *accessMode, rt *workRuntime) http.Handler
 	apiHandler := api.NewRouter(api.Deps{
 		Config: h.cfg, Store: rt.store, Engine: rt.eng, Push: rt.notifier, Logger: h.logger,
 		Inbox: rt.inbox, Instance: h.meta, OnTreeChange: rt.kickTrees,
-		Secrets: rt.secrets, Access: a.api, InstallationID: a.state.ID,
+		Secrets: rt.secrets, Elevated: rt.elevated, Access: a.api, InstallationID: a.state.ID,
 		LiveConnectors: rt.connectors,
 		Harnesses:      rt.registry, Channels: rt.channels, Load: rt.load, Machines: rt.hosts, Updates: api.NewUpdates(rt.store, rt.channels, o.UpdateMain, updateSource(o.UpdateSource), rt.notifier.Record, h.logger),
 		Skill: rt.skill,

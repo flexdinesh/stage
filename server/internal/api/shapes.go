@@ -12,8 +12,10 @@ import (
 )
 
 type taskJSON struct {
-	ReviewID string          `json:"reviewId,omitempty"`
-	Links    execution.Links `json:"links"`
+	ReviewID string `json:"reviewId,omitempty"`
+	// CommandID marks an elevated command that waits for this person.
+	CommandID string          `json:"commandId,omitempty"`
+	Links     execution.Links `json:"links"`
 	db.Task
 	// StageLink opens the task in Stage (docs/api.md "Stage links"); omitted
 	// in task lists.
@@ -219,6 +221,16 @@ func (s *server) reviewID(ctx context.Context, t db.Task, access *liveAccessJSON
 	return s.Secrets.ReviewID(t.ID, t.LaunchAttempt)
 }
 
+// commandID is reviewID for elevated commands. They also wait while the
+// session is idle: its agent may end the turn until the command ended.
+func (s *server) commandID(ctx context.Context, t db.Task, access *liveAccessJSON) string {
+	v, ok := db.WorkViewerFrom(ctx)
+	if !ok || v.Agent || v.System || access != nil && !access.Interact || t.Session == nil || t.ArchivedAt != nil {
+		return ""
+	}
+	return s.Elevated.Marker(t.ID, t.LaunchAttempt)
+}
+
 func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjection) taskJSON {
 	s.loadTaskAttempt(ctx, &t)
 	access := liveAccess(ctx, t, view)
@@ -228,7 +240,7 @@ func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjecti
 		t.WorkspaceID = db.WorkspaceID(t.Connection(), t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
 	}
 	t.MarkClaimStale(s.claimStaleAfter(), time.Now())
-	out := taskJSON{Task: t, LiveAccess: access, ReviewID: s.reviewID(ctx, t, access)}
+	out := taskJSON{Task: t, LiveAccess: access, ReviewID: s.reviewID(ctx, t, access), CommandID: s.commandID(ctx, t, access)}
 	if t.Session != nil {
 		out.Links = s.sessionLinks(ctx, t.Session.ConnectionID, &t.Session.ExternalSessionID)
 	}

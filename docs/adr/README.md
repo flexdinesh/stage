@@ -53,3 +53,4 @@ A bare `#NNN` in the docs, code comments and these records is a maintainer's Sta
 - [0045](0045-worker-update-recovery.md): Worker updates that recover or ask
 - [0046](0046-one-time-secrets.md): One-time secret use and isolation proof
 - [0047](0047-agent-skill.md): Stage installs and updates its agent skill
+- [0048](0048-elevated-commands.md): Elevated commands

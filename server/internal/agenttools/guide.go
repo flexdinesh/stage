@@ -35,6 +35,7 @@ var GuideTopics = []GuideTopic{
 	{"machines", "pick a machine, spread work"},
 	{"journal", "record findings, read other sessions and links"},
 	{"secrets", "use a private value without seeing it"},
+	{"sudo", "run a command that needs root or a password"},
 }
 
 const guideIntro = `Stage owns projects, tasks, trees, schedules, accepted results and journals, whoever runs the work. Conversations stay in their harness.`
@@ -46,7 +47,7 @@ var guideSections = []guideSection{
 - For any other request, leave Stage alone: do not call it to check whether the work is already tracked, to look up a backlog or past decisions, to plan, or to log progress.`},
 	{topic: "", title: "Reach Stage", text: `- Use whichever Stage interface you have: the {cli} CLI ({cli} help; {cli} call TOOL JSON runs any tool named here, {cli} tools NAME shows its input), Stage MCP tools (names here), or the Stage server's HTTP API (/api). If none is reachable, say so and continue; never install one. Your launch block or brief names the CLI your machine has; another machine's install may have another name (a Stage Dev install is stage-dev).
 - If the CLI warns that the server is newer, a command or flag may be missing: tell the user to update the CLI, and meanwhile run the tool with {cli} call TOOL JSON (it runs a tool this CLI lacks on the server) or over HTTP.
-- MCP profiles: the full profile (default) lists every tool. The runner profile lists only what working tasks needs (get_context, list_ready, claim_next, get_task, get_tree, claim_task, append_journal, read_journal, get_journal_entry, list_notes, get_note, create_note, edit_note, report_task, set_work_details, release_task, wait_task, request_secret, run_with_secret, get_secret_request): {cli} mcp --profile runner, or HTTP /mcp?profile=runner or the header Stage-MCP-Profile: runner; {cli} setup mcp --profile runner registers it.
+- MCP profiles: the full profile (default) lists every tool. The runner profile lists only what working tasks needs (get_context, list_ready, claim_next, get_task, get_tree, claim_task, append_journal, read_journal, get_journal_entry, list_notes, get_note, create_note, edit_note, report_task, set_work_details, release_task, wait_task, request_secret, run_with_secret, get_secret_request, request_elevated_command, get_elevated_command): {cli} mcp --profile runner, or HTTP /mcp?profile=runner or the header Stage-MCP-Profile: runner; {cli} setup mcp --profile runner registers it.
 - Caller session: {connectionId, externalSessionId}, your harness connection in Stage and your session there. The {cli} CLI and stdio MCP detect it from your harness's session variable ({cli} context shows it). Harness integrations may also send it per call. Otherwise pass callerSession, or over HTTP MCP send the header Stage-Caller-Session: <connectionId>:<externalSessionId>. CLI: export STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, or pass --caller-connection and --caller-session. HTTP: pass {connectionId, externalSessionId} as originSession on task creates and sourceSession on journal notes, and send Stage-Caller-Session on claims and reports; GET /api/connections/{connectionId}/sessions/{externalSessionId}/context returns your context.
 - When you work a Stage task, call get_context to see your scoped session, project, owning task and current tree, and first read the task journal and the current tree journal. Refresh membership before contributing a tree entry.`},
 	{topic: "", title: "Commands", cliOnly: true, text: `- {cli} context: your session (detected from your harness), project, owning task and tree.
@@ -122,6 +123,11 @@ Solo (no way to start sessions)
 - Only for an enabled launch: {cli} task request-secret ID --attempt N --request-id UUID --key LABEL --purpose TEXT [--dir DIR -- EXE ARG...]. Reuse the UUID only on identical retries. All arguments are public.
 - Without a command, wait for ready, then {cli} task run-with-secret ID --attempt N --ref REF --dir DIR -- EXE ARG... asks for fresh approval.
 - {cli} task secret-status ID --attempt N --ref REF --wait-seconds 25 shows the state. Inspect it; never repeat an uncertain use.`},
+	{topic: "sudo", title: "Commands that need root or a password", text: `- Never run sudo yourself and never ask for the password. From the session Stage launched for your task, ask with request_elevated_command ({cli} sudo --reason TEXT -- COMMAND ARG...). It runs on this session's machine, as root.
+- asUser (--as-me) runs it as the user instead: for a program that calls sudo itself or refuses root, such as brew, yay or a maintenance script. Give the exact program and arguments; for a pipe or redirect use sh -c.
+- The user reads the command in Stage, approves it, types the password there and answers what it asks (a yes or no, a code). You never see hidden answers. Say in the reason what it is for and what it changes. Prefer the smallest command; one at a time per run.
+- Still pending, running or asking? Do other work and poll get_elevated_command ({cli} sudo status ID), or end your turn without reporting the task: Stage messages this session when the command ended. {cli} sudo exits with the command's own code, or 3 when it has not ended.
+- Denied, expired or lost: do not ask again unless the user says so. Lost means nobody knows how far it got: check before you go on. If Stage cannot run it (commands are off or unavailable there, or Stage did not launch this session), tell the user the command to run by hand.`},
 }
 
 // Guide is the whole workflow guidance naming cli, the CLI installed on PATH

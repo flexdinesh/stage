@@ -401,6 +401,13 @@ const agentUsage = `  stage status [--wait DUR]          the server this CLI rea
   stage task secret-status ID --attempt N --ref UUID [--wait-seconds 0..25]
                                       ref, state and expiry only. Check stage context for support.
                                       Reuse the request UUID only for identical retries.
+  stage sudo [--reason TEXT] [--as-me] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
+                                      from a task's session: ask the user to run one exact command on
+                                      this machine as root. They approve it and type the password in
+                                      Stage. --as-me runs it as the user, for a program that calls sudo
+                                      itself (brew, yay, a script). Prints its output and exits with
+                                      its code; exit 3: not ended yet, Stage messages the session
+  stage sudo status ID [--wait DUR]   state and output of such a command
   stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
@@ -490,7 +497,7 @@ Teams:  --team ID (env STAGE_TEAM_ID) selects a team per invocation; nothing is 
         team (a different --team is refused) or, on an agent socket, the machine's team.
         stage auth teams [--json] lists yours; stage auth teams accept reads an invitation link
         from stdin.
-Caller: context, creation, journal, secret requests, claims and reports accept --caller-connection ID --caller-session ID,
+Caller: context, creation, journal, secret requests, sudo, claims and reports accept --caller-connection ID --caller-session ID,
         else read STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, else the harness's session
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
         Stage-Caller-Session header on HTTP MCP name the caller per call.
@@ -653,6 +660,8 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runTree(ctx, env, sub)
 	case "note", "notes":
 		return runNote(ctx, env, sub)
+	case "sudo":
+		return runSudo(ctx, env, sub)
 	case "next":
 		return runNext(ctx, env, sub)
 	case "mcp":

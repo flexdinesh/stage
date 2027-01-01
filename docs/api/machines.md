@@ -165,15 +165,16 @@ Only machines and connections the caller can see. 400 a bad `projectId`. 404 unk
 200 `Machine`. 404 unknown or removed.
 
 ## `PATCH /api/machines/{id}`
-Owner only. Send one of five strict request bodies.
+Owner only. Send one of six strict request bodies.
 
 - `{ "color": "auto"|"berry"|"coral"|"copper"|"amber"|"lime"|"fern"|"mint"|"lagoon"|"sky"|"denim"|"violet"|"orchid" }` sets the preset for everyone who sees the machine. `"auto"` clears the override and restores the machine's original automatic preset. Send `color` alone.
 - `{ "icon": "auto"|"macos"|"arch"|"debian"|"ubuntu"|"windows"|"laptop"|"desktop"|"server" }` sets the icon for everyone who sees the machine. `"auto"` clears the override and shows the detected one. Send `icon` alone.
 - `{ "formFactor": "auto"|"laptop"|"desktop"|"server" }` sets the same icon from its form factors only, for older clients. Send `formFactor` alone.
 - `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }` requires at least one field. Stage trims `label` and requires 1 to 100 characters. A changed policy applies at once and `auto` may send an update. Machine 1 rejects `updatePolicy` with 409 `local_machine` (the server updates only when someone runs it).
 - `{ "runLimit": number|null }` (1 to 1000) sets how many runs hold back Auto starts there; `null` is no limit. Waiting Auto tasks are tried at once. Send `runLimit` alone.
+- `{ "elevated": "ask"|"off" }` sets whether [commands](elevated.md) can be requested there (default `ask`). `off` leaves a running one alone. Send `elevated` alone.
 
-200 `Machine`. 400 invalid or mixed color, icon, form factor or run limit request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
+200 `Machine`. 400 invalid or mixed color, icon, form factor, run limit or elevated request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
 
 ## `DELETE /api/machines/{id}`
 Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 401 on its next request. Its active connections retire as history under the rules of a replaced instance ([architecture.md](../architecture.md#project-and-session-identity)): a connection something references (a binding, a session, a task or a schedule) keeps its tasks, sessions and bindings, never polled or launched on (409 `connection_retired`), and can be forgotten (`DELETE /api/connections/{id}`); an unreferenced one is deleted. Unlaunched tasks and schedules stay on the retired connection until moved. The row is kept, hidden, so history keeps its label; a later join from its host, or a re-pairing code, restores it ([pairings](#post-apimachinespairings)). 409 `local_machine` for machine 1. 404 unknown or already removed.

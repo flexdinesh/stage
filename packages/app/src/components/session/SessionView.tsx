@@ -17,7 +17,7 @@ import { liveActivity, planStepLive, sessionLive } from "../../lib/sessionActivi
 import { composerDelivery, sessionMessage } from "../../lib/sessionComposer.ts";
 import { taskQueueKey } from "../../lib/sessionQueue.ts";
 import { connectionSettingsPath } from "../../lib/machinePages.ts";
-import { parseAttempt, REQUESTS_ANCHOR, REVIEW_PREFIX, requestsPath } from "../../lib/taskSession.ts";
+import { parseAttempt, REQUESTS_ANCHOR, REVIEW_PREFIX, COMMAND_PREFIX, requestsPath } from "../../lib/taskSession.ts";
 import { canStart, isPaused } from "../../lib/tasks.ts";
 import { usePlatform } from "../../platform/context.tsx";
 import { DeclaredActions } from "../DeclaredActions.tsx";
@@ -37,13 +37,14 @@ import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, PhoneActionBar, 
 import { ActivitySection } from "./ActivitySection.tsx";
 import { AgentView } from "./AgentView.tsx";
 import { PastSessionBanner } from "./PastSessionBanner.tsx";
+import { TaskCommands } from "./TaskCommands.tsx";
 import { PrivateRequests } from "./PrivateRequests.tsx";
 import { SessionComposer } from "./SessionComposer.tsx";
 import { useSessionDraft } from "./SessionDraft.tsx";
 import { SESSION_ACTIONS_ANCHOR, SessionHeader } from "./SessionHeader.tsx";
 import { SessionQueue } from "./SessionQueue.tsx";
 import { useActiveTeam } from "../access/SessionContext.ts";
-import { canReadAttempt, canReadLive, PRIVATE_SESSION_HINT, PRIVATE_SESSION_TEXT } from "../../lib/liveAccess.ts";
+import { canInteractLive, canReadAttempt, canReadLive, PRIVATE_SESSION_HINT, PRIVATE_SESSION_TEXT } from "../../lib/liveAccess.ts";
 import { taskPath } from "../../lib/taskSession.ts";
 
 export function SessionRoute() {
@@ -113,6 +114,7 @@ function discardedText(attempt: number): string {
 }
 
 function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {
+  const team = useActiveTeam() !== null;
   const harnesses = useHarnesses();
   const resolveAction = useSessionAction();
   const onHarnessMachine = useOnHarnessMachine();
@@ -172,7 +174,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const requestsAnchor = useRef<HTMLDivElement>(null);
   const location = useLocation();
   useEffect(() => {
-    if (!location.hash.startsWith(REVIEW_PREFIX) && (!waiting || location.hash !== `#${REQUESTS_ANCHOR}`)) return;
+    if (!location.hash.startsWith(REVIEW_PREFIX) && !location.hash.startsWith(COMMAND_PREFIX) && (!waiting || location.hash !== `#${REQUESTS_ANCHOR}`)) return;
     requestsAnchor.current?.scrollIntoView({ block: "start" });
     requestsAnchor.current?.focus({ preventScroll: true });
   }, [waiting, location]);
@@ -258,6 +260,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
                 className="flex scroll-mt-4 flex-col gap-3.5 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]"
               >
                 <PrivateRequests task={task} machineId={machine?.id} machineName={machine?.label} />
+                {canInteractLive(task, team) ? <TaskCommands taskId={task.id} machine={machine} /> : null}
                 {waiting ? (
                   <>
                     <RequestsPanel key={task.launchAttempt} taskId={task.id} requests={requests.requests} target={harnessTarget(harness)} stateRevision={task.stateRevision} />

@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/elevate"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/listen"
@@ -47,6 +48,7 @@ type Rig struct {
 	// profile is what the worker reports (SetProfile).
 	profile      harness.Profile
 	missingKinds []string
+	elevated     elevate.Host
 
 	mu      sync.Mutex
 	kinds   map[string]string          // request id -> kind, from the down stream
@@ -158,6 +160,9 @@ func (r *Rig) SetProfile(p harness.Profile) { r.profile = p }
 // SetMissingRequestKinds omits kinds from the next worker's handlers and ready advertisement.
 func (r *Rig) SetMissingRequestKinds(kinds ...string) { r.missingKinds = kinds }
 
+// SetElevated lets the next worker run commands on h.
+func (r *Rig) SetElevated(h elevate.Host) { r.elevated = h }
+
 type host struct {
 	*remote.Host
 	missing []string
@@ -186,6 +191,7 @@ func (r *Rig) StartWorker() {
 	profile := r.profile
 	makeHost := func(id int64, _ workerchan.Upcall) worker.Host {
 		h := remote.NewHost(machine.NewLocal(id, profile, machine.LocalOps{}))
+		h.Elevated = r.elevated
 		for conn, a := range r.adapters {
 			h.Local().Install(conn, conn, a)
 		}

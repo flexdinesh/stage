@@ -15,7 +15,7 @@ import { useCompletionLinger, useQuickComplete, useUndoComplete } from "./QuickC
 import { LastWordLine } from "./LastWord.tsx";
 import { useActiveTeam } from "./access/SessionContext.ts";
 import { canInteractLive, canReadLive, rowPreview } from "../lib/liveAccess.ts";
-import { reviewPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
+import { reviewLink, taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { autoCompletedMeta } from "../lib/completion.ts";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { MachineText } from "./MachineText.tsx";
@@ -124,7 +124,7 @@ export function TaskRow({
   const showStart = !hideStart && !paused && canStart(task) && !isWaiting(task);
   // A finished tree's label (`closedItem`) already links it.
   const treeLink = showTree && task.treeId !== null && taskClosedLabel(task) === null ? task.treeId : null;
-  const privateReview = canInteractLive(task, teams) ? task.reviewId : undefined;
+  const privateReview = canInteractLive(task, teams) ? reviewLink(task) : undefined;
   const needsInput = task.state === "needs_input";
   const destination = useSessionDestination()(task);
   // Teams v1 (#908): only the run's initiator reads or answers its session from a row; an agent run's questions follow the task.
@@ -248,7 +248,7 @@ export function TaskRow({
       Complete
     </Button>
   ) : privateReview ? (
-    <Link to={reviewPath(task.id, privateReview)} className={cx(buttonClass("primary", true), slotClass)}>Review</Link>
+    <Link to={privateReview} className={cx(buttonClass("primary", true), slotClass)}>Review</Link>
   ) : answer.action !== null ? (
     <RowRequestControls action={answer.action} taskId={task.id} busy={answer.busy} onRespond={answer.onRespond} slotClass={slotClass} />
   ) : openLeads ? (
@@ -273,7 +273,7 @@ export function TaskRow({
       ageTitle={dateTime(at)}
       title={
         <TextLink
-          to={privateReview ? reviewPath(task.id, privateReview) : needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
+          to={privateReview ? privateReview : needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
           variant="row"
           className={cx("text-body font-medium break-words", task.status === "closed" && "text-muted")}
         >

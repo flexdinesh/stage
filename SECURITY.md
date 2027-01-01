@@ -18,6 +18,7 @@ One person maintains stage. Replies are best effort, with no promised times.
 - A website you visit reading from or acting on your server, past the [request origin policy](docs/runtime.md#request-origin-policy).
 - Exposed worker or machine credentials: machine tokens, pairing links and enrollment keys.
 - [Private requests](docs/vault.md) leaking input through Stage to an agent, another account, a log or notification, or releasing it without approval for the exact run and target.
+- [Elevated commands](docs/adr/0048-elevated-commands.md) running without the approval of the person who may give it, running something else than what was shown, or leaking a password or hidden reply to an agent, a log or the database.
 - The installer or updater accepting a corrupt or substituted download, or writing outside its own files.
 
 Releases are not signed. The installer checks hashes from the same GitHub release, so trust rests on GitHub and HTTPS ([details](docs/install.md#install)). That limit is known; a way around the checks is in scope.
@@ -37,6 +38,14 @@ under that account can impersonate the owner, read files or roll back both
 locations. Use separate accounts or machines for untrusted work. The
 [ADR 0046 isolation proof](docs/adr/0046-one-time-secrets.md) is experimental
 and provides no additional protection for these deployments.
+
+## Elevated commands
+
+An agent can ask to run a command as root. Nothing runs until you approve that
+exact command and type your password, which Stage uses once and never stores.
+Anything the command runs can use root until it ends, so read it first. A
+command that runs as you can show a question that looks like `sudo`'s. Turn the
+feature off per machine under Settings. [Limits](docs/adr/0048-elevated-commands.md#limits)
 
 ## Out of scope
 

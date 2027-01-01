@@ -174,7 +174,7 @@ func listSome(items []string) string {
 // usage error there may be a command, flag or tool this CLI lacks.
 var serverCommands = []string{
 	"context", "show", "projects", "models", "workspaces", "workspace", "action", "task", "tasks",
-	"schedule", "schedules", "tree", "trees", "next", "tools", "call", "mcp",
+	"schedule", "schedules", "tree", "trees", "next", "sudo", "tools", "call", "mcp",
 }
 
 // localCommands never reach the agent API.

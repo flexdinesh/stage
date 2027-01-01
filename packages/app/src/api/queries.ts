@@ -4,13 +4,14 @@ import { useApi } from "../platform/context.tsx";
 import { ApiError, type ArchivedFilter, type HarnessApi } from "./client.ts";
 import { useHarnessApi, useScopedKey } from "./harnessScope.tsx";
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
+import { commandOpen } from "../lib/elevated.ts";
 import { loadSlots, loadWindow, type LoadView } from "../lib/loadHistory.ts";
 import { tickNote, tickSummary } from "../lib/notes.ts";
 import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineSkillAction, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, Note, NoteList, NoteListQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ElevatedCommand, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineSkillAction, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, Note, NoteList, NoteListQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -26,6 +27,8 @@ export const keys = {
   machineLoad: ["machine-load"],
   /** Teams v1 owner run control: `[...machineRuns, machineId]` (owners only). */
   machineRuns: ["machine-runs"],
+  /** Elevated commands: `[...commands, "task"|"machine", id]`. */
+  commands: ["commands"],
   harnesses: ["harnesses"],
   projects: ["projects"],
   workspaces: ["workspaces"],
@@ -310,6 +313,30 @@ export function useMachineRuns(machineId: number, enabled: boolean) {
     enabled,
     retry: false,
     refetchInterval: (query) => (query.state.data?.runs.some((run) => run.stop?.state === "pending" || run.stop?.state === "acknowledged") ? RUNS_POLL_STOPPING : RUNS_POLL),
+  });
+}
+
+const commandsPoll = (commands: readonly ElevatedCommand[] | undefined, idle: number) => (commands?.some(commandOpen) ? 1000 : idle);
+
+/** The current run's elevated commands, each second while one is open. Its output stays out of the cache after the page. */
+export function useTaskCommands(taskId: number) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.commands, "task", taskId],
+    queryFn: () => api.taskCommands(taskId),
+    gcTime: 0,
+    refetchInterval: (query) => commandsPoll(query.state.data?.commands, POLL.live),
+  });
+}
+
+/** A machine's latest elevated commands and what it can run. */
+export function useMachineCommands(machineId: number) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.commands, "machine", machineId],
+    queryFn: () => api.machineCommands(machineId),
+    gcTime: 0,
+    refetchInterval: (query) => commandsPoll(query.state.data?.commands, POLL.slow),
   });
 }
 

@@ -81,6 +81,8 @@ type RunOptions struct {
 	// Skill keeps the Stage skill of this machine's agents current, reported
 	// in ready and changed by workerchan.KindWorkerSkill (nil: neither).
 	Skill *agentskill.Manager
+	// Busy reports work an update would end (nil: never). An update waits.
+	Busy func() bool
 	// CLIName is the Stage CLI's name on this machine's PATH
 	// (install.CLIName), reported on the channel so agent instructions for
 	// sessions here name it ("" reports none).
@@ -168,7 +170,7 @@ func Run(ctx context.Context, o RunOptions) error {
 		},
 	}
 	if o.Updater != nil {
-		w.handlers[workerchan.KindWorkerUpdate] = updateHandler(dir, *o.Updater)
+		w.handlers[workerchan.KindWorkerUpdate] = updateHandler(dir, *o.Updater, o.Busy)
 	}
 	if o.Skill != nil {
 		w.handlers[workerchan.KindWorkerSkill] = skillHandler(o.Skill)

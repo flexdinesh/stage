@@ -121,7 +121,7 @@ func processAlive(pid int) bool {
 
 // updateHandler answers workerchan.KindWorkerUpdate: validate, refuse a
 // second concurrent update, record the start and launch the updater.
-func updateHandler(dir string, u Updater) workerchan.WorkerHandler {
+func updateHandler(dir string, u Updater, busy func() bool) workerchan.WorkerHandler {
 	var mu sync.Mutex
 	return func(ctx context.Context, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
 		var req workerchan.UpdateRequest
@@ -140,6 +140,9 @@ func updateHandler(dir string, u Updater) workerchan.WorkerHandler {
 		defer mu.Unlock()
 		if cur, err := ReadUpdate(dir); err == nil && cur != nil && cur.State == workerchan.UpdateRunning {
 			return nil, &workerchan.RemoteError{Code: workerchan.CodeUpdateRunning, Message: "an update to " + cur.Target + " is already running on this machine"}
+		}
+		if busy != nil && busy() {
+			return nil, &workerchan.RemoteError{Code: workerchan.CodeUpdateRunning, Message: "a command is running on this machine. Update it when the command ends"}
 		}
 		rec := workerchan.UpdateRecord{Target: req.To, Channel: b.Channel, State: workerchan.UpdateRunning, Check: req.Check, StartedAt: time.Now().UTC()}
 		if err := WriteUpdate(dir, rec); err != nil {

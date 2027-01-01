@@ -1030,6 +1030,28 @@ when its binary is not the installed one). A change sends a new `ready`.
 
 The main server writes its own machine's skill at start and every minute.
 
+### Elevated commands
+
+[ADR 0048](adr/0048-elevated-commands.md), routes in
+[api/elevated.md](api/elevated.md). `internal/elevate` runs commands on the
+machine, the same on the main one and on a worker. `internal/elevated` on the
+main server holds the requests, follows each run and tells its session.
+
+- **`elevated.support`** answers `{available, root, reason, user, home}`.
+- **`elevated.open`** (`{id, argv, root, dir}`) makes a run and its key. Nothing
+  runs yet. An opened run nobody starts is forgotten after 2 minutes.
+- **`elevated.send`** (`{id, seq, hidden, sealed}`) carries one line, sealed to
+  that key. The first starts the run (the password, or empty); each later one
+  answers it. A repeated `seq` is refused, so a retry can't answer twice.
+- **`elevated.status`** (`{id, cursor, revision, waitMs}`) waits up to 25 s for
+  a change and answers the state, the question and the output since `cursor`.
+- **`elevated.stop`** ends the command's process group, then kills it.
+
+A machine runs at most 4 at once. `sudo` is taken from fixed system paths and
+must belong to root with its setuid bit, never from `PATH`. A worker refuses
+`worker.update` with `update_running` while a command runs, and a command ends
+with its worker. Needs Linux or macOS.
+
 ### Worker observation files
 
 The worker keeps public compose inputs in `settings-cache.json`, its last
