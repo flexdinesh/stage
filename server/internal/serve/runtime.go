@@ -96,7 +96,7 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 			}
 		}
 	}
-	secrets, err := secretuse.NewService(ctx, store, a.startAccess, provider)
+	secrets, err := secretuse.NewService(ctx, store, a.startAccess, provider, rt.eng.Connections.ProposalSession)
 	if err != nil {
 		return nil, err
 	}

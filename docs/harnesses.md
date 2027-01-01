@@ -143,16 +143,59 @@ adapter's machine, including on a worker.
 
 ### Private secret requests
 
-The separate [trusted-host API](api/secret-requests.md) accepts public
-proposals on existing agent routes. It makes no isolated launch claim.
-Use its per-attempt support route to check local provider availability.
+#### Trusted-host proposals
+
+All four adapters support the [one-time API](api/secret-requests.md) for
+an active top-level Stage launch on a native Linux or macOS main machine.
+[Enable one consumer](runtime.md#enable-a-local-consumer) first. Check
+`get_context` or `stage context` for this attempt. Use the normal caller
+channels for public requests and status.
+
+| Adapter | Caller hint | Session check |
+| --- | --- | --- |
+| T3 | `T3CODE_THREAD_ID` | Read the active thread and latest run. |
+| OpenCode | Direct MCP session metadata or `OPENCODE_SESSION_ID` | Check the session, active set and pending requests. |
+| Claude Code | `CLAUDE_CODE_SESSION_ID` | Refresh the CLI roster and read the transcript. |
+| Codex | `CODEX_THREAD_ID` | Read the thread and newest turn from the daemon. |
+
+A matching hint can be copied or inherited by a child. It can only propose
+within the caller's existing access. It cannot attest who sent a request.
+Only the owner can supply input and approve the exact command in Stage.
+An agent without a reviewing human must stop or wait. The harness never
+receives the private line. Trust the OS account and the configured program.
+
+[ProposalSession](../server/internal/machine/proposals.go) requires
+`execution.As[execution.SecretProposalSource]`, an available
+`SecretProposals(ref)` declaration, health and a fresh session preview.
+The adapter receives the canonical session reference alone. Child, wrapped,
+archived, inactive, mismatched or unreadable sessions fail closed. The
+broker pins the adapter installation, health identity, native project and
+reported execution ID in memory. It checks them again at review, proposal,
+decision, dispatch and periodically while holding or using input. Replacing
+the adapter invalidates outstanding reviews even on the same connection.
+Short outages between checks or turns without distinct native IDs may be
+indistinguishable. Cancellation cannot recall bytes already delivered.
+
+The source check and consumer policy are independent. A worker cannot
+advertise this local interface or select the main machine's consumer.
+Any remote implementation needs its own machine-bound source and target
+checks while retaining the same authorized review and receipts. Neither
+a missing adapter nor a missing consumer permits fallback.
+
+`mise run check` exercises four disposable adapter fixtures, including
+native stdin delivery through a simulated T3 session. With a disposable
+OpenCode service and local model, `mise run opencode:live` also checks a
+real running and interrupted session. These tests do not verify signed-in
+provider turns, a deployed owner UI or a production consumer.
+
+#### Isolated dispatcher
 
 **Isolated activation BLOCKED.** No shipped adapter authenticates a private request
 from the original root execution outside the model and its shell. This is
 the first gate in [ADR 0046](adr/0046-one-time-secrets.md). The table
 covers the adapters in this repository.
 
-| Adapter | Local support | Launch and dispatch evidence |
+| Adapter | Isolated support | Launch and dispatch evidence |
 | --- | --- | --- |
 | Codex | Unavailable | [Launch](../server/internal/codex/launch.go) checkpoints the thread, starts a turn on the shared daemon and unsubscribes. The [client](../server/internal/codex/client.go) opens the launch connection without a server request handler. An [approval watch](../server/internal/codex/approval_watch.go) resumes threads on another connection and can receive replayed approvals. Neither a subscription nor an RPC ID proves exclusive dispatch. |
 | T3 | Unavailable | [Launch identity](../server/internal/t3/launch_identity.go) pins an outgoing MCP launch to its environment, scope and expected thread. It supplies no private callback from that thread's root execution. |

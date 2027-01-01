@@ -377,7 +377,7 @@ func (a *Adapter) Observe(ctx context.Context, ref execution.SessionRef) (execut
 		return o, err
 	}
 	mode := execution.SessionReadModeFrom(ctx)
-	if mode == execution.SessionReadPreview {
+	if mode == execution.SessionReadPreview || mode == execution.SessionReadProposal {
 		return o, nil
 	}
 	cached, found := a.replies.Load(d.ThreadID)
@@ -675,4 +675,11 @@ func (a *Adapter) ResolveLink(ctx context.Context, raw string) (execution.Sessio
 		return execution.SessionRef{}, errors.New("Invalid session link.")
 	}
 	return execution.SessionRef{ConnectionID: a.ConnectionID, ExternalSessionID: decoded}, nil
+}
+
+func (a *Adapter) SecretProposals(ref execution.SessionRef) execution.Availability {
+	if ref.ConnectionID == a.ConnectionID && ref.ExternalSessionID != "" {
+		return execution.Availability{Available: true}
+	}
+	return execution.Availability{Reason: "The session does not belong to this connection."}
 }

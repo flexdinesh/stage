@@ -60,6 +60,7 @@ type Local struct {
 
 	mu         sync.RWMutex
 	adapters   map[int64]execution.Adapter
+	installs   map[int64]uint64
 	connectors map[string]harness.Connector
 	onChange   func(old, next int64)
 	listeners  []func(old, next int64)
@@ -70,7 +71,9 @@ func NewLocal(id int64, profile harness.Profile, ops Ops) *Local {
 	if ops == nil {
 		ops = LocalOps{}
 	}
-	return &Local{id: id, profile: profile, ops: ops, adapters: map[int64]execution.Adapter{}, connectors: map[string]harness.Connector{}}
+	return &Local{id: id, profile: profile, ops: ops,
+		adapters: map[int64]execution.Adapter{}, installs: map[int64]uint64{},
+		connectors: map[string]harness.Connector{}}
 }
 
 var _ Machine = (*Local)(nil)
@@ -132,7 +135,9 @@ func (l *Local) AddChange(fn func(old, next int64)) {
 // adapter uninstalls next (disconnected).
 func (l *Local) Install(old, next int64, a execution.Adapter) {
 	l.mu.Lock()
+	l.installs[next]++
 	if old != next {
+		l.installs[old]++
 		delete(l.adapters, old)
 	}
 	if a == nil {

@@ -113,6 +113,13 @@ type Interactive interface {
 	Send(context.Context, SessionRef, Message) error
 }
 
+// SecretProposalSource declares which native sessions support public Stage
+// proposals. This local check conveys no authority to approve or receive input.
+// No worker trait and no relation to the isolated SecretRequests dispatcher.
+type SecretProposalSource interface {
+	SecretProposals(SessionRef) Availability
+}
+
 // Partial forwards optional interfaces only when the peer declares their traits.
 type Partial interface {
 	Implements(trait string) bool

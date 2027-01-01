@@ -672,9 +672,11 @@ func (a *Adapter) Observe(ctx context.Context, ref execution.SessionRef) (execut
 	if err != nil {
 		return execution.Observation{}, err
 	}
-	a.continueInDesktop(ctx, s)
+	if mode != execution.SessionReadProposal {
+		a.continueInDesktop(ctx, s)
+	}
 	o, err := a.observation(s)
-	if mode == execution.SessionReadPreview {
+	if mode == execution.SessionReadPreview || mode == execution.SessionReadProposal {
 		o.Reply = nil
 	}
 	return o, err
@@ -792,4 +794,11 @@ func shellQuote(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func (a *Adapter) SecretProposals(ref execution.SessionRef) execution.Availability {
+	if ref.ConnectionID == a.conn && validUUID(ref.ExternalSessionID) {
+		return execution.Availability{Available: true}
+	}
+	return execution.Availability{Reason: "The session does not belong to this connection."}
 }

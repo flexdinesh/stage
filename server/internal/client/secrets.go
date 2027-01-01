@@ -82,6 +82,9 @@ func (c *Client) SecretSupport(ctx context.Context, id int64, attempt int, calle
 		if out.Available && out.Code == "" {
 			return true, ""
 		}
+		if !out.Available && out.Code == "secret_session_unavailable" {
+			return false, "Check the harness connection and the active top-level task session. This adapter or session may not support proposals."
+		}
 		if !out.Available && out.Code == "secret_unavailable" {
 			return false, "No trusted target for this run. Ask the operator to check the local consumer configuration and startup log."
 		}

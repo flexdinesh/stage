@@ -17,9 +17,11 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/guard"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
+	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/google/uuid"
 )
 
@@ -158,7 +160,7 @@ func TestSecretSharedApproval(t *testing.T) {
 	d := *le.deps
 	start := func(provider secretuse.Provider) {
 		var err error
-		d.Secrets, err = secretuse.NewService(t.Context(), le.store, le.auth.StartAccess, provider)
+		d.Secrets, err = secretuse.NewService(t.Context(), le.store, le.auth.StartAccess, provider, d.Engine.Connections.ProposalSession)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -312,7 +314,7 @@ func TestSecretPersonalRecovery(t *testing.T) {
 	start := func() context.CancelFunc {
 		ctx, cancel := context.WithCancel(t.Context())
 		var err error
-		d.Secrets, err = secretuse.NewService(ctx, e.store, nil, f.provider)
+		d.Secrets, err = secretuse.NewService(ctx, e.store, nil, f.provider, d.Engine.Connections.ProposalSession)
 		if err != nil {
 			cancel()
 			t.Fatal(err)
@@ -406,5 +408,93 @@ func TestSecretPersonalRecovery(t *testing.T) {
 	f.expect("owner", "/"+r.Ref.String()+"/decision", decisionJSON(r, true, f.canary), 404)
 	if f.calls.Load() != 2 {
 		t.Fatal("stale dispatch")
+	}
+}
+
+// A copied root hint from a nested process may request review, but cannot
+// read it, submit input, spend the decision or carry it into another run.
+func TestSecretProposalContinuity(t *testing.T) {
+	var d api.Deps
+	e := newEnv(t, func(deps *api.Deps) { d = *deps })
+	ctx := t.Context()
+	if _, err := e.store.ConfigureAccess(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	id := e.task(e.project("/work/app").ID, "check", nil).ID
+	var running task
+	e.must("POST", startPath(id), nil, 200, &running)
+	ref := *running.ExternalSessionID
+	const conn = dbtest.T3Connection
+	local, ok := d.Engine.Connections.Machines().Local(db.LocalMachine)
+	if !ok {
+		t.Fatal("missing local machine")
+	}
+	a, ok := local.Adapter(conn)
+	if !ok {
+		t.Fatal("missing adapter")
+	}
+	f := &secretFixture{t: t, canary: rand.Text(), caller: fmt.Sprintf("%d:%s", conn, ref),
+		path: fmt.Sprintf("/api/tasks/%d/attempts/1/secret-requests", id)}
+	var err error
+	d.Secrets, err = secretuse.NewService(ctx, e.store, nil, f.provider, d.Engine.Connections.ProposalSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.serve(d)
+	unavailable := func() {
+		t.Helper()
+		if !strings.Contains(f.expect("agent", "/support", "", 200), "secret_session_unavailable") {
+			t.Fatal("missing session guidance")
+		}
+		f.expect("agent", "", f.request(true), 409)
+	}
+	// An adapter with all required operations but no declaration is off.
+	local.Install(conn, conn, struct{ execution.Adapter }{a})
+	unavailable()
+	local.Install(conn, conn, a)
+	if err := e.fake.SetThread(ref, func(th *t3.ThreadDetail) { th.RelationshipToParent = "subagent"; th.ParentThreadID = "parent" }); err != nil {
+		t.Fatal(err)
+	}
+	unavailable()
+	if err := e.fake.SetThread(ref, func(th *t3.ThreadDetail) { th.RelationshipToParent = ""; th.ParentThreadID = "" }); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, change := range []string{"offline", "reconnect", "new turn", "replacement attempt"} {
+		f.expect("stale", "", f.request(true), 404)
+		f.expect("agent", "", f.request(true), 200)
+		r := f.review()
+		path := "/" + r.Ref.String() + "/decision"
+		f.expect("agent", "/reviews", "", 403)
+		f.expect("agent", path, decisionJSON(r, true, ""), 403)
+		f.expect("untrusted", path, decisionJSON(r, true, ""), 403)
+		code := 409
+		switch change {
+		case "offline":
+			e.fake.SetProbe(t3.Probe{})
+			f.expect("owner", path, decisionJSON(r, true, f.canary), 409)
+			e.fake.SetProbe(t3.Probe{Reachable: true})
+		case "reconnect":
+			local.Retired(conn)
+			unavailable()
+			local.Install(conn, conn, a)
+		case "new turn":
+			if err := e.fake.SetThread(ref, func(th *t3.ThreadDetail) { th.LatestRunID = "replacement" }); err != nil {
+				t.Fatal(err)
+			}
+		case "replacement attempt":
+			if _, err := e.store.TransitionTask(ctx, db.Transition{TaskID: id, To: db.StateFailed}); err != nil {
+				t.Fatal(err)
+			}
+			e.must("POST", startPath(id), nil, 200, &running)
+			if *running.ExternalSessionID == ref {
+				t.Fatal("old session reused")
+			}
+			code = 404
+		}
+		f.expect("owner", path, decisionJSON(r, true, f.canary), code)
+		if f.calls.Load() != 0 {
+			t.Fatalf("%s released input", change)
+		}
 	}
 }

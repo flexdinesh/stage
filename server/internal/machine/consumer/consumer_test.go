@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -58,6 +59,24 @@ func TestConsumerPolicy(t *testing.T) {
 		if _, err := New(local, true, bad); err == nil {
 			t.Fatal("invalid configuration accepted")
 		}
+	}
+	// Even a matching digest cannot authorize a script or an executable
+	// for the other OS. A foreign binary might run via a host interpreter.
+	foreign := string([]byte{0x7f, 'E', 'L', 'F'})
+	if runtime.GOOS == "linux" {
+		foreign = string([]byte{0xcf, 0xfa, 0xed, 0xfe})
+	}
+	for _, data := range []string{"#!/bin/sh", foreign} {
+		if err := os.WriteFile(exe, []byte(data), 0700); err != nil {
+			t.Fatal(err)
+		}
+		matching := strings.Replace(raw, p.SHA256, fmt.Sprintf("%x", sha256.Sum256([]byte(data))), 1)
+		if _, err := New(local, true, matching); err == nil {
+			t.Fatal("non-native program accepted")
+		}
+	}
+	if err := os.WriteFile(exe, program, 0700); err != nil {
+		t.Fatal(err)
 	}
 	resolve, err := New(local, true, raw)
 	if err != nil {

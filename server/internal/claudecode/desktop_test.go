@@ -290,6 +290,10 @@ func TestDesktopLaunchHandsOffAfterFirstTurn(t *testing.T) {
 	f.Reply(id, "Done.", true)
 	f.SetState(id, "done", "idle", "")
 	short := f.Session(id).ID
+	probe, err := a.Observe(execution.WithSessionReadMode(t.Context(), execution.SessionReadProposal), ref)
+	if err != nil || probe.Active || probe.Reply != nil || len(desktopCalls(f)) != 0 {
+		t.Fatal("proposal check advanced the handoff or returned a finished turn")
+	}
 	observe(t, a, ref)
 	waitFor(t, "the handoff", func() bool {
 		got := observe(t, a, ref)
