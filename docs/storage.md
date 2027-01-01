@@ -2130,7 +2130,9 @@ Shared servers decide live session access in `db/live.go` (#900,
   and attempt of one response in one read; `LiveNotificationRecipient`
   picks a session-private notification's single recipient, and
   `notification_recipients` filtered to the viewer (`own`) serve Teams
-  inbox reads, the stream and its replay.
+  inbox reads, the stream and its replay. The stream reads the latest ID,
+  unread count and unread tags in one snapshot so a concurrent dismissal
+  cannot pair old tags with the new count.
 
 ### Run stop
 

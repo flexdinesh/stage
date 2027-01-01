@@ -296,11 +296,7 @@ func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) err
 			if !authorized() {
 				return false
 			}
-			tags, err := s.Store.UnreadNotificationTags(ctx)
-			if err != nil {
-				return ended(err)
-			}
-			latest, unread, err := s.Store.NotificationReadState(ctx)
+			latest, unread, tags, err := s.Store.NotificationSnapshot(ctx)
 			if err != nil {
 				return ended(err)
 			}

@@ -381,13 +381,35 @@ func (s *Store) MarkNotificationGroupsRead(ctx context.Context, groupKeys []stri
 // UnreadNotificationTags returns the push tags (`task-<id>`, `session-<id>`) of
 // groups with unread entries. Identity-less groups have no tag.
 func (s *Store) UnreadNotificationTags(ctx context.Context) ([]string, error) {
-	keys, err := read(ctx, s, func(tx store.Tx) ([]string, error) {
+	return read(ctx, s, func(tx store.Tx) ([]string, error) {
 		v, err := inboxViewer(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
-		return tx.Notifications().UnreadKeys(ctx, inboxUser(ctx, v), v)
+		return unreadTags(ctx, tx, v)
 	})
+}
+
+// NotificationSnapshot keeps a concurrent dismissal from leaving stale
+// tags beside the stream's new unread count.
+func (s *Store) NotificationSnapshot(ctx context.Context) (latestID int64, unread int, tags []string, err error) {
+	err = s.e.Read(ctx, func(tx store.Tx) error {
+		v, err := inboxViewer(ctx, tx)
+		if err != nil {
+			return err
+		}
+		latestID, unread, err = tx.Notifications().ReadState(ctx, inboxUser(ctx, v), v)
+		if err != nil {
+			return err
+		}
+		tags, err = unreadTags(ctx, tx, v)
+		return err
+	})
+	return
+}
+
+func unreadTags(ctx context.Context, tx store.Tx, v *InboxViewer) ([]string, error) {
+	keys, err := tx.Notifications().UnreadKeys(ctx, inboxUser(ctx, v), v)
 	if err != nil {
 		return nil, err
 	}
