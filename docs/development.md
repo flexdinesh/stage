@@ -23,6 +23,7 @@ Common tasks (`mise tasks` lists them all):
 | `mise run check` | Everything to run before a PR. Run `git fetch origin` first; needs Docker when db code changed ([storage.md](storage.md#checks)) |
 | `mise run check:postgres` | Run the Postgres suites in a temporary native container |
 | `mise run check:secrets` | Scan the tracked files and the branch's commits for secrets ([below](#secret-scan)) |
+| `mise run check:secret-use` | Race-test the [one-time secret proof](adr/0046-one-time-secrets.md) with disposable input and native Docker |
 | `mise run check:docker` | Build the server and example worker locally and smoke-test their CLIs |
 | `mise run notices` | Regenerate the [third-party notices](release.md#third-party-notices). Run it after changing a dependency or the Go version and commit the result |
 | `mise run build` | `bin/stage` with the web app embedded |

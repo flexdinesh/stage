@@ -89,6 +89,16 @@ depends = ["check:platform"]
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/check-docker.sh"
 
+[tasks."check:secret-use"]
+description = "Race-test one-time secret use and exercise the isolated proof with synthetic input (native Docker)"
+depends = ["check:platform"]
+shell = "scripts/bounded.sh sh -c -o errexit"
+run = '''
+platform=$(scripts/platform.sh docker)
+cd server
+STAGE_PROOF_PLATFORM="$platform" go test -race -count=1 -v ./internal/secretuse
+'''
+
 [tasks."check:go"]
 wait_for = ["check:platform"]
 description = "go vet (plain, then smoke and postgres tags) + go test, incl. the migration and storage contract suites"

@@ -51,3 +51,4 @@ A bare `#NNN` in the docs, code comments and these records is a maintainer's Sta
 - [0043](0043-notes.md): Notes
 - [0044](0044-machines-pages.md): Machines pages and sessions started outside Stage
 - [0045](0045-worker-update-recovery.md): Worker updates that recover or ask
+- [0046](0046-one-time-secrets.md): One-time secret use and isolation proof
