@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -67,6 +68,9 @@ type machineInfoJSON struct {
 	// Update is a remote machine's update state (null for the local
 	// machine, which updates only when someone runs it).
 	Update *updateJSON `json:"update"`
+	// Skill is the Stage skill of the machine's agents (null: unknown, or the
+	// machine does not manage it; ADR 0047).
+	Skill *agentskill.State `json:"skill"`
 	// Load is how loaded the machine is (ADR 0038).
 	Load machineLoadJSON `json:"load"`
 	// RunLimit is how many runs hold back Auto starts there (null: no limit;
@@ -149,6 +153,7 @@ func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInf
 		out.CLI, out.CLIInferred = inferredCLI(version, buildinfo.Identity), true
 	}
 	s.machineUpdate(ctx, m, &out)
+	out.Skill = s.machineSkill(m.ID)
 	out.Load.Load = s.Load.Load(m.ID, out.Online || out.Status == machineNegotiating)
 	return out
 }

@@ -45,6 +45,13 @@ A machine runs harnesses ([ADR 0002](../adr/0002-machines-and-workers.md)). Mach
     // Stage's next own try, counting the first one; absent beside problem: the user has to act
     "retry": { "at": "2026-12-31T10:05:00Z", "attempt": 2, "attempts": 6 }
   },
+  // the Stage skill of its agents (ADR 0047); null while offline and when its Stage was not installed by its installer.
+  // status, the worst of places: failed | edited | current | removed | none (no agents there) | worker_outdated (it has no worker.skill)
+  "skill": {
+    "status": "failed",
+    "places": [{ "dir": "~/.claude/skills/stage", "agents": ["claude"], "status": "failed",   // agents: harness kinds found there, [] only others
+                 "problem": { "summary": "no permission to write", "message": "Your user doesn't own ~/.claude/skills. Take it back with:", "command": "sudo chown …" } }]
+  },
   "load": { "level": "ok", … },  // how loaded it is ("Machine load")
   "runLimit": null,              // runs that hold back Auto starts there ("Capacity"); null no limit; its owner's reads only
   "busy": null                   // why it is busy, at its run limit or by its load ("5 of 5 runs", "memory low, 1.2 GB free"); null not busy; "busy" alone for anyone but its owner
@@ -176,6 +183,11 @@ A round trip through the machine's worker channel. 200 `{ "machineId": 2, "laten
 
 ## `POST /api/machines/{id}/update`
 Body (strict) `{ "to"?: string, "check"?: bool }`. Asks a remote machine's worker to update itself (`worker.update`, [runtime.md](../runtime.md#worker-updates)), regardless of policy. `to` defaults to the machine's `update.target`; otherwise a stable worker takes a published stable release (`X.Y.Z`) and a dev worker a full commit of `main`, either possibly older than what it runs. `check` runs `mise run check` before a dev build. 202 `{ "target": string }` once the worker started the update; `update.last` reads `running` from then on, and its outcome arrives there. 400 a malformed target, a commit not on `main` or an unpublished release; 409 `local_machine`, `machine_offline`, `machine_setup_starting`, `update_unavailable` (the worker looked again and still cannot update itself, or does not report its build; the message says why), `update_running`, `update_target_unknown` (no target and none known), `github_unavailable`, `operation_unavailable`; 504 `lost_reply` (unknown outcome); 404 unknown or removed. Refused through a worker's agent gateway.
+
+## `POST /api/machines/{id}/skill`
+Body (strict) `{ "action": "install"|"remove" }`. Installs the Stage skill for the machine's agents, or removes it and keeps it away ([ADR 0047](../adr/0047-agent-skill.md)). Both keep an edited copy beside it as `SKILL.md.edited`. 200 `{ "skill": … }`, the new `skill` (above), which says `failed` when a folder could not be written. On a remote machine the worker does it (`worker.skill`). Human route, the owner's only.
+
+Errors: 400 another action; 404 unknown machine; 409 `skill_unmanaged` (that Stage was not installed by its installer), `machine_offline`, `machine_setup_starting`, `operation_unavailable` (an older worker: update it first); 504 `lost_reply`.
 
 ## `POST /api/machines/pairings`
 Create a one-time pairing code that adds a machine, or re-pairs a removed one. Body (strict, may be empty) `{ "label"?: string, "machineId"?: number }` (`label`: the new machine's name, default the name the worker suggests, else `Machine <id>`; for a re-pair it renames the machine, default its label). `machineId` names a removed machine (`GET /api/machines/removed`): the join restores it with its id, tasks, schedules and retired connections, whatever host joins. 201, `Cache-Control: no-store`:

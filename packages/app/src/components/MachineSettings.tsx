@@ -1,5 +1,5 @@
-// The Settings tab of a machine's page (DESIGN.md "Machines"): updates (a worker against the main machine), the run limit
-// for Auto, name, icon and color, what it runs, Share and Remove. Everything here is the machine's; a connection's
+// The Settings tab of a machine's page (DESIGN.md "Machines"): updates (a worker against the main machine), the Stage
+// skill of its agents, the run limit for Auto, name, icon and color, what it runs, Share and Remove. Everything here is the machine's; a connection's
 // settings are its own Manage drawer (ConnectionRows.tsx). Logic: lib/machines.ts. API: docs/api.md "Machines".
 import { useId, useState, type FormEvent } from "react";
 import { useHarnesses, useRemoveMachine, useRenameMachine, useSetMachineColor, useSetMachineIcon, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
@@ -10,6 +10,7 @@ import { dateTime } from "../lib/format.ts";
 import { MACHINE_COLORS, MACHINE_ICONS, MACHINE_ICON_LABEL, UPDATE_POLICIES, UPDATE_POLICY_HINT, machineIcon, osLabel, problemText, removePrompt, targetHint, updateFailed, updateNeedsUser, updateProblem, updateRetry, updateView, type MachineLook } from "../lib/machines.ts";
 import { useNow } from "../lib/now.ts";
 import { ownsMachine } from "../lib/sharing.ts";
+import { AgentSkillPanel } from "./AgentSkillPanel.tsx";
 import { RunLimitPanel } from "./MachineLoad.tsx";
 import { MachineIcon } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
@@ -33,6 +34,7 @@ export function MachineSettings({ machine: m, machines, container, runLimit, onS
     <>
       <div className="flex min-w-0 flex-col gap-3.5 lg:max-w-[720px]">
         {remote && owner && m.update !== null ? <MachineUpdates machine={m} /> : null}
+        {owner ? <AgentSkillPanel machine={m} /> : null}
         {!owner || machines.length < 2 || m.runLimit === undefined || !runLimit ? null : <RunLimitPanel machine={m} />}
         {owner ? (
           <Panel title="Name and icon">

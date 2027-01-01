@@ -38,7 +38,6 @@ import {
   Alert,
   Button,
   Checkbox,
-  ChoiceList,
   ChoiceRow,
   Chip,
   Combobox,
@@ -415,7 +414,6 @@ export function DevUiPage() {
   const [folded, setFolded] = useState(false);
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState("a");
-  const [way, setWay] = useState<"cli" | "mcp">("cli");
 
   return (
     <div className="flex flex-col gap-8 pb-12">
@@ -583,17 +581,6 @@ export function DevUiPage() {
               <ChoiceRow control={<Radio name="dev-ui-radio" checked={radio === "b"} onChange={() => setRadio("b")} />} detail="auto · same path">
                 New worktree
               </ChoiceRow>
-            </FieldGroup>
-            <FieldGroup label="ChoiceList" hint="Ways to do one thing; the picked row opens its body.">
-              <ChoiceList
-                label="Method"
-                value={way}
-                onChange={setWay}
-                options={[
-                  { value: "cli", label: "CLI + skill", description: "Recommended. Agents learn the full workflow.", meta: "server · workers", body: <CommandBox command="npx skills add flexdinesh/stage -g" /> },
-                  { value: "mcp", label: "MCP", description: "Stage tools in any MCP client.", meta: "any machine", body: <CommandBox command="stage setup --mcp" /> },
-                ]}
-              />
             </FieldGroup>
           </div>
         </Panel>

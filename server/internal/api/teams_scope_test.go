@@ -425,7 +425,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/machines", "GET /api/machines/removed", "POST /api/machines/pairings", "GET /api/machines/{scope}/{id}",
 			"DELETE /api/machines/pairings/{id}", "GET /api/machines/enrollment-keys", "POST /api/machines/enrollment-keys",
 			"DELETE /api/machines/enrollment-keys/{id}", "GET /api/machines/{id}", "PATCH /api/machines/{id}", "DELETE /api/machines/{id}",
-			"POST /api/machines/{id}/ping", "POST /api/machines/{id}/update",
+			"POST /api/machines/{id}/ping", "POST /api/machines/{id}/update", "POST /api/machines/{id}/skill",
 			"GET /api/harnesses", "GET /api/harnesses/{kind}/status", "PUT /api/harnesses/{kind}/settings",
 			"POST /api/harnesses/{kind}/actions/{action}", "DELETE /api/harnesses/{kind}/connection",
 			"GET /api/machines/{id}/harnesses", "GET /api/machines/{id}/harnesses/{kind}/status",

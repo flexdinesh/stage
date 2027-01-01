@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/service"
@@ -102,30 +101,30 @@ func TestUpdateWithoutNewRelease(t *testing.T) {
 	}
 
 	const status = "Stage 1.2.3 is up to date (desktop mode)"
-	const reminder = "Make sure your agents on this machine are set up"
-	s := run(0)
-	if i, j := strings.Index(s, status), strings.Index(s, reminder); i < 0 || j <= i || strings.Count(s, reminder) != 1 {
-		t.Fatalf("want version status followed by one agent setup reminder:\n%s", s)
+	const skill = "up to date for Claude Code"
+	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, want := range []string{agenttools.SkillCommand, agenttools.SkillUpdateCommand, "Run stage-local setup", "~/.claude/CLAUDE.md", "~/.codex/AGENTS.md", "stage-local setup --mcp"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("update output missing %q:\n%s", want, s)
-		}
+	if s := run(0); !strings.Contains(s, status) || !strings.Contains(s, skill) {
+		t.Fatalf("want version status and the skill:\n%s", s)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "stage-local", "SKILL.md")); err != nil {
+		t.Fatal(err)
 	}
 	env.Releases = latestRelease("1.2.2")
-	if s := run(0); !strings.Contains(s, "Stage 1.2.3 is newer than the latest stable release (1.2.2)") || !strings.Contains(s, reminder) {
-		t.Errorf("want newer-version status and agent setup reminder:\n%s", s)
+	if s := run(0); !strings.Contains(s, "Stage 1.2.3 is newer than the latest stable release (1.2.2)") || !strings.Contains(s, skill) {
+		t.Errorf("want newer-version status and the skill:\n%s", s)
 	}
 	env.Releases = latestRelease(rec.Version)
-	if s := run(0, "--check"); !strings.Contains(s, "Up to date") || strings.Contains(s, reminder) {
-		t.Errorf("want version check output without a reminder:\n%s", s)
+	if s := run(0, "--check"); !strings.Contains(s, "Up to date") || strings.Contains(s, skill) {
+		t.Errorf("want version check output without the skill:\n%s", s)
 	}
 	var result install.Result
 	if s := run(0, "--json"); json.Unmarshal([]byte(s), &result) != nil || !result.OK || result.Changed || result.Message != status || result.Previous != "" {
 		t.Errorf("want JSON version status:\n%s", s)
 	}
-	if s := run(install.CodeUsage, "--version", "bad"); strings.Contains(s+errOut.String(), reminder) || !strings.Contains(errOut.String(), "invalid version") {
-		t.Errorf("want update error without a reminder:\n%s%s", s, &errOut)
+	if s := run(install.CodeUsage, "--version", "bad"); strings.Contains(s+errOut.String(), skill) || !strings.Contains(errOut.String(), "invalid version") {
+		t.Errorf("want update error without the skill:\n%s%s", s, &errOut)
 	}
 }
 

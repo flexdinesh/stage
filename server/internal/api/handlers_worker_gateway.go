@@ -36,6 +36,7 @@ var gatewayForbidden = func() *http.ServeMux {
 		"DELETE /api/machines/{id}",
 		"POST /api/machines/{id}/ping",
 		"POST /api/machines/{id}/update",
+		"POST /api/machines/{id}/skill",
 		"PUT /api/machines/{id}/harnesses/{kind}/settings",
 		"POST /api/machines/{id}/harnesses/{kind}/actions/{action}",
 		"DELETE /api/machines/{id}/harnesses/{kind}/connection",

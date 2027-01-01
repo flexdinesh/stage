@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/filelock"
 	"github.com/flexdinesh/stage/server/internal/service"
 )
@@ -99,6 +100,8 @@ type Result struct {
 	Warnings      []string `json:"warnings"`
 	LogTail       []string `json:"logTail,omitempty"`
 	Retained      []string `json:"retained,omitempty"`
+	// Skill is the Stage skill of this machine's agents after the install.
+	Skill *agentskill.State `json:"skill,omitempty"`
 }
 
 func (r *Result) note(format string, a ...any) { r.Notes = append(r.Notes, fmt.Sprintf(format, a...)) }

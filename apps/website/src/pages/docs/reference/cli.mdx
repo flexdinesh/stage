@@ -122,9 +122,11 @@ Pass `-` as the text to read it from stdin.
 
 | Command | Purpose |
 |---|---|
-| `stage setup` | Print [agent setup](/docs/guides/agents#set-it-up). Select `--claude`, `--codex` or `--opencode`. |
+| `stage skill` | Show the [Stage skill](/docs/guides/agents#set-it-up) of this machine's agents. `stage skill install` adds or replaces it, `stage skill remove` keeps it away. |
+| `stage guide [TOPIC]` | Print the agent guide, or one topic of it. `--all` prints everything. |
+| `stage setup` | Update the skill, print the optional setup and check it. Select `--claude`, `--codex` or `--opencode`. |
 | `stage setup --check` | Check the CLI, server, caller and MCP. |
-| `stage setup mcp` | Register MCP. `stage setup --mcp` also prints setup instructions. |
+| `stage setup mcp` | Register MCP. `stage setup --mcp` also does what `stage setup` does. |
 | `stage mcp` | Serve [MCP](/docs/reference/mcp) over stdio. |
 | `stage tools [NAME]` | List tools or inspect an input schema. |
 | `stage call TOOL JSON` | Call a tool. Use `-` to read JSON from stdin. |

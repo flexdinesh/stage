@@ -1018,6 +1018,18 @@ instructions](install.md#move-an-existing-worker) until they run Stage Worker.
   `unknown`. Containers know their commit only when built with the
   `STAGE_COMMIT` build arg (`mise run up` passes it).
 
+### Worker skill
+
+[ADR 0047](adr/0047-agent-skill.md) and [folders](install.md#agent-skill). The
+worker writes the Stage skill of its machine's agents when it connects and every
+minute, and reports it in every `ready` (`skill`: `{status, places}`; absent
+when its binary is not the installed one). A change sends a new `ready`.
+
+- **`worker.skill`** (`{action}`, `install` or `remove`) answers `{skill}`, the
+  new state. Error: `skill_unmanaged`.
+
+The main server writes its own machine's skill at start and every minute.
+
 ### Worker observation files
 
 The worker keeps public compose inputs in `settings-cache.json`, its last

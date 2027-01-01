@@ -459,7 +459,8 @@ const agentUsage = `  stage status [--wait DUR]          the server this CLI rea
                                       this CLI lacks runs on the server's MCP endpoint
   stage mcp [--profile runner]        the agent tools over stdio MCP; runner lists only the tools for
                                       working tasks (find, claim, journal, notes, ask, wait, report)
-` + setupUsage + `  stage guide                         agent workflow guide
+` + setupUsage + `  stage guide [TOPIC|--all]           agent workflow guide: the basics, then TOPIC: plan, work, tree,
+                                      control, notes, machines, journal or secrets
 
 Config: --connection ID --workspace-id ID from projects ls (optional --project P)
         --workspace-id "" clears the workspace on a backlog task.
@@ -611,8 +612,9 @@ func run(ctx context.Context, args []string, env Env) error {
 		fmt.Fprint(env.Stdout, env.Usage())
 		return nil
 	case "guide":
-		fmt.Fprintln(env.Stdout, agenttools.Guide(env.CLIName()))
-		return nil
+		return runGuide(env, sub)
+	case "skill":
+		return runSkill(env, sub)
 	case "context":
 		return runContext(ctx, env, sub)
 	case "status":

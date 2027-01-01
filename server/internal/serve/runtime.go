@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
@@ -32,6 +33,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/schedule"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -43,6 +45,7 @@ type workRuntime struct {
 	logger   *slog.Logger
 	cliName  string // the CLI agent instructions name
 	registry *harness.Registry
+	skill    *agentskill.Manager // the Stage skill of this machine's agents
 
 	local    *localMachine
 	machines *machine.Set // local, plus one per joined worker
@@ -121,6 +124,7 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 			h.logger.Warn("worker input disabled: check shared HTTPS and worker consumer policy")
 		}
 	}
+	rt.loops.Go(func() { rt.skill.Watch(ctx, time.Minute) })
 	rt.loops.Go(func() { sampleLocalMachine(ctx, rt.load, h.cfg.DataDir) })
 	rt.loops.Go(func() { storeMachineLoad(startuptrace.Without(ctx), rt.load, store, h.logger) })
 	if err := rt.joinRemotes(ctx); err != nil {
@@ -142,6 +146,12 @@ func composeRuntime(ctx context.Context, o Options, h *host, a *accessMode, stor
 		// The fixed harness composition: every kind this server knows, in order.
 		registry: harnesses.Registry(),
 	}
+	tools := &toolpath.Resolver{Getenv: cfg.Getenv}
+	exe, _ := os.Executable()
+	rt.skill = install.Skill(install.Deps{Platform: install.Platform{Home: home}, Identity: buildinfo.Identity}, exe, func(command string) bool {
+		_, err := tools.LookPath(command)
+		return err == nil
+	})
 	profile := o.Profile
 	if profile.Kind == "" {
 		profile.Kind = harness.ProfileServer

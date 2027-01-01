@@ -179,8 +179,8 @@ export interface Health {
 }
 
 /**
- * GET /api/agent-setup: how to set up agents on a machine with Stage, naming the server machine's CLI. The CLI prints
- * the same text after install, update and `stage setup`. Stage installs none of it.
+ * The optional parts of setting up agents, and the skill command for machines where Stage doesn't install its skill
+ * (GET /agent-setup). Commands name the server machine's CLI; `stage setup` prints the same text.
  */
 export interface AgentSetup {
   cli: string;
@@ -701,6 +701,11 @@ export interface Machine {
   /** A remote machine's worker update state (docs/adr/0015-worker-updates.md); null for the local machine. */
   update: MachineUpdate | null;
   /**
+   * The Stage skill of its agents (docs/adr/0047-agent-skill.md); null while offline and when its Stage doesn't manage
+   * one (a container, a build of your own). Older servers omit it.
+   */
+  skill?: MachineSkill | null;
+  /**
    * The caller's effective access (Teams v1 shared servers only; absent on personal and legacy servers). `use` false:
    * reached only through connection grants, served minimally (lib/sharing.ts fills the fields it omits).
    */
@@ -712,6 +717,22 @@ export interface Machine {
   /** Why it is busy, at its run limit or by its load ("5 of 5 runs"); null: it is not. Older servers omit it. */
   busy?: string | null;
 }
+export interface MachineSkill {
+  /** The worst of `places`. none: no agents there; removed: by the user; worker_outdated: its worker is too old. */
+  status: "current" | "edited" | "failed" | "removed" | "none" | "worker_outdated";
+  places: MachineSkillPlace[];
+}
+/** A folder agents read skills from. */
+export interface MachineSkillPlace {
+  /** The skill's folder, from `~`. */
+  dir: string;
+  /** The agents found there that read it; empty: only ones Stage doesn't know. */
+  agents: Harness[];
+  status: "current" | "edited" | "failed" | "removed";
+  /** Why it couldn't be written. `command` fixes it, when one does. */
+  problem?: { summary: string; message: string; command?: string };
+}
+export type MachineSkillAction = "install" | "remove";
 /** ok: has room; busy: full but keeping up; overloaded: work is stalling. */
 export type LoadLevel = "ok" | "busy" | "overloaded" | "unknown";
 export type LoadResource = "cpu" | "memory" | "disk";

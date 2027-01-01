@@ -206,10 +206,15 @@ func register(env Env, tool string, args []string) error {
 }
 
 const setupUsage = `  stage setup [--claude] [--codex] [--opencode] [--mcp [--profile runner]] [--check]
-                                      print how to set up agents on this machine (the Stage skill
-                                      via npx skills, an instructions snippet), --mcp: register
-                                      stdio MCP for Claude Code and Codex; then check CLI, server,
-                                      caller and MCP; --check prints only the check (exit 1 on problems)
+                                      set up the agents on this machine: update their Stage skill and
+                                      print the optional parts (MCP, a note for their instructions);
+                                      --mcp: register stdio MCP for Claude Code and Codex; then check
+                                      CLI, server, caller and MCP; --check prints only the check (exit
+                                      1 on problems)
+  stage skill [status] [--json]       the Stage skill in this machine's agent folders (~/.claude/skills,
+                                      ~/.agents/skills), updated with Stage unless you edited it
+  stage skill install|remove [--json] install replaces an edited skill (yours is kept as SKILL.md.edited);
+                                      remove keeps it away until you install it again
   stage setup mcp [--claude] [--codex] [--http | --credential-file FILE] [--profile runner]
                                       register Stage MCP; --profile runner lists only the tools for
                                       working tasks (default full)

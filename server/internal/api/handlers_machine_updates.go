@@ -152,7 +152,15 @@ func (s *server) updateMachine(w http.ResponseWriter, r *http.Request) error {
 	} else if err := s.checkTarget(r.Context(), b.Channel, to); err != nil {
 		return err
 	}
-	err = s.Updates.Send(r.Context(), id, workerchan.UpdateRequest{To: to, Check: body.Check})
+	if err := s.Updates.Send(r.Context(), id, workerchan.UpdateRequest{To: to, Check: body.Check}); err != nil {
+		return writeWorkerCallError(w, err)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"target": to})
+	return nil
+}
+
+// writeWorkerCallError answers a call to a worker that failed.
+func writeWorkerCallError(w http.ResponseWriter, err error) error {
 	var re *workerchan.RemoteError
 	switch {
 	case errors.Is(err, workerchan.ErrOffline):
@@ -164,18 +172,15 @@ func (s *server) updateMachine(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	case errors.As(err, &re):
 		switch re.Code {
-		case workerchan.CodeOperationUnavailable, workerchan.CodeUpdateUnavailable, workerchan.CodeUpdateRunning:
+		case workerchan.CodeOperationUnavailable, workerchan.CodeUpdateUnavailable, workerchan.CodeUpdateRunning, workerchan.CodeSkillUnmanaged:
 			return &db.ConflictError{Code: re.Code, Msg: re.Message}
 		case workerchan.CodeInvalidTarget:
 			return db.Invalid("%s", re.Message)
 		}
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": re.Error(), "code": re.Code})
 		return nil
-	case err != nil:
-		return err
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"target": to})
-	return nil
+	return err
 }
 
 // checkTarget validates a manual target for a worker on channel.

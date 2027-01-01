@@ -6,7 +6,8 @@ of [ADR 0011](0011-agent-operation-parity.md#consequences-and-risks) and
 the brief and launch instructions of
 [ADR 0016](0016-agent-run-tasks.md#task-claim). It respects
 [ADR 0007](0007-harness-boundary.md): Stage records which CLI a worker
-machine has, and installs or updates nothing there.
+machine has, and installs or updates nothing there
+([ADR 0047](0047-agent-skill.md) changes that for the Stage skill).
 [Current contract](../api/agent-interface.md#agent-interface)
 
 ## Context

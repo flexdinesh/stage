@@ -10,7 +10,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, Note, NoteList, NoteListQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineSkillAction, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, Note, NoteList, NoteListQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -181,6 +181,16 @@ export function useUpdateMachine() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, to = "", check = false }: { id: number; to?: string; check?: boolean }) => api.updateMachine(id, to, check),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines }),
+  });
+}
+
+/** Installs or removes the Stage skill of a machine's agents. */
+export function useChangeMachineSkill() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: number; action: MachineSkillAction }) => api.changeMachineSkill(id, action),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines }),
   });
 }

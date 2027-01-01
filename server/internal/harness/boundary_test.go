@@ -106,7 +106,10 @@ func scansHarnessNames(rel string) bool {
 		return false
 	case "internal/cli/setup.go", "internal/cli/setup_agents.go", "internal/agenttools/setup.go":
 		// Stage setup registers MCP with coding agents and prints how to set
-		// them up (skill, instructions snippet, MCP commands).
+		// them up (instructions snippet, MCP commands).
+		return false
+	case "internal/agentskill/manager.go":
+		// The folders coding agents read skills from, harness or not (ADR 0047).
 		return false
 	default:
 		return true

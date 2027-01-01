@@ -62,11 +62,41 @@ member paths, unpacks only the release's `stage`, and runs
 2. takes the install lock, unpacks into a staging dir under the install root (beside the app when it is on another volume) (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
 3. refuses files it does not own (below) and, if the running server's database is newer than the release knows, refuses the release;
 4. swaps in the new files, updates the CLI link, restarts this product's service if it was running this install, verifies its version and removes the previous files. Only desktop installs quit, register and reopen the app. A fresh headless Stage install starts the server [service](#service).
-5. after a successful install, without `--json`, prints how to set up agents on this machine: on a fresh install the Stage skill command (`npx skills add flexdinesh/stage -g`), the instructions snippet for `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` and `stage setup --mcp`. On update, it reminds you to run `stage setup` and paste the `## Stage (tasks for future sessions)` block into the global instructions file for your agent. The reminder also shows `npx skills update` to refresh the skill and `stage setup --mcp` for optional MCP. Stage installs no skill and writes no instruction file; skills it wrote before stay as they are. The text is `agenttools.NewAgentSetup`'s, the same `stage setup` prints and Settings shows.
+5. installs or updates the [Stage skill](#agent-skill) of this machine's agents and prints one line about it.
 
 **Integrity.** Release assets are not signed ([release.md](release.md#integrity-and-updates)). The checks above catch corrupt, truncated or substituted downloads and wrong-platform or wrong-identity releases; trust in the release itself rests on the GitHub account and HTTPS. The release workflow also attests [build provenance](release.md#build-provenance); the installer and `stage update` do not verify it, but you can, with `gh attestation verify <file> --repo flexdinesh/stage`. Any failed check exits 11 with nothing written outside the staging dir.
 
 **Requirements.** Linux desktop: glibc, GTK 3 and WebKitGTK 4.1. When they are missing the install stops (exit 7) and prints the command for your distribution (`apt-get`, `dnf`, `pacman`, `zypper`); it never installs packages itself. The headless CLI/server needs nothing. macOS 12 or later. The Mac desktop ships unsigned and the installer signs it ad hoc, so install and update it only with the script or `stage update`; a browser-downloaded tarball is blocked by Gatekeeper ([release.md](release.md#macos)).
+
+## Agent skill
+
+Stage keeps a small skill for the coding agents on its machine
+([ADR 0047](adr/0047-agent-skill.md)). It says when to use Stage and sends the
+agent to `stage guide`, which the installed version answers.
+
+| Folder | Read by | Written once |
+| --- | --- | --- |
+| `~/.claude/skills/stage` | Claude Code | `claude` is on `PATH` or `~/.claude` exists |
+| `~/.agents/skills/stage` | Codex, OpenCode and others | `codex` or `opencode` is on `PATH`, `~/.codex` or `~/.config/opencode` exists, or `~/.agents/skills` does |
+
+The folder has the CLI's name, so a custom `--cli-name` or Stage Dev
+(`stage-dev`) has its own.
+
+- The installer, `stage update`, and the running server or worker (every
+  minute) write it. A binary that is not the installed one, or not its version,
+  never does.
+- `SKILL.md` holds a SHA-256 of the rest of itself. Stage replaces a copy whose
+  hash matches, including one from `npx skills`, and never one you edited.
+- `stage skill` shows each folder. `stage skill install` replaces an edited copy
+  and keeps yours as `SKILL.md.edited`. `stage skill remove`, or deleting the
+  folder, keeps the skill away until you install it again.
+- `~/.local/lib/stage/skill.json` records what Stage installed and what you
+  removed.
+- For another agent, or for one project, run `npx skills add flexdinesh/stage`
+  (`-g` for every project). It installs the same file.
+
+`stage setup` also prints the optional parts, which Stage never writes: MCP and a
+note for `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`.
 
 ## Join a worker
 
@@ -215,7 +245,7 @@ stage uninstall
 
 Removes the installed product's service, the app and the previous version, the CLI link and desktop
 entry (only if unchanged), MyGo's URL-handler and login entries that point
-into the app, and the install root. It keeps and lists the data dir (with a worker's
+into the app, the [Stage skill](#agent-skill) where you did not edit it, and the install root. It keeps and lists the data dir (with a worker's
 config, `worker/`), config (`service.env`, `worker.env`), logs, database backups and desktop preferences; delete
 them yourself to remove everything. On macOS 13+, remove a leftover login
 item in System Settings > General > Login Items.

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
@@ -75,6 +76,9 @@ type Deps struct {
 	// Updates assesses and updates workers (nil: one without GitHub, on
 	// Channels, for this binary's build).
 	Updates *updates.Service
+	// Skill manages the Stage skill of the local machine's agents (nil: not
+	// managed here).
+	Skill *agentskill.Manager
 }
 
 // MachineHosts follows the remote machines the server hosts
@@ -299,6 +303,7 @@ var convertedRoutes = map[string]bool{
 	"DELETE /api/machines/{id}":                                 true,
 	"POST /api/machines/{id}/ping":                              true,
 	"POST /api/machines/{id}/update":                            true,
+	"POST /api/machines/{id}/skill":                             true,
 	"GET /api/machines/{id}/load":                               true,
 	"GET /api/machines/{id}/load/history":                       true,
 	"GET /api/machines/{id}/runs":                               true,
@@ -524,6 +529,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("DELETE /api/machines/{id}", s.guardMachine(needOwner, s.removeMachine))
 	h("POST /api/machines/{id}/ping", s.guardMachine(needManage, s.pingMachine))
 	h("POST /api/machines/{id}/update", s.guardMachine(needOwner, s.updateMachine))
+	h("POST /api/machines/{id}/skill", s.guardMachine(needOwner, s.changeMachineSkill))
 	agent("GET /api/machines/{id}/load", s.guardMachine(needUse, s.machineLoad))
 	agent("GET /api/machines/{id}/load/history", s.guardMachine(needUse, s.machineLoadHistory))
 	h("GET /api/machines/{id}/sessions", s.guardMachine(needOwner, s.outsideSessions))

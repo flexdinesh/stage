@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/machineload"
 )
 
@@ -201,6 +202,9 @@ type Ready struct {
 	// Distro is the worker machine's Linux distribution (distro.Host; "": not
 	// Linux, undetected, or an older worker).
 	Distro string `json:"distro,omitempty"`
+	// Skill is the Stage skill of the worker machine's agents (nil: the worker
+	// does not manage it, or is older).
+	Skill *agentskill.State `json:"skill,omitempty"`
 }
 
 // Machine OS values (ADR 0032).

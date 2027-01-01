@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/service"
 )
@@ -58,8 +59,8 @@ func parseFlags(env Env, fs *flag.FlagSet, args []string) error {
 
 // runInstall is `stage install --from DIR`: scripts/install.sh,
 // scripts/install-dev.sh and `stage update` run it with the new release's
-// CLI (docs/install.md). After a successful install it prints how to set up
-// agents (fresh) or to make sure they are (update); it installs no skill.
+// CLI (docs/install.md). After a successful install it installs or updates
+// the Stage skill of this machine's agents.
 func runInstall(ctx context.Context, env Env, args []string) error {
 	fs, asJSON := installFlags("install")
 	var o install.Options
@@ -91,22 +92,19 @@ func runInstall(ctx context.Context, env Env, args []string) error {
 	if o.From == "" {
 		return Usagef("install: --from DIR is required")
 	}
-	return finishInstall(env, *asJSON, install.Install(ctx, env.InstallDeps(), o))
+	r := install.Install(ctx, env.InstallDeps(), o)
+	if r.OK {
+		r.Skill = installedSkill(env)
+	}
+	return printInstall(env, *asJSON, r)
 }
 
-// finishInstall prints an install's result, then, after a successful one
-// (not with --json), the agent setup guide: how to set agents up on a fresh
-// install, to make sure they are on an update (a previous version).
-func finishInstall(env Env, asJSON bool, r *install.Result) error {
-	err := printInstall(env, asJSON, r)
-	if r.OK && !asJSON {
-		kind := guideSetup
-		if r.Previous != "" {
-			kind = guideUpdate
-		}
-		printAgentGuide(env.Output(), env.CLIName(), kind)
-	}
-	return err
+// installedSkill updates the skill for the installed release, which env's
+// binary is known to be (an install runs from its download).
+func installedSkill(env Env) *agentskill.State {
+	m := env.Skill()
+	m.Managed = nil
+	return m.Sync()
 }
 
 // RunUpdate is `stage update`: installs the latest stable release (or
@@ -157,11 +155,9 @@ func RunUpdate(ctx context.Context, env Env, args []string) error {
 		return nil
 	}
 	if !newer && o.Version == "" && o.From == "" {
-		err := printInstall(env, *asJSON, install.UpToDate(rec, version))
-		if !*asJSON {
-			printAgentGuide(env.Output(), rec.CLIName, guideUpdate)
-		}
-		return err
+		r := install.UpToDate(rec, version)
+		r.Skill = installedSkill(env)
+		return printInstall(env, *asJSON, r)
 	}
 	prep, err := install.Prepare(ctx, d, src, rec, version, o)
 	if err != nil {
@@ -190,7 +186,11 @@ func runUninstall(ctx context.Context, env Env, args []string) error {
 	if err := parseFlags(env, fs, args); err != nil {
 		return err
 	}
+	dropSkill := env.Skill().Uninstall()
 	res := install.Uninstall(ctx, env.InstallDeps())
+	if res.OK {
+		res.Retained = append(res.Retained, dropSkill()...)
+	}
 	return printInstall(env, *asJSON, res)
 }
 
@@ -214,6 +214,7 @@ func printInstall(env Env, asJSON bool, r *install.Result) error {
 	}
 	out := env.Output()
 	printOutcome(out, env.stderr(), outcome{ok: r.OK, message: r.Message, fix: r.Fix, logTail: r.LogTail, notes: r.Notes, warnings: r.Warnings})
+	printInstalledSkill(out, r.Skill, env.CLIName())
 	if len(r.Retained) > 0 {
 		fmt.Fprintf(out, "  %s\n", Dim("kept:"))
 		for _, p := range r.Retained {
