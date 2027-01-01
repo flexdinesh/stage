@@ -17,6 +17,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [capabilities.md](api/capabilities.md) | What a connection offers a launch (models, options, workspace sources) and its declared actions and facts |
 | [projects.md](api/projects.md) | Projects, project groups, workspace discovery, adding and choosing a workspace, folder browsing, route authorization |
 | [tasks.md](api/tasks.md) | `Task`, list, create, read, update, start, launch links, pause, resume, stop, archive, duplicate |
+| [secret-requests.md](api/secret-requests.md) | One-time input, owner decisions and scoped agent proposals |
 | [sessions.md](api/sessions.md) | A task's session: requests, messages, queue, activity, past attempts |
 | [completion.md](api/completion.md) | Accepting, completing, closing and reopening work; what a dependent task receives |
 | [trees.md](api/trees.md) | Tree routes, targets, needs, `runBy` and readiness rules |

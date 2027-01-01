@@ -30,7 +30,7 @@ When to use Stage
 Reach Stage
 - Use whichever Stage interface you have: the {cli} CLI ({cli} help; {cli} call TOOL JSON runs any tool named here, {cli} tools NAME shows its input), Stage MCP tools (names here), or the Stage server's HTTP API (/api). If none is reachable, say so and continue; never install one. Your launch block or brief names the CLI your machine has; another machine's install may have another name (a Stage Dev install is stage-dev).
 - If the CLI warns that the server is newer, a command or flag may be missing: tell the user to update the CLI, and meanwhile run the tool with {cli} call TOOL JSON (it runs a tool this CLI lacks on the server) or over HTTP.
-- MCP profiles: the full profile (default) lists every tool. The runner profile lists only what working tasks needs (get_context, list_ready, claim_next, get_task, get_tree, claim_task, append_journal, read_journal, get_journal_entry, list_notes, get_note, create_note, edit_note, report_task, set_work_details, release_task, wait_task): {cli} mcp --profile runner, or HTTP /mcp?profile=runner or the header Stage-MCP-Profile: runner; {cli} setup mcp --profile runner registers it.
+- MCP profiles: the full profile (default) lists every tool. The runner profile lists only what working tasks needs (get_context, list_ready, claim_next, get_task, get_tree, claim_task, append_journal, read_journal, get_journal_entry, list_notes, get_note, create_note, edit_note, report_task, set_work_details, release_task, wait_task, request_secret, run_with_secret, get_secret_request): {cli} mcp --profile runner, or HTTP /mcp?profile=runner or the header Stage-MCP-Profile: runner; {cli} setup mcp --profile runner registers it.
 - Caller session: {connectionId, externalSessionId}, your harness connection in Stage and your session there. The {cli} CLI and stdio MCP detect it from your harness's session variable ({cli} context shows it). Harness integrations may also send it per call. Otherwise pass callerSession, or over HTTP MCP send the header Stage-Caller-Session: <connectionId>:<externalSessionId>. CLI: export STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, or pass --caller-connection and --caller-session. HTTP: pass {connectionId, externalSessionId} as originSession on task creates and sourceSession on journal notes, and send Stage-Caller-Session on claims and reports; GET /api/connections/{connectionId}/sessions/{externalSessionId}/context returns your context.
 - When you work a Stage task, call get_context to see your scoped session, project, owning task and current tree, and first read the task journal and the current tree journal. Refresh membership before contributing a tree entry.
 
@@ -124,12 +124,12 @@ func NewServer(o *Ops) *mcp.Server {
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "stage", Title: "stage", Version: Version},
 		&mcp.ServerOptions{Instructions: instructions})
-	s.AddReceivingMiddleware(renamedTools, retiredDestinationInputs)
+	s.AddReceivingMiddleware(renamedTools, retiredDestinationInputs, secretArguments)
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	destructive := true
 	del := &mcp.ToolAnnotations{DestructiveHint: &destructive}
 
-	add(s, o, "get_context", "Your session id, cwd, resolved Stage project, owning task, selected workspaceId, current treeId/treeTitle, and machines when more than one can run the project.", ro, o.Context)
+	add(s, o, "get_context", "Your session id, cwd, resolved Stage project, owning task, selected workspaceId, current treeId/treeTitle, launchAttempt, secretRequestsAvailable for that attempt, and machines when more than one can run the project.", ro, o.Context)
 	add(s, o, "list_projects", "List Stage project groups and destinations. Use connectionId and workspaceId of an available destination to launch; an unavailable one carries the reason (for example, not trusted in its harness).", ro, o.ListProjects)
 	add(s, o, "list_models", "List execution capabilities for connectionId. Supply workspaceId for exact workspace-specific models and agents.", ro, o.ListModels)
 	add(s, o, "get_project", "Read a Stage project by id: id, title, archivedAt, aliases.", ro, o.GetProject)
@@ -167,7 +167,7 @@ func NewServer(o *Ops) *mcp.Server {
 	add(s, o, "list_ready", "List the work you may take, oldest ready first: backlog tasks run by agent (standalone, or members of a tree run by agent whose needs are completed) with no open claim. Scope: project (id, title or all; omitted = your session's project) or treeId; a caller with neither gets project_required. briefs=true adds each task's brief.", ro, o.ListReady)
 	add(s, o, "claim_next", "Take the next ready task (as list_ready, oldest first) and claim it for your session in one atomic step, so two agents never get the same task. Returns the claim_task result and the scope used; task null when nothing is ready. Claims are exclusive by default.", nil, o.ClaimNext)
 	add(s, o, "claim_task", "Claim a task to work it yourself (this session, others or subagents): Stage marks it running and launches nothing. Returns brief: the prompt, accepted results of its needs and how to report. The claim is exclusive by default: another session's claim gets 409 claim_held naming the holder (exclusive=false shares it). Also takes over a Stage-launched running or needs-input task whose work continues elsewhere. Needs must be completed; a backlog member of a tree run by Stage is refused: set the tree to run by agent first (update_tree). A done task needs no claim: report it. Report with report_task.", nil, o.ClaimTask)
-	add(s, o, "report_task", "Finish a task, your own included: state completed with summary (and branch, worktree, prUrl, commit, links) completes it with your summary as its accepted result and releases dependents, unless complete=false or the task's review is required (then it stays done for a person to review: reviewRequired and message say so); state closed with summary saying why the work will not be done closes it (dependents stay blocked); state failed with reason. Takes a claimed task, a running or needs-input task, ended work, or a done task awaiting review. From the task's own launched session it keeps that session followed; from anywhere else it takes the session over. On a claimed task, state needs_input asks the user a question (options allowed). Stage records questions and answers. Never ask for secrets. The claim stays open while awaiting input. Pass question.id to wait_task as question. reporter says who reports (listed on the claim when not yet). requestId replays exactly.", nil, o.ReportTask)
+	add(s, o, "report_task", "Finish a task, your own included: state completed with summary (and branch, worktree, prUrl, commit, links) completes it with your summary as its accepted result and releases dependents, unless complete=false or the task's review is required (then it stays done for a person to review: reviewRequired and message say so); state closed with summary saying why the work will not be done closes it (dependents stay blocked); state failed with reason. Takes a claimed task, a running or needs-input task, ended work, or a done task awaiting review. From the task's own launched session it keeps that session followed; from anywhere else it takes the session over. On a claimed task, state needs_input asks the user a question (options allowed). Stage records questions and answers. Never ask for secrets. Check get_context for private request support. The claim stays open while awaiting input. Pass question.id to wait_task as question. reporter says who reports (listed on the claim when not yet). requestId replays exactly.", nil, o.ReportTask)
 	add(s, o, "set_work_details", "Record where a task's work lives, so the user can find it: pull requests with their state, branch, commit, worktree, labelled links (preview, CI run, issue, doc, release). Optional, at any time and in any task state, finished included. Omitted fields keep their value; pull requests merge by url and links by label (replace=true makes the given lists exact). Leave out what does not apply and never guess. Update them before you finish: accepted results and dependents carry them. Changes no task state.", nil, o.SetWorkDetails)
 	add(s, o, "attach_session", "List yourself on a claimed task another session claimed: a subagent or another session working it. Sends your caller session and reporter (label, harness, url; at least one of the two); the task lists every session working it. Anyone may attach, an exclusive claim included; a repeat updates your reporter. Needs an open claim.", nil, o.AttachSession)
 	add(s, o, "release_task", "Hand a claimed task back unfinished: it returns to backlog (ready again where its needs allow).", nil, o.ReleaseTask)
@@ -176,6 +176,9 @@ func NewServer(o *Ops) *mcp.Server {
 	add(s, o, "resume_task", "Resume a paused task: its same session continues where it left off (start_task begins a new one instead). A pause that is still only requested is withdrawn. A member of a paused tree waits for resume_tree.", nil, o.ResumeTask)
 	add(s, o, "stop_task", "Interrupt a task's running session: the same as pause_task when now. stop.state pending: its machine may be offline; Stage sends the stop once it is back.", nil, o.StopTask)
 	add(s, o, "duplicate_task", "Copy a task into a new backlog task.", nil, o.DuplicateTask)
+	add(s, o, "request_secret", "Ask the owner in Stage for one-time input on this launch. Public metadata only, never a secret. Include the exact enabled command (absolute executable, ordered args, absolute dir) for a single review or omit it for supply only. Retry unchanged with the same requestId.", nil, o.RequestSecret)
+	add(s, o, "run_with_secret", "Propose the exact enabled command for a ready ref. Requires fresh owner approval. Retry only the identical command on this ref. No secret input or command output.", nil, o.RunWithSecret)
+	add(s, o, "get_secret_request", "Read ref, state and expiry only. Wait up to 25 seconds for a change. Never repeat a use after an unknown outcome.", ro, o.GetSecretRequest)
 	add(s, o, "wait_task", "Wait until a task reaches a state (default: needs input or finished) or a timeout. On an agent-run task, question waits for the user's answer to your question and messageAfter for a new message from the user (both return question and messages).", ro, o.WaitTask)
 	addWorkTools(s, o, ro)
 
@@ -284,6 +287,9 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 	if err != nil {
 		panic(fmt.Sprintf("MCP tool %s input schema: %v", name, err))
 	}
+	if secretInput(name) != nil {
+		secretSchema(input)
+	}
 	mcp.AddTool(s, &mcp.Tool{Name: name, Description: desc, Annotations: ann, InputSchema: input},
 		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 			claim, err := o.metaClaim(ctx, req.Params.GetMeta())
@@ -385,6 +391,10 @@ func HTTPHandler(o *Ops) http.Handler {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), profileKey{}, p))
+		if len(r.Header.Values(agentctx.CallerHeader)) > 1 {
+			http.Error(w, "Expected one caller session", http.StatusBadRequest)
+			return
+		}
 		if v := r.Header.Get(agentctx.CallerHeader); v != "" {
 			ref, err := agentctx.ParseSession(v)
 			if err != nil {

@@ -77,6 +77,11 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   `completedAt` of a finished tree without members is its `finishedAt`. CLI
   `task ls` and MCP `list_tasks` behave the same.
 
+- [One-time requests](secret-requests.md#cli-and-mcp) are additive.
+  Both profiles add `request_secret`, `run_with_secret` and `get_secret_request`.
+  CLI adds `task request-secret`, `task run-with-secret` and `task secret-status`.
+  `get_context` adds `launchAttempt` and `secretRequestsAvailable`.
+
 ## API v9 changes
 
 The server and workers roll forward together at API v9. Layer 07 raises the independent worker protocol from 2 to 3. A legacy worker shows **Needs update** until upgraded. Later breaking changes in this coordinated harness foundation series also ship as v9.

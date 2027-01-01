@@ -266,12 +266,14 @@ type ContextOut struct {
 	ProjectSource string               `json:"projectSource"` // session | "" (unresolved)
 	ProjectError  string               `json:"projectError,omitempty"`
 	// CallerTaskID: the stage task that owns the caller's session.
-	CallerTaskID *int64  `json:"callerTaskId"`
-	BindingID    *int64  `json:"bindingId"`
-	WorkspaceID  string  `json:"workspaceId,omitempty"`
-	TreeID       *int64  `json:"treeId"`
-	TreeTitle    *string `json:"treeTitle"`
-	APIURL       string  `json:"apiUrl"`
+	CallerTaskID            *int64  `json:"callerTaskId"`
+	LaunchAttempt           int     `json:"launchAttempt,omitempty"`
+	SecretRequestsAvailable bool    `json:"secretRequestsAvailable"`
+	BindingID               *int64  `json:"bindingId"`
+	WorkspaceID             string  `json:"workspaceId,omitempty"`
+	TreeID                  *int64  `json:"treeId"`
+	TreeTitle               *string `json:"treeTitle"`
+	APIURL                  string  `json:"apiUrl"`
 	// SessionSource: where session came from (request, argument,
 	// STAGE_CALLER_SESSION or a harness variable such as T3CODE_THREAD_ID).
 	SessionSource string `json:"sessionSource,omitempty"`
@@ -336,6 +338,10 @@ func (o *Ops) Context(ctx context.Context, a CallerArgs) (ContextOut, error) {
 	}
 	if d.Task != nil {
 		out.CallerTaskID = &d.Task.ID
+		out.LaunchAttempt = d.Task.LaunchAttempt
+		if out.LaunchAttempt > 0 {
+			out.SecretRequestsAvailable = o.Client.SecretSupported(ctx, d.Task.ID, out.LaunchAttempt, c.Session)
+		}
 		out.BindingID = d.Task.BindingID
 		out.WorkspaceID = d.Task.WorkspaceID
 		if w := d.Task.Workspace; w != nil && w.Source == "pinned" && w.BindingID > 0 {
