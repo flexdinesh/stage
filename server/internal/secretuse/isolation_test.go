@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ import (
 // The only process launcher in this package is test-only. Both roles use
 // the same pinned scratch image. No host workspace or Docker socket mounts.
 type sandbox struct {
-	image, platform string
+	image, platform, host, home string
 }
 
 func buildSandbox(t *testing.T) sandbox {
@@ -29,6 +30,11 @@ func buildSandbox(t *testing.T) sandbox {
 	}
 	if platform != "linux/"+runtime.GOARCH {
 		t.Fatal("native Docker required")
+	}
+	endpoint, err := exec.CommandContext(t.Context(), "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
+	host := strings.TrimSpace(string(endpoint))
+	if err != nil || !strings.HasPrefix(host, "unix:///") {
+		t.Fatal("local Docker socket required")
 	}
 	dir := t.TempDir()
 	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", filepath.Join(dir, "probe"), "./testdata/probe.go")
@@ -54,22 +60,87 @@ func buildSandbox(t *testing.T) sandbox {
 	if !strings.HasPrefix(id, "sha256:") {
 		t.Fatal("missing image ID")
 	}
-	return sandbox{image: id, platform: platform}
+	return sandbox{image: id, platform: platform, host: host, home: t.TempDir()}
 }
 
-func (s sandbox) process(ctx context.Context, role string) *exec.Cmd {
-	name := "stage-secret-proof-" + strings.ToLower(rand.Text())
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--name", name, "--platform", s.platform,
-		"--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--user=65534:65534",
-		"--security-opt=no-new-privileges", "--pids-limit=32", "--memory=64m", "--ulimit=core=0",
-		"--log-driver=none", "--workdir=/", "-i", s.image, "/probe", role)
-	cmd.Cancel = func() error {
-		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return exec.CommandContext(stop, "docker", "rm", "-f", name).Run()
-	}
-	cmd.WaitDelay = 5 * time.Second
+func (s sandbox) docker(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	// No inherited proxy settings, user config, credentials or remote context.
+	cmd.Env = []string{"DOCKER_HOST=" + s.host, "HOME=" + s.home}
+	cmd.WaitDelay = 2 * time.Second
 	return cmd
+}
+
+func (s sandbox) create(ctx context.Context, role string) *exec.Cmd {
+	return s.docker(ctx, "create", "--platform", s.platform, "--pull=never",
+		"--network=none", "--ipc=none", "--read-only", "--cap-drop=ALL", "--user=65534:65534",
+		"--security-opt=no-new-privileges", "--pids-limit=32", "--memory=64m", "--ulimit=core=0",
+		"--log-driver=none", "--workdir=/", "--hostname=proof", "--env=HOME=/", "--env=HOSTNAME=proof",
+		"--env=PATH=/", "-i", s.image, "/probe", role)
+}
+
+// Finish creation independently of caller cancellation. No process or
+// input until we have the immutable ID for inspection, start and removal.
+func (s sandbox) container(role string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := s.create(ctx, role).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (s sandbox) remove(id string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return s.docker(ctx, "rm", "-f", id).Run() == nil
+}
+
+// Check the daemon's effective config, including the resolved entrypoint.
+// The image contains only /probe. No writable workspace or external input.
+func (s sandbox) verified(ctx context.Context, id string, c Command) bool {
+	var spec struct {
+		ID, Image, Path, LogPath string
+		Args                     []string
+		Mounts                   []json.RawMessage
+		State                    struct{ Status string }
+		Config                   struct {
+			User, WorkingDir, Hostname string
+			Env                        []string
+			Tty, OpenStdin             bool
+		}
+		HostConfig struct {
+			NetworkMode, IpcMode, PidMode string
+			Privileged, ReadonlyRootfs    bool
+			CapAdd, CapDrop, SecurityOpt  []string
+			Memory, PidsLimit             int64
+			Tmpfs                         map[string]string
+			LogConfig                     struct{ Type string }
+			Ulimits                       []struct {
+				Name       string
+				Hard, Soft int64
+			}
+		}
+	}
+	out, err := s.docker(ctx, "container", "inspect", "--format", "{{json .}}", id).Output()
+	if err != nil || json.Unmarshal(out, &spec) != nil {
+		return false
+	}
+	cfg, host := spec.Config, spec.HostConfig
+	slices.Sort(cfg.Env)
+	return spec.ID == id && spec.Image == s.image && spec.State.Status == "created" &&
+		spec.Path == c.Executable && slices.Equal(spec.Args, c.Args) && cfg.WorkingDir == c.Dir &&
+		cfg.User == "65534:65534" && !cfg.Tty && cfg.OpenStdin && cfg.Hostname == "proof" &&
+		slices.Equal(cfg.Env, []string{"HOME=/", "HOSTNAME=proof", "PATH=/"}) &&
+		host.NetworkMode == "none" && host.IpcMode == "none" && host.PidMode == "" &&
+		!host.Privileged && host.ReadonlyRootfs && len(spec.Mounts) == 0 && len(host.Tmpfs) == 0 &&
+		len(host.CapAdd) == 0 && slices.Equal(host.CapDrop, []string{"ALL"}) &&
+		slices.Equal(host.SecurityOpt, []string{"no-new-privileges"}) &&
+		host.Memory == 64<<20 && host.PidsLimit == 32 &&
+		host.LogConfig.Type == "none" && spec.LogPath == "" &&
+		len(host.Ulimits) == 1 && host.Ulimits[0].Name == "core" &&
+		host.Ulimits[0].Hard == 0 && host.Ulimits[0].Soft == 0
 }
 
 func (s sandbox) SandboxID() string { return s.image }
@@ -79,23 +150,66 @@ func (s sandbox) Accepts(c Command) bool {
 }
 
 func (s sandbox) Run(ctx context.Context, c Command, input io.Reader) State {
-	if !s.Accepts(c) {
+	if ctx.Err() != nil || !s.Accepts(c) {
 		return Failed
 	}
-	proc := s.process(ctx, c.Args[0])
+	return s.deliver(ctx, s.container("consume"), command(), input)
+}
+
+func (s sandbox) deliver(ctx context.Context, id string, c Command, input io.Reader) (result State) {
+	if id == "" {
+		return Failed
+	}
+	defer func() {
+		if !s.remove(id) {
+			result = Unknown
+		}
+	}()
+	if !s.verified(ctx, id, c) || ctx.Err() != nil {
+		return Failed
+	}
+	proc := s.docker(ctx, "start", "-ai", id)
 	proc.Stdin = input
 	// nil Stdout and Stderr go to the null device. Never call Output here.
-	if err := proc.Run(); err != nil {
+	err := proc.Run()
+	if ctx.Err() != nil {
 		return Unknown
 	}
-	return Succeeded
+	// A client error alone says nothing about whether the probe ran.
+	state, inspectErr := s.docker(ctx, "container", "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", id).Output()
+	if inspectErr != nil {
+		return Unknown
+	}
+	switch strings.TrimSpace(string(state)) {
+	case "exited 0":
+		if err == nil {
+			return Succeeded
+		}
+	case "exited 9":
+		return Failed
+	}
+	return Unknown
 }
 
 func TestIsolatedDelivery(t *testing.T) {
 	s := buildSandbox(t)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	proc := s.process(ctx, "agent")
+	id := s.container("agent")
+	if id == "" {
+		t.Fatal("create agent")
+	}
+	defer func() {
+		if !s.remove(id) {
+			t.Error("remove agent")
+		}
+	}()
+	if !s.verified(ctx, id, Command{Executable: "/probe", Args: []string{"agent"}, Dir: "/"}) {
+		t.Fatal("unverified agent sandbox")
+	}
+	proc := s.docker(ctx, "start", "-ai", id)
+	var stderr bytes.Buffer
+	proc.Stderr = &stderr
 	stdin, err := proc.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +294,117 @@ func TestIsolatedDelivery(t *testing.T) {
 	if err = proc.Wait(); err != nil {
 		t.Fatal("agent rejected receipt", err)
 	}
-	if strings.Contains(transcript.String(), sample) {
+	if strings.Contains(transcript.String(), sample) || strings.Contains(stderr.String(), sample) {
 		t.Fatal("input escaped into agent transcript")
+	}
+}
+
+func TestProbeCommand(t *testing.T) {
+	s := sandbox{image: "immutable"}
+	for _, changed := range []Command{
+		{Executable: "/proc/self/exe", Args: []string{"consume"}, Dir: "/"},
+		{Executable: "/probe", Args: []string{"consume", ""}, Dir: "/"},
+		{Executable: "/probe", Args: []string{"con", "sume"}, Dir: "/"},
+		{Executable: "/probe", Args: []string{"fail"}, Dir: "/"},
+		{Executable: "/probe", Args: []string{"consume"}, Dir: "/tmp"},
+	} {
+		input := strings.NewReader("unread")
+		if s.Accepts(changed) || s.Run(t.Context(), changed, input) != Failed || input.Len() != 6 {
+			t.Fatal("unreviewed command accepted")
+		}
+	}
+}
+
+func TestIsolatedFailures(t *testing.T) {
+	s := buildSandbox(t)
+	sample := rand.Text()[:16] + rand.Text()[:16]
+	line := sample + sample + "\n"
+	t.Setenv("PROOF_PARENT", sample)
+	if slices.Contains(s.docker(t.Context(), "start").Environ(), "PROOF_PARENT="+sample) {
+		t.Fatal("client inherited caller environment")
+	}
+	for name, flag := range map[string]string{
+		"symlink":     "",
+		"argv":        "",
+		"writable":    "--read-only=false",
+		"mutable":     "--tmpfs=/work",
+		"environment": "--env=UNREVIEWED=example",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			create := s.create(ctx, "consume")
+			switch name {
+			case "symlink":
+				create.Args[len(create.Args)-2] = "/proc/self/exe"
+			case "argv":
+				create.Args = append(create.Args, "")
+			default:
+				create.Args = slices.Insert(create.Args, slices.Index(create.Args, s.image), flag)
+			}
+			out, err := create.Output()
+			if err != nil {
+				t.Fatal("create altered sandbox")
+			}
+			input := strings.NewReader(line)
+			if s.deliver(ctx, strings.TrimSpace(string(out)), command(), input) != Failed || input.Len() != len(line) {
+				t.Fatal("input released to altered sandbox")
+			}
+		})
+	}
+	t.Run("exit", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		c := command()
+		c.Args[0] = "fail"
+		if s.deliver(ctx, s.container("fail"), c, strings.NewReader(line)) != Failed {
+			t.Fatal("lost confirmed probe failure")
+		}
+	})
+	for _, name := range []string{"cancel", "timeout"} {
+		t.Run(name, func(t *testing.T) {
+			limit := 15 * time.Second
+			if name == "timeout" {
+				limit = 5 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
+			defer cancel()
+			id := s.container("hang")
+			if id == "" {
+				t.Fatal("create hanging consumer")
+			}
+			c := command()
+			c.Args[0] = "hang"
+			done := make(chan State, 1)
+			go func() { done <- s.deliver(ctx, id, c, strings.NewReader(line)) }()
+			// Require a live second process before interrupting the client.
+			ready := false
+			for ctx.Err() == nil {
+				top, err := s.docker(ctx, "top", id, "-eo", "pid,comm").Output()
+				if err == nil && bytes.Count(top, []byte("probe")) == 2 {
+					ready = true
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			// The child starts only after the parent echoed on both streams.
+			// The none driver can reject logs outright. Check both channels
+			// without printing Docker diagnostics or the canary.
+			if ready && name == "cancel" {
+				logs, _ := s.docker(ctx, "logs", id).CombinedOutput()
+				metadata, err := s.docker(ctx, "container", "inspect", id).Output()
+				if err != nil || bytes.Contains(logs, []byte(sample)) || bytes.Contains(metadata, []byte(sample)) {
+					t.Error("could not confirm clean container metadata and logs")
+				}
+				cancel()
+			}
+			if got := <-done; !ready || got != Unknown || ctx.Err() == nil || (name == "cancel" && ctx.Err() != context.Canceled) {
+				t.Fatal("did not interrupt a running process tree")
+			}
+			out, err := s.docker(t.Context(), "ps", "-aq", "--filter", "id="+id).Output()
+			if err != nil || len(out) != 0 {
+				t.Fatal("container survived interruption")
+			}
+		})
 	}
 }
