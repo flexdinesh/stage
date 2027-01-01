@@ -118,8 +118,10 @@ func TestIsolatedDelivery(t *testing.T) {
 	// caller metadata, approvals or input. The owner stays in the parent.
 	bound := scope()
 	bound.Session.ExternalSessionID = rand.Text()
+	bound.ExecutionID = rand.Text()
 	bound.Sandbox = s.image
-	a, o, err := Bind(ctx, bound, s)
+	attach, o := prepare(t, ctx, func() (Scope, bool) { return bound, true }, s)
+	a, err := attach(ctx, root(bound))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +147,7 @@ func TestIsolatedDelivery(t *testing.T) {
 		if err != nil || pending.State != want {
 			t.Fatal("unexpected request state", err)
 		}
-		v := review(t, o)
+		v := review(t, *o)
 		if v.Scope != bound || v.Receipt != pending || v.Key != "example" || !same(v.Command, call.Command) {
 			t.Fatal("review differs from request")
 		}

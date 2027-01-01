@@ -298,6 +298,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 		}
 	}
 	return execution.Capabilities{
+		SecretRequests: execution.Availability{Reason: "Claude Code shares hook settings across launches."},
 		Operations: map[execution.Op]execution.Availability{
 			execution.OpLaunch: available, execution.OpStop: available, execution.OpReply: available, execution.OpImages: a.images(),
 			execution.OpAttention:       available,

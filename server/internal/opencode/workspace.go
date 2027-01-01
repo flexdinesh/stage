@@ -232,6 +232,7 @@ func features(contract serverContract) execution.Capabilities {
 		ops[execution.OpDirectoryBrowse] = available
 	}
 	return execution.Capabilities{Operations: ops, ModeLabel: "Agent", Options: launchOptions(),
+		SecretRequests:   execution.Availability{Reason: "OpenCode reserves session and message IDs without a private run channel."},
 		Actions:          append(sessionActions(contract), projectActions(contract)...),
 		WorkspaceSources: []execution.WorkspaceSource{folderSource(contract.location)}}
 }

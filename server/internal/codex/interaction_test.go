@@ -12,6 +12,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/codex/codextest"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/secretuse"
 )
 
 // launched starts a thread through the adapter, as a Stage launch does
@@ -68,6 +69,31 @@ func requests(t *testing.T, r rig, ref execution.SessionRef, count int) []execut
 		return len(out) == count
 	})
 	return out
+}
+
+func TestApprovalWatchCannotGrantSecretRequests(t *testing.T) {
+	r := newRig(t)
+	ref := launched(t, r)
+	t.Setenv("CODEX_THREAD_ID", ref.ExternalSessionID)
+	// A replayed tool request can contain every public attribution field.
+	// Follow it with an ordinary approval as a barrier on the same stream.
+	r.srv.Request(ref.ExternalSessionID, "item/tool/call", map[string]any{
+		"itemId": "tool", "tool": "request_secret",
+		"arguments": map[string]any{"taskId": 2, "callerSession": ref, "root": true,
+			"Stage-Caller-Session": "4:" + ref.ExternalSessionID},
+	})
+	r.srv.Request(ref.ExternalSessionID, "item/commandExecution/requestApproval", commandApproval())
+	track(t, r, ref)
+	if got := requests(t, r, ref, 1); got[0].ID != "exec-1" || len(r.srv.Answers()) != 0 {
+		t.Fatal("unexpected tool dispatch through the approval watch")
+	}
+	c, err := r.adapter.Features(t.Context())
+	if err != nil || !c.Operations[execution.OpLaunch].Available || c.SecretRequests.Available || c.SecretRequests.Reason == "" {
+		t.Fatal("unexpected private launch availability", err)
+	}
+	if _, ok := execution.As[secretuse.RequestSource](r.adapter); ok {
+		t.Fatal("approval subscription granted private launch access")
+	}
 }
 
 func TestTrackedApprovalsReplayAndKeepTheTurn(t *testing.T) {
