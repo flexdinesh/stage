@@ -28,6 +28,8 @@ export interface ComboboxOption {
   aside?: string | undefined;
   /** What `aside` means, for screen readers (e.g. "last task 2h ago"). */
   asideLabel?: string | undefined;
+  /** Art at the row's very end, in the list only (e.g. the marks of the harnesses a machine runs). */
+  marks?: ReactNode;
   /** Listed but not choosable (e.g. a saved value the harness no longer offers). */
   disabled?: boolean | undefined;
   /** Plain line under the detail saying why a disabled option can't be chosen. */

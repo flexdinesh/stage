@@ -505,7 +505,7 @@ function StatePanel({ task, notes, className }: { task: TaskDetail; notes: reado
 
 const WORKSPACE_SOURCE = { pinned: "pinned at launch", chosen: "selected", primary: "primary" };
 
-/** `onChooseHarness`: opens Edit, whose Connection field takes focus first. */
+/** `onChooseHarness`: opens Edit, whose Machine field takes focus first. */
 function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarness: () => void }) {
   const workspace = task.workspace;
   const creation = task.events.find((event) => event.fromState === null);

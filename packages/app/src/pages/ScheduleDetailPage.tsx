@@ -250,7 +250,7 @@ function WhenPanel({ schedule: s }: { schedule: ScheduleDetail }) {
   );
 }
 
-/** `onChooseHarness`: opens Edit, whose Connection field takes focus first. */
+/** `onChooseHarness`: opens Edit, whose Machine field takes focus first. */
 function ConfigPanel({ schedule: s, onChooseHarness }: { schedule: ScheduleDetail; onChooseHarness: () => void }) {
   const harnesses = useHarnesses();
   const [machine] = useConnectionMachines()(s.connectionId === null ? [] : [s.connectionId]);

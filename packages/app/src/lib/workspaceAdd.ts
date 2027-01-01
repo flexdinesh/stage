@@ -11,7 +11,7 @@ export interface CapabilityRead {
   error: unknown;
 }
 
-/** A connection in the Connection picker: whether it can add a workspace now, and the harness's reason when not. */
+/** A connection the Machine and Harness pickers offer: whether it can add a workspace now, and the harness's reason when not. */
 export interface AddConnection {
   connection: HarnessConnection;
   available: boolean;
@@ -29,7 +29,7 @@ export function addConnection(connection: HarnessConnection, read: CapabilityRea
   if (!connection.configured) return off("Not connected.");
   if (read.data === undefined) {
     if (read.error == null) return off("Checking…", true);
-    return off(read.error instanceof Error && read.error.message !== "" ? read.error.message : "Couldn’t read what this connection supports.");
+    return off(read.error instanceof Error && read.error.message !== "" ? read.error.message : "Couldn’t read what this harness supports.");
   }
   const op = read.data.operations.workspaceAdd;
   if (op?.available !== true) return off(op?.reason || "This harness can’t add workspaces from Stage.");

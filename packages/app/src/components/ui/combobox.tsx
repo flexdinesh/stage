@@ -461,7 +461,7 @@ export function Combobox({
                 <span className={cx("min-w-0 truncate", o.disabled === true ? "text-muted" : "text-fg")}>
                   <Highlight text={o.label} range={o.labelMatch} />
                 </span>
-                {o.chip === undefined && o.tag === undefined && o.aside === undefined ? null : (
+                {o.chip === undefined && o.tag === undefined && o.aside === undefined && o.marks === undefined ? null : (
                   // Shrinks well before the label, so a long tag truncates instead of the label.
                   <span className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
                     {o.chip === undefined ? null : <Chip tone={o.chipTone ?? "plain"} className="shrink-0">{o.chip}</Chip>}
@@ -481,6 +481,7 @@ export function Combobox({
                         )}
                       </span>
                     )}
+                    {o.marks === undefined ? null : <span className="flex shrink-0 items-center gap-1">{o.marks}</span>}
                   </span>
                 )}
               </span>

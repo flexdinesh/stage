@@ -1,6 +1,7 @@
 // Request bodies the task form (components/TaskForm.tsx) saves: a new task, a task edit, or a schedule.
-import type { CreateScheduleRequest, CreateTaskRequest, Destination, ExecutionConfig, Review, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Visibility, Workspace, WorkspaceInventory } from "../api/types.ts";
+import type { CreateScheduleRequest, CreateTaskRequest, Destination, ExecutionConfig, Harness, Review, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Visibility, Workspace, WorkspaceInventory } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
+import type { TargetConnection } from "./runTarget.ts";
 import { buildCron, parseCron } from "./schedules.ts";
 import { taskEditBaseline, taskEditChanges } from "./tasks.ts";
 
@@ -143,20 +144,61 @@ export function startingConnection(s: {
   return fallBack(rest.reduce((best, id) => (recency(id, projectId) > recency(best, projectId) ? id : best), first));
 }
 
-/** The Workspace line after changing connection when the new one does not list the chosen workspace. */
-export const noMatchingWorkspace = (machine: string) => `No matching workspace on ${machine}. Choose one.`;
+/** The harness after picking a machine (`kinds`: what it runs, in list order): the one in hand, else the last used there, else the first. */
+export function machineHarness(kinds: readonly Harness[], inHand: Harness | null, lastThere: Harness | undefined): Harness | undefined {
+  return [inHand, lastThere].find((kind) => kind != null && kinds.includes(kind)) ?? kinds[0];
+}
 
-/** The Connection hint when a new form opened on another connection than the last used (or default) one. */
+/**
+ * The connection an Auto choice reads its workspace and models from, among those running the harness: one that runs
+ * now and has the project (`candidates`), the `current` one first.
+ */
+export function autoHome<T extends TargetConnection>(s: {
+  harness: Harness;
+  choices: readonly T[];
+  runnable: (c: T) => boolean;
+  candidates: readonly number[];
+  current: number | null;
+}): number | null {
+  const on = s.choices.filter((c) => c.harness === s.harness);
+  const online = on.filter(s.runnable);
+  const pool = online.length > 0 ? online : on;
+  const having = pool.filter((c) => s.candidates.includes(c.id));
+  const best = having.length > 0 ? having : pool;
+  return (best.find((c) => c.id === s.current) ?? best[0])?.id ?? null;
+}
+
+/** The Workspace line after changing machine or harness when the new one does not list the chosen workspace (null: Auto). */
+export const noMatchingWorkspace = (machine: string | null) => `No matching workspace${machine === null ? "" : ` on ${machine}`}. Choose one.`;
+
+/** The Workspace line when a new form opened on another machine or harness than the last used (or default) one. */
 export const fallbackHint = (project: string | undefined, from: string, to: string) =>
   `No ${project === undefined ? "project" : project} workspace on ${from}. Using ${to}.`;
 
 /** Preference storage key for the destination of the last work created on this device. */
 export const LAST_DESTINATION_KEY = "stage-last-task-destination";
 
-/** The destination a new form opens on: the last one used on this device. Null connection: no harness yet. */
+/** The destination a new form opens on: the last one used on this device. Work saved with no harness yet leaves it. */
 export interface LastDestination {
-  connectionId: number | null;
+  connectionId: number;
+  /** Stage picked the machine: the connection gives the harness and workspace. */
+  auto: boolean;
   workspace: WorkspaceIdentity | null;
+  /** The harness last used on each machine, by machine id. */
+  harnesses: Record<string, Harness>;
+}
+
+/** The last destination after creating work on `connection`. Auto names no machine, so it leaves their harnesses. */
+export function rememberDestination(before: LastDestination | null, made: {
+  connection: TargetConnection;
+  auto: boolean;
+  workspace: WorkspaceIdentity | null;
+}): LastDestination {
+  const { id, machineId, harness } = made.connection;
+  return {
+    connectionId: id, auto: made.auto, workspace: made.workspace,
+    harnesses: { ...before?.harnesses, ...(made.auto ? {} : { [machineId]: harness }) },
+  };
 }
 
 function parseIdentity(v: unknown): WorkspaceIdentity | null {
@@ -170,7 +212,12 @@ function parseIdentity(v: unknown): WorkspaceIdentity | null {
   return { identityKey, title, remote, groupProjectId };
 }
 
-/** Null when unset or unreadable. */
+function parseHarnesses(v: unknown): Record<string, Harness> {
+  if (typeof v !== "object" || v === null) return {};
+  return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string"));
+}
+
+/** Null when unset or unreadable. Values saved before `auto` and `harnesses` read as without them. */
 export function parseLastDestination(raw: string | null): LastDestination | null {
   if (raw === null) return null;
   let v: unknown;
@@ -181,27 +228,34 @@ export function parseLastDestination(raw: string | null): LastDestination | null
   }
   if (typeof v !== "object" || v === null || !("connectionId" in v)) return null;
   const connectionId = v.connectionId;
-  if (connectionId === null) return { connectionId: null, workspace: null };
   if (typeof connectionId !== "number" || !Number.isInteger(connectionId)) return null;
-  return { connectionId, workspace: parseIdentity("workspace" in v ? v.workspace : null) };
+  return {
+    connectionId,
+    auto: "auto" in v && v.auto === true,
+    workspace: parseIdentity("workspace" in v ? v.workspace : null),
+    harnesses: parseHarnesses("harnesses" in v ? v.harnesses : null),
+  };
 }
 
 /** The Workspace line of a task with no harness yet: Stage won't launch it, but any agent can claim it. */
-export const NO_HARNESS_TASK_LINE = "Any agent can claim it. Choose a harness and workspace to let Stage run it.";
+export const NO_HARNESS_TASK_LINE = "Any agent can claim it. Choose a machine to let Stage run it.";
 /** The Workspace line of a schedule with no harness yet: it saves paused. */
-export const NO_HARNESS_SCHEDULE_LINE = "Saves paused. Choose a harness and workspace to resume.";
+export const NO_HARNESS_SCHEDULE_LINE = "Saves paused. Choose a machine to resume.";
 /** The Workspace line of a schedule run by agent with no harness: it needs none. */
-export const NO_HARNESS_AGENT_SCHEDULE_LINE = "Each run waits for an agent to claim it. A harness and workspace are optional.";
+export const NO_HARNESS_AGENT_SCHEDULE_LINE = "Each run waits for an agent to claim it. A machine is optional.";
 
 /**
  * The one line always kept under an editable Workspace field, so the form never moves: the destination status, else
- * what is still being read (`pending`: shown as a bar, the text for screen readers), else the path (set in mono), else what is missing. With no harness yet the line says what that
- * means for a task, or for a schedule (`repeat`).
+ * what is still being read (`pending`: shown as a bar, the text for screen readers), else a note on the machine, else
+ * the path (set in mono), else what is missing. With no harness yet the line says what that means for a task, or for a
+ * schedule (`repeat`).
  */
 export function workspaceLine(s: {
   status: string | null;
   /** The destination's workspaces are still being read. */
   loading: boolean;
+  /** What matters more than the path: where the form opened, or what Auto, an offline or an overloaded machine means. */
+  note?: string | null;
   path: string | null;
   checkingLaunch: boolean;
   backlogNeedsWorkspace: boolean;
@@ -212,6 +266,7 @@ export function workspaceLine(s: {
   if (s.status !== null) return { text: s.status, isPath: false };
   if (s.loading) return { text: "Loading workspaces", isPath: false, pending: true };
   if (s.checkingLaunch) return { text: "Checking launch support", isPath: false, pending: true };
+  if (s.note != null) return { text: s.note, isPath: false };
   if (s.path !== null) return { text: s.path, isPath: true };
   if (!s.hasConnection) {
     const text = s.repeat === undefined ? NO_HARNESS_TASK_LINE : s.repeat === "agent" ? NO_HARNESS_AGENT_SCHEDULE_LINE : NO_HARNESS_SCHEDULE_LINE;

@@ -8,9 +8,10 @@ import type { AddedWorkspace, HarnessConnection, Machine } from "../api/types.ts
 import type { SetupValues } from "../lib/connectionSetup.ts";
 import {
   addConnection, addFailure, addRequest, canSubmit, mintRequestId, nextRequestKey, pickSource, requestSignature,
-  sourceControl, sourceFields, type AddConnection, type RequestKey,
+  sourceControl, sourceFields, type RequestKey,
 } from "../lib/workspaceAdd.ts";
 import { MACHINES_PATH } from "../lib/machinePages.ts";
+import { distinctLabel } from "../lib/projectGroups.ts";
 import { configuresConnection } from "../lib/sharing.ts";
 import { useApi } from "../platform/context.tsx";
 import { SetupInputs } from "./DeclaredActions.tsx";
@@ -18,7 +19,7 @@ import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { MachineIcon } from "./MachineLabel.tsx";
 import { ConnectionLabel, HarnessMark } from "./HarnessMark.tsx";
 import {
-  Alert, Button, Checkbox, ChoiceRow, Combobox, Drawer, ErrorText, Field, FieldGroup, Hint, Muted, Segmented, Skeleton, SkeletonBar, TextLink,
+  Alert, Button, Checkbox, ChoiceRow, Combobox, Drawer, ErrorText, Field, FieldGroup, Hint, Muted, Segmented, Skeleton, SkeletonBar, TextLink, type ComboboxOption,
 } from "./ui.tsx";
 
 const NO_CONNECTIONS: readonly HarnessConnection[] = [];
@@ -68,6 +69,11 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
     setValues({});
     setConfirmed(false);
   };
+  const chooseConnection = (id: number) => {
+    setChosenConnection(id);
+    setChosenSource(null);
+    reset();
+  };
   return {
     harnesses,
     options,
@@ -85,10 +91,12 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
     machineOf,
     connectionName,
     harnessName: current === undefined ? "the harness" : harnesses.kindName(current.connection.harness),
-    chooseConnection(id: number) {
-      setChosenConnection(id);
-      setChosenSource(null);
-      reset();
+    chooseConnection,
+    /** Keeps the chosen harness when it can add workspaces there too. */
+    chooseMachine(machineId: number) {
+      const able = options.filter((o) => o.available && o.connection.machineId === machineId);
+      const next = able.find((o) => o.connection.harness === current?.connection.harness) ?? able[0];
+      if (next !== undefined) chooseConnection(next.connection.id);
     },
     chooseSource(id: string) {
       setChosenSource(id);
@@ -115,18 +123,30 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
 
 export type WorkspaceAdd = ReturnType<typeof useWorkspaceAdd>;
 
-function connectionOption(add: WorkspaceAdd, o: AddConnection) {
-  const c = o.connection;
-  const machine = add.machineOf(c);
-  return {
-    value: String(c.id),
-    label: add.harnesses.kindName(c.harness),
-    tag: machine.label,
-    tagIcon: <MachineIcon look={machine} />,
-    icon: <HarnessMark kind={c.harness} size={14} label={false} />,
-    detail: o.available ? c.label || undefined : o.reason ?? undefined,
-    disabled: !o.available,
-  };
+/** The machines with a connection that runs now; one whose harnesses can't add a workspace says why and can't be picked. */
+function machineOptions(add: WorkspaceAdd): ComboboxOption[] {
+  return add.options.filter((o, i) => add.options.findIndex((p) => p.connection.machineId === o.connection.machineId) === i).map(({ connection }) => {
+    const here = add.options.filter((o) => o.connection.machineId === connection.machineId);
+    const machine = add.machineOf(connection);
+    const able = here.some((o) => o.available);
+    return {
+      value: String(connection.machineId), label: machine.label, icon: <MachineIcon look={machine} />,
+      marks: here.map((o) => <HarnessMark key={o.connection.id} kind={o.connection.harness} />),
+      detail: able ? undefined : here[0]?.reason ?? undefined, disabled: !able,
+    };
+  });
+}
+
+/** The harnesses on the chosen machine. */
+function harnessOptions(add: WorkspaceAdd): ComboboxOption[] {
+  return add.options.filter((o) => o.connection.machineId === add.current?.connection.machineId).map((o) => {
+    const c = o.connection;
+    const name = add.harnesses.kindName(c.harness);
+    return {
+      value: String(c.id), label: name, icon: <HarnessMark kind={c.harness} size={14} label={false} />,
+      detail: o.available ? distinctLabel(c.label, name, add.machineOf(c).label) : o.reason ?? undefined, disabled: !o.available,
+    };
+  });
 }
 
 /** Nothing can add a workspace: each connection's reason, and the way to Settings. */
@@ -140,7 +160,7 @@ function NoCapableConnection({ add, fixed }: { add: WorkspaceAdd; fixed: boolean
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="text-small">{fixed ? `${add.harnessName} can’t add workspaces from Stage.` : "No connection can add workspaces from Stage yet."}</p>
+      <p className="text-small">{fixed ? `${add.harnessName} can’t add workspaces from Stage.` : "No harness can add workspaces from Stage yet."}</p>
       <ul className="flex min-w-0 flex-col divide-y divide-line border-y border-line">
         {add.options.map((o) => (
           <li key={o.connection.id} className="flex min-w-0 flex-col gap-0.5 py-2">
@@ -157,7 +177,7 @@ function NoCapableConnection({ add, fixed }: { add: WorkspaceAdd; fixed: boolean
 }
 
 /**
- * The fields, in order: Connection (unless fixed), Source (when the harness declares more than one), the source's
+ * The fields, in order: Machine and Harness (unless fixed), Source (when the harness declares more than one), the source's
  * input, its confirmation, then the request's progress or failure. The caller places the Add and Cancel buttons.
  */
 export function AddWorkspaceFields({ add, fixed, nested = false, onRetry }: {
@@ -174,7 +194,7 @@ export function AddWorkspaceFields({ add, fixed, nested = false, onRetry }: {
   const failure = add.failure;
   if (!add.capable) {
     if (add.checking) return (
-      <Skeleton label="Checking which connections can add workspaces" className="flex flex-col gap-2">
+      <Skeleton label="Checking which harnesses can add workspaces" className="flex flex-col gap-2">
         <SkeletonBar className="h-2.5 w-20" />
         <SkeletonBar className="h-control w-full" />
       </Skeleton>
@@ -184,14 +204,22 @@ export function AddWorkspaceFields({ add, fixed, nested = false, onRetry }: {
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
       {fixed ? null : (
-        <Field label="Connection">
-          {(id) => (
-            <Combobox id={id} listLabel="Connections" autoFocus searchable={false} showTag disabled={pending}
-              value={add.current === undefined ? "" : String(add.current.connection.id)}
-              options={add.options.map((o) => connectionOption(add, o))}
-              onChange={(next) => add.chooseConnection(Number(next))} />
-          )}
-        </Field>
+        <div className="grid min-w-0 grid-cols-2 gap-3">
+          <Field label="Machine">
+            {(id) => (
+              <Combobox id={id} listLabel="Machines" autoFocus searchable={false} disabled={pending}
+                value={add.current === undefined ? "" : String(add.current.connection.machineId)}
+                options={machineOptions(add)} onChange={(next) => add.chooseMachine(Number(next))} />
+            )}
+          </Field>
+          <Field label="Harness">
+            {(id) => (
+              <Combobox id={id} listLabel="Harnesses" searchable={false} disabled={pending}
+                value={add.current === undefined ? "" : String(add.current.connection.id)}
+                options={harnessOptions(add)} onChange={(next) => add.chooseConnection(Number(next))} />
+            )}
+          </Field>
+        </div>
       )}
       {control === "segmented" ? (
         // Phone: harness labels run long, so the joined buttons become the dropdown below rather than clip.
