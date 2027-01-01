@@ -96,7 +96,7 @@ shell = "scripts/bounded.sh sh -c -o errexit"
 run = '''
 platform=$(scripts/platform.sh docker)
 cd server
-STAGE_PROOF_PLATFORM="$platform" go test -race -count=1 -v ./internal/secretuse
+STAGE_PROOF_PLATFORM="$platform" go test -race -count=1 -v ./internal/secretuse/...
 '''
 
 [tasks."check:go"]

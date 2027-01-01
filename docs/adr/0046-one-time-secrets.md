@@ -96,6 +96,74 @@ encode input in side effects, timing or its exit status. Restrict consumers,
 egress and attempts. No arbitrary program has a universal non-disclosure
 guarantee.
 
+### Independent owner verification
+
+**Activation BLOCKER.** No shipped Stage deployment has a trusted enrollment
+path. Only isolated tests provision `server/internal/secretuse/ownerproof`.
+There is no registrar, protected trust configuration, production verifier
+instance or enrollment route. Keep secret entry and use disabled everywhere,
+including personal mode, desktop, CLI, MCP and the owner socket.
+
+Enrollment requires a registrar and review device outside the agent's OS
+and browser authority, plus a server the agent cannot modify. The registrar
+must independently identify the person and their installation, team and
+immutable account ID, supervise a verified single-device WebAuthn registration
+at the canonical HTTPS origin, and verify possession. Use a fresh opaque
+user handle and a credential unique to that owner. Never accept an arbitrary
+public key from a logged-in session. The registrar signs the Go
+`json.Marshal(Enrollment)` bytes with Ed25519ctx and context
+`stage/vault/owner-enrollment/v1`. This covers the pin, handle, credential
+ID, COSE public key and initial signature counter.
+
+Provision the registrar public key and expected `Pin` independently in
+agent-inaccessible, rollback-resistant deployment state. `New` requires
+the signature and matching installation, exact origin, team, account and
+generation. Recovery requires the same independent identity check. Revoke
+the verifier and pending decisions, advance the protected generation, then
+register a new credential. Refuse stale generations after restore. Losing
+that authority leaves verification disabled. Account reset, same-user
+files, owner control, a session or an agent credential cannot replace it.
+
+Use one verifier per active enrollment. Both calls require trusted server
+facts from the claimed shared installation, a current browser credential,
+the exact public Origin, live work and destination rights, and the human
+initiator from `Attempt.LiveIdentity()`. Keep the shared Host and origin
+checks. Resolve the current project, attempt, connection, session, machine
+registration and sandbox from the trusted binding. Never take these facts
+or a transaction snapshot from the assertion submitter.
+
+- `Begin` stores a private copy of the entire review, including scope,
+  request, expiry, key, reason, decision, executable, ordered arguments and
+  directory, alongside the decision revision, operation, saved entry ID
+  and version, machine ID, verified `db.SecretRun` and random challenge.
+  The review device must display the scope and action faithfully.
+  WebAuthn alone cannot attest what was displayed. Reissuing
+  supersedes the previous challenge.
+- `Verify` consumes the challenge under lock and compares the current
+  transaction exactly. It requires a [WebAuthn assertion](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion)
+  with presence and user verification, the enrolled credential, exact
+  origin and full hostname as RP ID. Reject cross-origin ceremonies,
+  backup-eligible credentials and counter warnings. Expire at one minute
+  or the request deadline, whichever comes first.
+- Only `use` permits a command. `supply-only` reserves input. `save`
+  creates a new entry. `replace`, `delete` and use of a saved entry pin
+  its ID and positive version. Each step needs a separate decision.
+  Standalone settings operations without a run remain disabled.
+- The verifier holds at most 128 requests per enrollment until their
+  original deadlines. Challenges and counters are process-local. A future
+  route must recheck current authorization, binding and entry version and
+  pass the same reference, revision and decision to the
+  [receipt store](../storage.md#one-time-decisions) before release.
+  Use the UUID revision verbatim and the canonical UUID strings for
+  the review reference and decision. Only a new proposal revision and
+  decision can follow supply. Only a committed transition to `running` permits
+  dispatch. Reject pending reviews across restart or revocation. Never
+  reuse a success, log assertions or return verifier diagnostics.
+
+`mise run check:secret-use` also exercises this boundary with disposable
+signing keys and synthetic authenticator responses. It proves neither
+independent enrollment in production nor protection of the review device.
+
 ## Product gates and surfaces
 
 1. Prove one adapter can keep a launch channel outside shell authority and
