@@ -11,7 +11,7 @@ import { useActiveTeam, useSharedAccount } from "../access/SessionContext.ts";
 import { Button, Input, Panel } from "../ui.tsx";
 
 const stale = "This request expired, changed or was already answered.";
-const unavailable = "No trusted target is available for this run.";
+const unavailable = "No trusted target for this run. Ask the operator to check the local consumer configuration and startup log.";
 const uncertain = "The result is unknown. Check the task before taking further action.";
 const receipt: Record<SecretStatus["state"], string> = {
   denied: "Request denied.",
@@ -118,7 +118,7 @@ function ReadReview({ scope, decide }: { scope: Scope; decide: Decide }) {
     void api.secretReviews(id, launchAttempt, controller.signal).then(({ reviews, available }) => {
       if (controller.signal.aborted) return;
       const [review] = reviews;
-      if (available === false) setView(unavailable);
+      if (available !== true) setView(unavailable);
       else if (reviews.length === 0) setView("No private requests pending.");
       else setView(reviews.length === 1 && review ? review : stale);
     }).catch((error: unknown) => {

@@ -473,6 +473,70 @@ forwards owner input to an agent, gateway or harness session.
   at use and periodically while active. Cancellation is cooperative and
   cannot undo effects already started.
 
+### Enable a local consumer
+
+Leave `STAGE_SECRET_CONSUMER` unset to disable delivery. Set it only on
+a trusted host where the account and the **entire consumer** are trusted,
+including libraries, configuration and working directory. Anyone with the
+same OS account can impersonate the local user or modify their files.
+This is the [trusted-host path](adr/0046-one-time-secrets.md#trusted-host-product-path).
+It requires no additional service, registration or Docker.
+
+| Deployment | Support |
+| --- | --- |
+| Linux or macOS desktop service | Set the single line below in [service.env](service.md#serviceenv), mode 0600, then restart the service. Inherited values are ignored. |
+| Foreground Linux or macOS | Set the variable in the server environment and use `stage serve --local-harnesses`. This also permits local harness processes. |
+| Personal | Use the private desktop bridge or a direct same-origin loopback browser. All listeners must meet the restrictions above. Omit team and account IDs. |
+| Shared | Also pin positive numeric `teamId` and `accountId` in the top-level object. Use the initiating account's browser session and a team-bound account credential for the proposing agent. A machine credential alone cannot propose. |
+| Worker, container profile, root, personal LAN or group bind, scheduled or agent-claimed task | Disabled. No remote delivery, elevation, saved values or fallback. |
+
+1. Choose a single project ID and a dedicated native program that accepts
+   one UTF-8 line on stdin and works with an empty environment. Use absolute
+   paths outside workspaces. The program, directory and parents must belong
+   to root or the Stage user, with no symlinks or group/other write bits.
+   A root-owned sticky ancestor such as `/tmp` may contain a private directory.
+   No set-ID bits, Linux file capabilities or scripts. Never configure a
+   shell, interpreter, general runner or program that logs or stores input,
+   loads untrusted code or detaches children. Stage cannot verify what the
+   program does. Disable crash dumps and request body capture on the host.
+2. Verify the installed binary and calculate its lowercase SHA-256 with
+   `sha256sum /opt/consume` on Linux or `shasum -a 256 /opt/consume` on macOS.
+   Replace the placeholder, project ID, program, ordered arguments and
+   directory below. Use `[]` for no arguments. This is **public configuration**.
+   Never put a private value in it.
+
+```text
+STAGE_SECRET_CONSUMER={"projectId":7,"command":{"executable":"/opt/consume","args":["check"],"dir":"/"},"sha256":"REPLACE_WITH_64_LOWERCASE_HEX_DIGITS","timeoutSeconds":30}
+```
+
+3. Restart with the new configuration. A bad pin leaves delivery off and
+   writes a short reason to the startup log. Start a Stage task in that
+   project on the main machine. Check `stage context --json` or
+   `get_context` from its session. If support is false, check the reason,
+   account, project, listeners, permissions and installed binary. Give the
+   agent only the public command from the policy.
+4. Follow the [CLI or MCP example](api/secret-requests.md#cli-and-mcp).
+   In the task's Session tab, compare scope, target and literal command.
+   The target ID is the SHA-256 of the exact configuration string.
+   Use only synthetic input for a trial. A deferred proposal needs a fresh
+   approval after supply. Deny anything unexpected.
+
+Stage pins the executable and directory identities at startup and rechecks
+the executable digest before dispatch. It runs the configured argv directly
+as the Stage user, with a private pipe and both output streams discarded.
+`timeoutSeconds` is optional, 1 to 60 seconds, default 30, capped by request
+expiry. Timeout or loss of authority stops the process group and can leave
+an unknown result. Success means exit zero, with no guarantee about external
+effects. Never retry an uncertain action. To revoke, remove the setting and
+restart. Verify and update the pin before restarting after a program change.
+
+For a disposable end-to-end check, run `mise run check` as a non-root user.
+`TestSecretConsumer` starts a temporary loopback server, launches a synthetic
+task, calls CLI and HTTP MCP, and drives the owner HTTP decisions with a
+controlled native program. It checks noisy output, denial, replay, failure,
+timeout, descendant cleanup and executable replacement. The separate
+`mise run check:secret-use` isolation proof uses Docker.
+
 ## Team request scope
 
 Teams v1 ([ADR 0033](adr/0033-teams-v1.md), #892, #911). Every shared

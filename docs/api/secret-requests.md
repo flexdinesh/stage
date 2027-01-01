@@ -2,8 +2,8 @@
 
 The [trusted-host path](../adr/0046-one-time-secrets.md#trusted-host-product-path)
 uses the current task and Stage's account and machine permissions. **Off by
-default.** This version wires the API but installs no target. A disabled
-server returns unavailable and never opens an input form. The isolated
+default.** An operator can [enable one local consumer](../runtime.md#enable-a-local-consumer).
+A disabled server returns unavailable and never opens an input form. The isolated
 launch capability in the harness manifest describes a different guarantee.
 
 ## Scope and eligibility
@@ -94,7 +94,9 @@ recovery. Startup expires open reviews and marks interrupted runs unknown.
 Use `stage context --json` or `get_context` first. Use the returned
 `callerTaskId` and `launchAttempt` only when `secretRequestsAvailable` is
 true. A missing caller, unsupported run, older server or failed support
-check leaves the feature off. The check grants no access. Each call uses
+check leaves the feature off. For a disabled attempt, `secretRequestsReason`
+offers fixed guidance about configuration or checking caller access.
+The check grants no access and reveals no program inventory. Each call uses
 the usual [caller and team selection](agent-interface.md#agent-interface).
 Supply no private values, even as labels, reasons or arguments.
 
@@ -192,9 +194,10 @@ decision.
 
 Go clients can mirror [Request, Command, Status and HostReview](../../server/internal/secretuse/host.go)
 and [the handler bodies](../../server/internal/api/handlers_secrets.go).
-Only the UI implements decision input. For provider integration set
-`serve.Options.SecretTarget` to a `secretuse.Provider` only on explicit
-operator opt-in. It receives `context.Context` and [db.HostRun](../../server/internal/db/host_secrets.go)
+Only the UI implements decision input. The built-in
+[local provider](../../server/internal/machine/consumer/consumer.go) reads
+`STAGE_SECRET_CONSUMER` at startup. Embedders can override it with
+`serve.Options.SecretTarget` on explicit operator opt-in. It receives `context.Context` and [db.HostRun](../../server/internal/db/host_secrets.go)
 and returns `(secretuse.HostTarget, bool)`. Resolve one trusted local
 machine consumer. Return false on any unsupported placement or doubt.
 Supply a stable public ID (same syntax as key), exact Command and

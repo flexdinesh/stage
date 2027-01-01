@@ -80,7 +80,7 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
 - [One-time requests](secret-requests.md#cli-and-mcp) are additive.
   Both profiles add `request_secret`, `run_with_secret` and `get_secret_request`.
   CLI adds `task request-secret`, `task run-with-secret` and `task secret-status`.
-  `get_context` adds `launchAttempt` and `secretRequestsAvailable`.
+  `get_context` adds `launchAttempt`, `secretRequestsAvailable` and optional `secretRequestsReason`.
 
 ## API v9 changes
 

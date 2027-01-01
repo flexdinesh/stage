@@ -55,7 +55,7 @@ test("owner transport never follows redirects, queues or resends a decision, or 
     if (calls === 1) {
       assert.equal(path, base + "/reviews");
       assert.equal(init.body, undefined);
-      return Response.json({ reviews: [review] });
+      return Response.json({ reviews: [review], available: true });
     }
     assert.equal(path, base + "/" + review.ref + "/decision");
     assert.equal(init.method, "POST");

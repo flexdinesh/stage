@@ -70,6 +70,7 @@ func isolate(t *testing.T) string {
 	t.Setenv("XDG_RUNTIME_DIR", rt)
 	t.Setenv("NOTIFY_SOCKET", "")
 	t.Setenv("T3_FAKE", "")
+	t.Setenv(config.SecretConsumerEnv, "")
 	return short
 }
 

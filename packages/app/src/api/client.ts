@@ -495,7 +495,7 @@ export function createApi(transport: Transport) {
       apiFetch<ActionResult>(`/tasks/${id}/actions/${encodeURIComponent(actionId)}`, actionPost(input, confirmed)),
     /** What the task's session waits on (409 `operation_unavailable` when its harness can't answer from Stage). */
     secretReviews: (id: number, attempt: number, signal: AbortSignal) =>
-      ownerRequest<{ reviews: HostReview[]; available?: boolean }>(`/tasks/${id}/attempts/${attempt}/secret-requests/reviews`, { method: "GET", signal }),
+      ownerRequest<{ reviews: HostReview[]; available: boolean }>(`/tasks/${id}/attempts/${attempt}/secret-requests/reviews`, { method: "GET", signal }),
     decideSecret: (review: HostReview, allow: boolean, value?: string) =>
       ownerRequest<SecretStatus>(`/tasks/${review.taskId}/attempts/${review.attempt}/secret-requests/${encodeURIComponent(review.ref)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
