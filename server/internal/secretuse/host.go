@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/google/uuid"
 )
 
@@ -27,7 +28,11 @@ type HostTarget struct {
 	Run     func(context.Context, io.Reader) State
 }
 
+// ProposalSource rechecks the canonical session, independently of the consumer.
+type ProposalSource func(context.Context, int64, db.SessionRef) (machine.ProposalPin, bool)
+
 type Service struct {
+	source   ProposalSource
 	ctx      context.Context
 	store    *db.Store
 	access   db.StartAccess
@@ -41,12 +46,12 @@ type Service struct {
 
 // NewService runs once under the database ownership lock, before serving.
 // No process can resume another process's review or delivery.
-func NewService(ctx context.Context, store *db.Store, access db.StartAccess, provider Provider) (*Service, error) {
+func NewService(ctx context.Context, store *db.Store, access db.StartAccess, provider Provider, source ProposalSource) (*Service, error) {
 	if err := store.RecoverSecretUses(ctx); err != nil {
 		return nil, err
 	}
 	return &Service{
-		ctx: ctx, store: store, access: access, provider: provider,
+		ctx: ctx, store: store, access: access, provider: provider, source: source,
 		runs: make(map[uuid.UUID]*reviews), pending: make(map[int64]reviewHint),
 	}, nil
 }
@@ -76,21 +81,33 @@ func (s *Service) Open(ctx context.Context, id int64, attempt int, caller *db.Se
 	return Session{s, run, store, caller == nil}, nil
 }
 
-func (a Session) target(ctx context.Context) (HostTarget, bool) {
+type boundTarget struct {
+	HostTarget
+	source machine.ProposalPin
+}
+
+func (a Session) target(ctx context.Context) (boundTarget, string) {
 	if a.s.provider == nil || a.s.ctx.Err() != nil || ctx.Err() != nil {
-		return HostTarget{}, false
+		return boundTarget{}, "secret_unavailable"
 	}
 	t, ok := a.s.provider(ctx, a.run)
 	if !ok || !identifier.MatchString(t.ID) || t.Run == nil || !t.Command.Valid() {
-		return HostTarget{}, false
+		return boundTarget{}, "secret_unavailable"
+	}
+	if a.s.source == nil {
+		return boundTarget{}, "secret_session_unavailable"
+	}
+	pin, ok := a.s.source(ctx, a.run.MachineID, a.run.Session)
+	if !ok {
+		return boundTarget{}, "secret_session_unavailable"
 	}
 	t.Command = *clone(&t.Command)
-	return t, true
+	return boundTarget{t, pin}, ""
 }
 
-func (a Session) Supported(ctx context.Context) bool {
-	_, ok := a.target(ctx)
-	return ok
+func (a Session) Support(ctx context.Context) (bool, string) {
+	_, code := a.target(ctx)
+	return code == "", code
 }
 
 type Request struct {
@@ -139,6 +156,7 @@ type hostEntry struct {
 	reviewID string
 	run      db.HostRun
 	target   string
+	source   machine.ProposalPin
 	pin      Command
 	request  Request
 	row      db.SecretReceipt
@@ -169,8 +187,8 @@ func (e *hostEntry) current(ctx context.Context, a Session) (HostTarget, bool) {
 	if a.run != e.run || !time.Now().Before(e.row.Expires) || e.live != nil && !e.live(ctx) {
 		return HostTarget{}, false
 	}
-	t, ok := a.target(ctx)
-	return t, ok && t.ID == e.target && same(&t.Command, &e.pin)
+	t, code := a.target(ctx)
+	return t.HostTarget, code == "" && t.source == e.source && t.ID == e.target && same(&t.Command, &e.pin)
 }
 
 // Lock order: reviews, then Service. Never wait for an attempt while
@@ -215,8 +233,8 @@ func (a Session) Request(ctx context.Context, in Request) (Status, error) {
 		in.Command != nil && !in.Command.Valid() {
 		return Status{}, ErrInvalid
 	}
-	target, ok := a.target(ctx)
-	if !ok {
+	target, code := a.target(ctx)
+	if code != "" {
 		return Status{}, ErrUnavailable
 	}
 	rs := a.lock(true)
@@ -238,7 +256,7 @@ func (a Session) Request(ctx context.Context, in Request) (Status, error) {
 		return Status{}, err
 	}
 	in.Command = clone(in.Command)
-	e := &hostEntry{run: a.run, target: target.ID, pin: target.Command, request: in, row: row}
+	e := &hostEntry{run: a.run, target: target.ID, source: target.source, pin: target.Command, request: in, row: row}
 	rs.entries[row.Ref] = e
 	a.s.announce(ctx, e)
 	go a.s.watch(rs, e)
@@ -286,14 +304,15 @@ func (a Session) Status(ctx context.Context, ref uuid.UUID) (Status, error) {
 	return status(a.receipts.Status(ctx, ref))
 }
 
-func (a Session) Reviews(ctx context.Context) ([]HostReview, error) {
+func (a Session) Reviews(ctx context.Context) ([]HostReview, bool, error) {
 	out := []HostReview{}
 	if !a.owner {
-		return nil, ErrUnavailable
+		return nil, false, ErrUnavailable
 	}
 	rs := a.lock(false)
 	if rs == nil {
-		return out, nil
+		available, _ := a.Support(ctx)
+		return out, available, nil
 	}
 	defer rs.Unlock()
 	for _, e := range rs.entries {
@@ -306,7 +325,7 @@ func (a Session) Reviews(ctx context.Context) ([]HostReview, error) {
 		}
 		row, err := a.receipts.Status(ctx, e.row.Ref)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if row.Decision != e.row.Decision || row.Revision != e.row.Revision {
 			continue
@@ -322,5 +341,9 @@ func (a Session) Reviews(ctx context.Context) ([]HostReview, error) {
 			Target: e.target, Key: e.request.Key, Purpose: e.request.Purpose, Command: clone(cmd), Revision: row.Revision, Decision: row.Decision,
 		})
 	}
-	return out, nil
+	if len(out) > 0 {
+		return out, true, nil
+	}
+	available, _ := a.Support(ctx)
+	return out, available, nil
 }

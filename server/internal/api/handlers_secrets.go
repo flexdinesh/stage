@@ -161,16 +161,12 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 		return invalid()
 	}
 	if r.Pattern == "GET "+secretPath+"/support" {
-		available := session.Supported(ctx)
-		code := ""
-		if !available {
-			code = "secret_unavailable"
-		}
+		available, code := session.Support(ctx)
 		return secretResult(w, map[string]any{"available": available, "code": code}, nil)
 	}
 	if r.Pattern == "GET "+secretPath+"/reviews" {
-		list, err := session.Reviews(ctx)
-		return secretResult(w, map[string]any{"reviews": list, "available": session.Supported(ctx)}, err)
+		list, available, err := session.Reviews(ctx)
+		return secretResult(w, map[string]any{"reviews": list, "available": available}, err)
 	}
 	if r.Pattern == "POST "+secretPath {
 		var input secretuse.Request
@@ -211,8 +207,8 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 		result, err := session.Propose(ctx, ref, input.Command)
 		return secretResult(w, result, err)
 	case "POST " + secretPath + "/{ref}/decision":
-		if !session.Supported(ctx) {
-			return secretResult(w, nil, secretuse.ErrUnavailable)
+		if err := session.CheckDecision(ctx, ref); err != nil {
+			return secretResult(w, nil, err)
 		}
 		var input struct {
 			Revision string  `json:"revision"`

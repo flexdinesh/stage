@@ -455,3 +455,10 @@ func (a *Adapter) ResolveLink(_ context.Context, s string) (execution.SessionRef
 	}
 	return ref, nil
 }
+
+func (a *Adapter) SecretProposals(ref execution.SessionRef) execution.Availability {
+	if a.valid(ref) {
+		return execution.Availability{Available: true}
+	}
+	return execution.Availability{Reason: "The session does not belong to this connection."}
+}

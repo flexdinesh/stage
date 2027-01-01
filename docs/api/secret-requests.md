@@ -19,6 +19,10 @@ registration again in receipt transactions.
 - A current confirmed Stage launch on the main machine, running or
   needs_input, active connection, no stop, pause, archive, close,
   completion or schedule. No external session, agent claim or worker run.
+  The [adapter](../harnesses.md#trusted-host-proposals) must confirm an
+  active top-level session on that machine. An adapter reinstall or a
+  changed native execution invalidates the review. A receipt can still
+  be read while Stage authorizes the attempt, even if delivery is down.
 - Shared mode requires the attempt's verified account, current membership,
   work visibility, live access and retained destination rights. An account
   agent can propose for that account with live read access. A machine
@@ -41,12 +45,15 @@ registration again in receipt transactions.
 
 | Method and suffix | Request | 200 response |
 | --- | --- | --- |
-| GET `/support` | No body | `{"available":true,"code":""}` or `{"available":false,"code":"secret_unavailable"}` |
+| GET `/support` | No body | `{"available":true,"code":""}` or `{"available":false,"code":"secret_unavailable"}` or `{"available":false,"code":"secret_session_unavailable"}` |
 | POST (base path) | `{requestId,key,purpose,command?}` | Status |
 | POST `/{ref}/propose` | `{command}` for a ready reference | Status |
 | GET `/{ref}` | Optional `?waitSeconds=0` through `25` | Status |
 
-Support is for this run. The request or proposal checks exact command
+Support is for this run. `secret_unavailable` means no trusted target.
+`secret_session_unavailable` means the harness or active session could
+not confirm support. Neither code discloses adapter diagnostics. The
+request or proposal checks exact command
 equality. A status wait returns immediately for ready or terminal states.
 Otherwise it returns on the first observed state change or timeout. A
 timeout leaves the state unchanged. Bound the client wait independently.
@@ -141,7 +148,7 @@ Never start a replacement use to recover an uncertain result.
 | GET `/reviews` | No body | `{reviews: HostReview[], available: boolean}` with zero or one actionable item |
 | POST `/{ref}/decision` | `{revision,decision,allow,value?}` | Status |
 
-`available` reports whether the run has a trusted target. Never prompt
+`available` reports whether the session and target support this run. Never prompt
 on false, an empty list, mismatched scope or an expired review.
 HostReview contains Status fields plus public navigation UUID `reviewId`, numeric `taskId`, `attempt`,
 `projectId`, `teamId`, `accountId`, `machineId`, the session
@@ -186,7 +193,7 @@ receipts get 404 `session_unavailable` (hidden work can return the
 ordinary task 404). A disallowed owner transport gets 403
 `secret_owner_required` or the existing principal or gateway denial.
 400 `secret_invalid` covers body, IDs and wait bounds. 409 codes are
-`secret_unavailable` (target disabled, changed or unavailable),
+`secret_unavailable` (session or target unavailable or changed),
 `secret_command_unavailable` (not the pinned command), `secret_busy`
 (open request or cap) and `secret_conflict` (changed retry, stale review
 or wrong state). On 503 `secret_uncertain` read status. Do not resend a

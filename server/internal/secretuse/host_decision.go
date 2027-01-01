@@ -9,6 +9,29 @@ import (
 	"github.com/google/uuid"
 )
 
+// CheckDecision rejects a stale review before the owner body is read. If the
+// session is gone, do not let a later reconnect revive this decision. Decide
+// repeats the check after reading the body.
+func (a Session) CheckDecision(ctx context.Context, ref uuid.UUID) error {
+	if !a.owner {
+		return ErrUnavailable
+	}
+	rs := a.lock(false)
+	if rs == nil {
+		return ErrConflict
+	}
+	defer rs.Unlock()
+	e := rs.entries[ref]
+	if e == nil || e.run != a.run || e.row.Decision == uuid.Nil {
+		return ErrConflict
+	}
+	if _, ok := e.current(ctx, a); !ok {
+		e.invalidate(ctx, a)
+		return ErrUnavailable
+	}
+	return nil
+}
+
 // Decide takes ownership of value. live passively checks the browser
 // session that authorized this step, including while holding deferred input.
 func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, allow bool, value []byte, live func(context.Context) bool) (Status, error) {

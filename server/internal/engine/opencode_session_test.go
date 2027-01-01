@@ -77,6 +77,7 @@ func TestContractOpenCodeSessionSurface(t *testing.T) {
 		}
 		reg := harness.MustRegistry(opencode.Descriptor)
 		svc := p.engine(t, store, reg, map[int64]execution.Adapter{ref.ConnectionID: a}, nil)
+		checkProposalSession(t, svc, ref, !p.remote)
 		router := api.NewRouter(api.Deps{Store: store, Engine: svc, Harnesses: reg})
 		check := func(method, route, body string, self bool, status int, want string) {
 			t.Helper()
@@ -105,6 +106,7 @@ func TestContractOpenCodeSessionSurface(t *testing.T) {
 		snapshot.Info["time"] = map[string]int64{"created": 1000, "updated": 4000, "busy": 2000, "idle": 4000}
 		snapshot.Info["outcome"] = "succeeded"
 		fake.SetSession(ref.ExternalSessionID, snapshot)
+		checkProposalSession(t, svc, ref, false)
 		check(http.MethodPost, "messages", `{"text":"work","delivery":"queue"}`, false, 409, "send instead.")
 		check(http.MethodPost, "messages", `{"text":"work"}`, false, 200, "")
 		calls := fake.Interactions()

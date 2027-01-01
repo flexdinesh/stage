@@ -316,6 +316,11 @@ func (a *Adapter) Observe(ctx context.Context, ref execution.SessionRef) (execut
 	case s.Time.Busy > s.Time.Idle:
 		return o, errors.New("OpenCode has no active owner or terminal evidence for the latest execution. Refresh after reconnecting.")
 	case s.Time.Busy > 0 && s.Time.Idle >= s.Time.Busy:
+		// Background subagents keep a task active for observation, but
+		// cannot keep a finished parent's one-time approval alive.
+		if execution.SessionReadModeFrom(ctx) == execution.SessionReadProposal {
+			return o, execution.ErrUnavailable
+		}
 		switch s.Outcome {
 		case "succeeded":
 			owners, err := a.subagentOwners(ctx, s.ID)

@@ -76,7 +76,7 @@ func TestSecretAgentStdio(t *testing.T) {
 	session := db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: *running.ExternalSessionID}
 	f := &secretFixture{t: t, canary: rand.Text(), path: fmt.Sprintf("/api/tasks/%d/attempts/1/secret-requests", id)}
 	var err error
-	d.Secrets, err = secretuse.NewService(t.Context(), e.store, nil, f.provider)
+	d.Secrets, err = secretuse.NewService(t.Context(), e.store, nil, f.provider, d.Engine.Connections.ProposalSession)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestSecretAgentHTTP(t *testing.T) {
 	d := *le.deps
 	start := func(provider secretuse.Provider) *httptest.Server {
 		var err error
-		d.Secrets, err = secretuse.NewService(t.Context(), le.store, le.auth.StartAccess, provider)
+		d.Secrets, err = secretuse.NewService(t.Context(), le.store, le.auth.StartAccess, provider, d.Engine.Connections.ProposalSession)
 		if err != nil {
 			t.Fatal(err)
 		}

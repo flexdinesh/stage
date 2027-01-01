@@ -21,6 +21,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/opencode/opencodetest"
 )
 
@@ -110,7 +111,7 @@ func TestLiveCoordinatorRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	compose := func() *engine.Engine {
-		return engine.NewWithAdapters(store, nil, map[int64]execution.Adapter{2: a}, nil)
+		return engine.NewWithAdapters(store, harness.MustRegistry(Descriptor), map[int64]execution.Adapter{2: a}, nil)
 	}
 	for _, step := range []string{"worktree", "session", "prompt"} {
 		t.Run(step, func(t *testing.T) {
@@ -266,12 +267,18 @@ func TestLiveCoordinatorRecovery(t *testing.T) {
 		t.Fatalf("launch scoped session: %+v %v", running, e)
 	}
 	observeUntil(t, a, *running.Session, "running")
+	if _, ok := svc.Connections.ProposalSession(ctx, db.LocalMachine, *running.Session); !ok {
+		t.Error("active native session cannot propose")
+	}
 	stop := httptest.NewRecorder()
 	router.ServeHTTP(stop, httptest.NewRequest("POST", fmt.Sprintf("/api/tasks/%d/stop", running.ID), nil))
 	if stop.Code != 200 {
 		t.Fatalf("stop scoped session: %d %s", stop.Code, stop.Body.String())
 	}
 	observeUntil(t, a, *running.Session, "interrupted")
+	if _, ok := svc.Connections.ProposalSession(ctx, db.LocalMachine, *running.Session); ok {
+		t.Fatal("interrupted native session can still propose")
+	}
 }
 
 func TestLiveNativeReplay(t *testing.T) {

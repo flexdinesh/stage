@@ -541,8 +541,11 @@ type Sessions interface {
 type SessionReadMode string
 
 const (
-	SessionReadPreview SessionReadMode = "preview"
-	SessionReadConfirm SessionReadMode = "confirm"
+	// SessionReadProposal only checks for an active top-level execution.
+	// Do not advance handoffs or fetch a final reply for this read.
+	SessionReadProposal SessionReadMode = "proposal"
+	SessionReadPreview  SessionReadMode = "preview"
+	SessionReadConfirm  SessionReadMode = "confirm"
 )
 
 type sessionReadKey struct{}
