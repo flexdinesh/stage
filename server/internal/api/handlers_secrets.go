@@ -164,6 +164,9 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 		return invalid()
 	}
 	if vault {
+		if !session.LocalConsumer() {
+			return secretResult(w, nil, secretuse.ErrUnavailable)
+		}
 		var change *secretuse.VaultChange
 		if r.Method == http.MethodPost {
 			if ok, _ := session.Support(ctx); !ok {

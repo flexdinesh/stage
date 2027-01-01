@@ -24,9 +24,11 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/distro"
 	"github.com/flexdinesh/stage/server/internal/formfactor"
+	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/program"
 	"github.com/flexdinesh/stage/server/internal/machineload"
 	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -38,6 +40,9 @@ var ErrRevoked = errors.New("the Stage server refused this machine's token: the 
 
 // RunOptions configure Run.
 type RunOptions struct {
+	// Consumer is public operator policy, never private input.
+	Consumer   string
+	Harnesses  *harness.Registry
 	ConfigPath string
 	Logger     *slog.Logger
 	// Managed: run by the worker service; Manager and Service name it in
@@ -183,6 +188,9 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 	var observing sync.WaitGroup
 	if host, ok := w.host.(interface{ Local() *machine.Local }); ok && host.Local() != nil {
+		if o.Consumer != "" && !w.enableConsumer(host.Local()) {
+			log.Warn("worker input disabled: check policy, registration, HTTPS and native program")
+		}
 		previous, _ := ReadState(dir)
 		w.observer = newObservationWorker(w, host.Local(), identity)
 		w.observer.restore(settingsRestored, settingsErr, previous)
@@ -396,6 +404,9 @@ func (w *runner) session(parent context.Context) error {
 		return err
 	}
 	defer res.Body.Close()
+	if w.handlers[program.UseKind] != nil && !w.verified(res) {
+		return errors.New("worker input requires verified HTTPS")
+	}
 	if err := checkStatus(res); err != nil {
 		var he *HTTPError
 		if errors.As(err, &he) && he.Code == "api_version_mismatch" {

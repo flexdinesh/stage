@@ -736,3 +736,10 @@ func connectionReferenced(ctx context.Context, tx store.Tx, id int64) (bool, err
 	}
 	return tx.Connections().HasWork(ctx, id)
 }
+
+// MachineTokenID identifies the row to recheck after authentication.
+// The number alone grants no access.
+func MachineTokenID(token string) int64 {
+	id, _, _ := parseSecret(MachineTokenPrefix, token)
+	return id
+}

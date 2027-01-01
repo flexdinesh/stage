@@ -25,11 +25,12 @@ type SecretRun struct {
 // SecretUseStore is internal to the trusted broker. Each call revalidates
 // the run in its own transaction. Never dispatch inside a retryable Write.
 type SecretUseStore struct {
-	s      *Store
-	run    SecretRun
-	access StartAccess
-	host   *HostRun
-	right  LiveRight
+	s           *Store
+	run         SecretRun
+	access      StartAccess
+	host        *HostRun
+	right       LiveRight
+	workerToken int64
 }
 
 func (s *Store) SecretUses(run SecretRun, access StartAccess) SecretUseStore {
@@ -54,6 +55,15 @@ var (
 func (s SecretUseStore) authorize(ctx context.Context, tx store.Tx) error {
 	r := s.run
 	if s.host != nil {
+		if s.workerToken != 0 {
+			if err := tx.Machines().Lock(ctx, s.host.MachineID); err != nil {
+				return err
+			}
+			machine, _, err := tx.Machines().Token(ctx, s.workerToken)
+			if err != nil || machine != s.host.MachineID {
+				return ErrSessionUnavailable
+			}
+		}
 		if err := tx.Tasks().Lock(ctx, r.TaskID); err != nil {
 			return err
 		}
@@ -286,6 +296,9 @@ func (s SecretUseStore) Decide(ctx context.Context, ref, revision, decision uuid
 // Receive fences the adapter's effect. Only true with nil error permits
 // execution, once. A duplicate (including unknown) never acquires a permit.
 func (s SecretUseStore) Receive(ctx context.Context, ref, revision, executionID uuid.UUID) (bool, error) {
+	if s.host != nil && s.host.MachineID != LocalMachine && s.workerToken == 0 {
+		return false, ErrSessionUnavailable
+	}
 	if s.host != nil && s.right != LiveInteract {
 		return false, ErrSessionUnavailable
 	}
@@ -340,4 +353,15 @@ func (s SecretUseStore) ExpireHost(ctx context.Context, ref uuid.UUID) error {
 // that might never have reached the receiver is permanently unknown.
 func (s *Store) RecoverSecretUses(ctx context.Context) error {
 	return s.e.Write(ctx, func(tx store.Tx) error { return tx.SecretUses().Recover(ctx) })
+}
+
+// ReceiveWorker orders the permit against removal and token rotation.
+// The authenticated worker route supplies the token row ID. Keep the
+// bearer out of the owner's context and the receipt.
+func (s SecretUseStore) ReceiveWorker(ctx context.Context, ref, revision, execution uuid.UUID, tokenID int64) (bool, error) {
+	if s.host == nil || s.host.MachineID == LocalMachine || tokenID <= 0 {
+		return false, ErrSessionUnavailable
+	}
+	s.workerToken = tokenID
+	return s.Receive(ctx, ref, revision, execution)
 }

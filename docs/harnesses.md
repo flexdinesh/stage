@@ -146,7 +146,8 @@ adapter's machine, including on a worker.
 #### Trusted-host proposals
 
 All four adapters support the [one-time API](api/secret-requests.md) for
-an active top-level Stage launch on a native Linux or macOS main machine.
+an active top-level Stage launch on a native Linux or macOS main machine
+or [opted-in worker](runtime.md#enable-a-worker-consumer).
 [Enable one consumer](runtime.md#enable-a-local-consumer) first. Check
 `get_context` or `stage context` for this attempt. Use the normal caller
 channels for public requests and status.
@@ -178,8 +179,9 @@ indistinguishable. Cancellation cannot recall bytes already delivered.
 
 The source check and consumer policy are independent. A worker cannot
 advertise this local interface or select the main machine's consumer.
-Any remote implementation needs its own machine-bound source and target
-checks while retaining the same authorized review and receipts. Neither
+The worker probes its own installed adapter and checks its own program.
+The server pins the authenticated attachment and retains the owner review
+and receipts. Neither
 a missing adapter nor a missing consumer permits fallback.
 
 `mise run check` exercises four disposable adapter fixtures, including

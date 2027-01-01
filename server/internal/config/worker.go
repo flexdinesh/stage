@@ -43,6 +43,9 @@ func WorkerEnvTemplate(env harness.EnvOptions) string {
 # the CLI and stage mcp find) is required; add host:port for HTTP MCP clients.
 # STAGE_WORKER_LISTEN=unix,127.0.0.1:7381
 
+# Optional shared HTTPS worker policy (docs/runtime.md). Public data only.
+# STAGE_WORKER_CONSUMER=
+
 ` + env.WorkerTemplate
 }
 
@@ -76,7 +79,7 @@ func WorkerEnvPath(getenv func(string) string, goos string) (string, error) {
 
 // ParseWorkerEnv reads worker.env (same syntax as service.env).
 func ParseWorkerEnv(r io.Reader, env harness.EnvOptions) (map[string]string, error) {
-	keys := append([]string{WorkerConfigEnv, WorkerListenEnv}, env.Keys...)
+	keys := append([]string{WorkerConfigEnv, WorkerListenEnv, WorkerConsumerEnv}, env.Keys...)
 	vals, err := parseEnvFile(r, WorkerEnvFile, keys, env.Removed, false)
 	if err != nil {
 		return nil, err

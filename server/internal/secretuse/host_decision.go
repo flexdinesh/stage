@@ -51,6 +51,10 @@ func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, 
 	}
 	supply := allow && e.row.State == string(Pending)
 	saved := in.Save != nil || in.Saved != nil
+	if saved && a.run.MachineID != db.LocalMachine {
+		rs.Unlock()
+		return Status{}, ErrUnavailable
+	}
 	if saved && (!supply || e.request.Command == nil) ||
 		in.Saved != nil && (value != nil || in.Save != nil) ||
 		supply && in.Saved == nil && !validInput(value) || !supply && value != nil {
@@ -136,14 +140,6 @@ func (a Session) dispatch(parent context.Context, e hostEntry, line []byte, sele
 	if !ok || !live(ctx) {
 		return Unknown
 	}
-	// Resolve the exact consumer and reauthenticate the approving session(s)
-	// first. The final transaction rechecks the complete run and spends the
-	// receiver permit before any bytes cross the provider boundary.
-	line, ok = a.receive(ctx, e, selected, line, live)
-	defer clear(line)
-	if !ok || ctx.Err() != nil || a.s.ctx.Err() != nil {
-		return Unknown
-	}
 	go func() {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
@@ -159,6 +155,17 @@ func (a Session) dispatch(parent context.Context, e hostEntry, line []byte, sele
 			}
 		}
 	}()
+	if a.run.MachineID != db.LocalMachine {
+		return a.dispatchWorker(ctx, e, line, live)
+	}
+	// Resolve the exact consumer and reauthenticate the approving session(s)
+	// first. The final transaction rechecks the complete run and spends the
+	// receiver permit before any bytes cross the provider boundary.
+	line, ok = a.receive(ctx, e, selected, line, live)
+	defer clear(line)
+	if !ok || ctx.Err() != nil || a.s.ctx.Err() != nil {
+		return Unknown
+	}
 	result := target.Run(ctx, bytes.NewReader(line))
 	if ctx.Err() != nil || result != Succeeded && result != Failed {
 		return Unknown

@@ -465,7 +465,7 @@ connection. Each status write updates only its own field.
 
 [ADR 0046](adr/0046-one-time-secrets.md) defines two callers.
 The [trusted-host API](api/secret-requests.md) uses `Store.HostSecrets`.
-It resolves current local Stage launches, pins the account, membership
+It resolves current local and shared worker launches, pins the account, membership
 generation, attempt revision, project, session and registration, and
 rechecks the snapshot on every receipt operation. Proposals require live
 read. Decisions, receipt and finish require interaction. A stable UUID
@@ -476,6 +476,12 @@ Invalidating a review clears held bytes. Where still authorized,
 `ExpireHost` also closes the durable pending row. Otherwise it stays fenced
 until expiry or recovery. Server startup runs recovery before serving even
 with no provider configured.
+
+A worker run requires an identified registration. Only `ReceiveWorker`
+can spend its delivery permit. It locks the machine before the task and
+rechecks the authenticated token row on the same registration in the
+receipt transaction. [Worker delivery](runtime.md#enable-a-worker-consumer)
+adds no stored payload, key, job or retry. Saved input stays local.
 
 The isolation proof binds a fresh random channel ID to a verified launch
 and immutable sandbox. Its broker

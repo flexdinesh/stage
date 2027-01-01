@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/machine/program"
 )
 
 var (
@@ -39,12 +39,7 @@ type Scope struct {
 	Session                             execution.SessionRef
 }
 
-// Command is an argv vector, never interpreted by a shell.
-type Command struct {
-	Executable string   `json:"executable"`
-	Args       []string `json:"args"`
-	Dir        string   `json:"dir"`
-}
+type Command = program.Command
 
 type State string
 
@@ -150,22 +145,8 @@ func visible(s string) bool {
 	return utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
-func validCommand(c Command) bool {
-	if !path.IsAbs(c.Executable) || !path.IsAbs(c.Dir) || len(c.Args) > 64 {
-		return false
-	}
-	remaining := 8192
-	for _, s := range append([]string{c.Executable, c.Dir}, c.Args...) {
-		remaining -= len(s)
-		if remaining < 0 || !visible(s) {
-			return false
-		}
-	}
-	return true
-}
-
 func (b *binding) accepts(c Command) bool {
-	return validCommand(c) && b.target.SandboxID() == b.scope.Sandbox && b.target.Accepts(*clone(&c))
+	return c.WellFormed() && b.target.SandboxID() == b.scope.Sandbox && b.target.Accepts(*clone(&c))
 }
 
 func clone(c *Command) *Command {

@@ -116,6 +116,11 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 		return nil, err
 	}
 	rt.serveWorkers(ctx, a.api)
+	if raw := h.cfg.Getenv(config.WorkerConsumerEnv); raw != "" {
+		if a.api == nil || secrets.EnableWorker(rt.channels, a.publicURL, raw) != nil {
+			h.logger.Warn("worker input disabled: check shared HTTPS and worker consumer policy")
+		}
+	}
 	rt.loops.Go(func() { sampleLocalMachine(ctx, rt.load, h.cfg.DataDir) })
 	rt.loops.Go(func() { storeMachineLoad(startuptrace.Without(ctx), rt.load, store, h.logger) })
 	if err := rt.joinRemotes(ctx); err != nil {

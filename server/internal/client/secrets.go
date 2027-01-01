@@ -86,10 +86,10 @@ func (c *Client) SecretSupport(ctx context.Context, id int64, attempt int, calle
 			return false, "Check the harness connection and the active top-level task session. This adapter or session may not support proposals."
 		}
 		if !out.Available && out.Code == "secret_unavailable" {
-			return false, "No trusted target for this run. Ask the operator to check the local consumer configuration and startup log."
+			return false, "No trusted target for this run. Check the consumer policy and startup logs on the server and target machine."
 		}
 	}
-	return false, "Support unconfirmed. Check the server version, current local launch and caller access."
+	return false, "Support unconfirmed. Check the server version, current launch and caller access."
 }
 
 func (c *Client) secretStatus(ctx context.Context, id int64, attempt int, caller *contract.SessionRef, suffix, ref string, body any) (SecretStatus, error) {

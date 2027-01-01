@@ -36,7 +36,7 @@ func (s *Service) dismiss(e *hostEntry) {
 // ReviewID returns the current public link marker. Zero attempt matches
 // any attempt for comparison with an already issued notification.
 func (s *Service) ReviewID(task int64, attempt int) string {
-	if s == nil || s.provider == nil {
+	if s == nil || s.provider == nil && s.worker == nil {
 		return ""
 	}
 	s.mu.Lock()

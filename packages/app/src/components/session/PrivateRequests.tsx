@@ -13,7 +13,7 @@ import { useActiveTeam, useSharedAccount } from "../access/SessionContext.ts";
 import { Button, Checkbox, Panel } from "../ui.tsx";
 
 const stale = "This request expired, changed or was already answered.";
-const unavailable = "No trusted target for this run. Ask the operator to check the local consumer configuration and startup log.";
+const unavailable = "No trusted target for this run. Check the consumer policy and startup logs on the server and target machine.";
 const uncertain = "The result is unknown. Check the task before taking further action.";
 const receipt: Record<SecretStatus["state"], string> = {
   denied: "Request denied.",

@@ -448,7 +448,8 @@ nor listed in `STAGE_ALLOWED_ORIGINS` now gets 403. Add it before upgrading.
 ## One-time input
 
 [One-time requests](api/secret-requests.md) are off without an explicit
-trusted local provider. Startup runs [receipt recovery](storage.md#one-time-decisions)
+trusted [local](#enable-a-local-consumer) or [worker](#enable-a-worker-consumer)
+policy. Startup runs [receipt recovery](storage.md#one-time-decisions)
 under database ownership before accepting requests. The server never
 forwards owner input to an agent, gateway or harness session.
 
@@ -475,7 +476,7 @@ forwards owner input to an agent, gateway or harness session.
 
 ### Enable a local consumer
 
-Leave `STAGE_SECRET_CONSUMER` unset to disable delivery. Set it only on
+Leave `STAGE_SECRET_CONSUMER` unset to disable local delivery. Set it only on
 a trusted host where the account and the **entire consumer** are trusted,
 including libraries, configuration and working directory. Anyone with the
 same OS account can impersonate the local user or modify their files.
@@ -488,7 +489,7 @@ It requires no additional service, registration or Docker.
 | Foreground Linux or macOS | Set the variable in the server environment and use `stage serve --local-harnesses`. This also permits local harness processes. |
 | Personal | Use the private desktop bridge or a direct same-origin loopback browser. All listeners must meet the restrictions above. Omit team and account IDs. |
 | Shared | Also pin positive numeric `teamId` and `accountId` in the top-level object. Use the initiating account's browser session and a team-bound account credential for the proposing agent. A machine credential alone cannot propose. |
-| Worker, container profile, root, personal LAN or group bind, scheduled or agent-claimed task | Disabled. No remote delivery, elevation, saved values or fallback. |
+| Worker, container profile, root, personal LAN or group bind, scheduled or agent-claimed task | Disabled for this policy. No elevation or fallback. |
 
 1. Choose a single project ID and a dedicated native program that accepts
    one UTF-8 line on stdin and works with an empty environment. Use absolute
@@ -537,6 +538,60 @@ task, calls CLI and HTTP MCP, and drives the owner HTTP decisions with a
 controlled native program. It checks noisy output, denial, replay, failure,
 timeout, descendant cleanup and executable replacement. The separate
 `mise run check:secret-use` isolation proof uses Docker.
+
+### Enable a worker consumer
+
+Optional, off by default. Use **shared access** with a canonical HTTPS
+origin and the existing trusted proxy on a private upstream. Trust the
+server, proxy, worker OS account, machine credential, harness installation
+and consumer. A process with the worker credential can impersonate that
+registration. This feature provides no isolation against such a process.
+
+1. Use a current Stage server and worker. Join the worker over verified
+   HTTPS with a machine fingerprint. Keep the worker URL identical to
+   `STAGE_PUBLIC_URL` (origin only, no trailing slash). Forward the
+   [worker routes](api/worker.md) including `POST /api/worker/consume`.
+   Preserve Authorization, Host and Stage headers. Disable body capture,
+   disk buffering, caching, redirects and retries at the proxy.
+2. Choose a native Linux or macOS worker running as an unprivileged user.
+   Use its worker service or foreground `stage worker run --local-harnesses`.
+   Apply the [program and directory requirements](#enable-a-local-consumer)
+   on that worker. The server needs no copy of the program.
+3. Pin the numeric machine, initiating account, team and project. For
+   `registration`, compute the lowercase SHA-256 of the complete machine
+   token, without a newline. From the protected worker directory this
+   prints only the public fingerprint. Never copy or display the token.
+
+   ```sh
+   python3 -c 'import hashlib,json; print(hashlib.sha256(json.load(open("worker.json"))["token"].encode()).hexdigest())'
+   ```
+
+4. Replace both digest placeholders and the example details below. Set
+   **the identical single line** in the server's `service.env` and the
+   selected worker's `worker.env` (0600), or their respective foreground
+   environments. Only public configuration belongs here. Restart both.
+
+```text
+STAGE_WORKER_CONSUMER={"origin":"https://stage.example.org","machineId":2,"registration":"REGISTRATION_DIGEST","teamId":1,"accountId":3,"projectId":7,"command":{"executable":"/opt/consume","args":["check"],"dir":"/"},"sha256":"PROGRAM_DIGEST","timeoutSeconds":30}
+```
+
+5. Launch a task on that exact worker. Check support with the account's
+   team-bound agent credential. Review in the owning Stage browser. Match
+   the machine and target (SHA-256 of the exact JSON string), then check
+   the command and directory. Use synthetic input for a trial.
+
+The server pins one worker policy independently of any local policy.
+The worker verifies the TLS chain and origin on the channel and private
+response. It checks the active adapter and program again before running.
+The server rechecks authorization and spends the receiver permit before
+sending the [encrypted reply](api/worker.md#post-apiworkerconsume).
+A different worker, changed token, missing capability, stale attachment
+or changed target cannot take over a review. Re-enrollment or rotation
+requires explicit reconfiguration. Remove either policy and restart to
+disable. Personal servers, HTTP (including tailnet URLs), unverified TLS,
+container workers and remote saved use are unsupported. No rerouting.
+Loss of contact after dispatch can leave effects and an unknown result.
+Check status and do not replay.
 
 ### Enable saved input
 

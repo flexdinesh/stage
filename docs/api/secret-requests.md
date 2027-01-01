@@ -2,7 +2,8 @@
 
 The [trusted-host path](../adr/0046-one-time-secrets.md#trusted-host-product-path)
 uses the current task and Stage's account and machine permissions. **Off by
-default.** An operator can [enable one local consumer](../runtime.md#enable-a-local-consumer).
+default.** An operator can [enable a local consumer](../runtime.md#enable-a-local-consumer)
+or [pin a shared HTTPS worker](../runtime.md#enable-a-worker-consumer).
 A disabled server returns unavailable and never opens an input form. The isolated
 launch capability in the harness manifest describes a different guarantee.
 
@@ -13,12 +14,12 @@ All paths below start with
 task ID and positive `launchAttempt` from the task. All routes are team
 scoped. Use the normal [team selection](access.md#team-selection) header.
 No scope fields in JSON. The server checks the live task, project, attempt
-and revision, session, connection, installation, team, initiator and local
+and revision, session, connection, installation, team, initiator and machine
 registration again in receipt transactions.
 
-- A current confirmed Stage launch on the main machine, running or
+- A current confirmed Stage launch on the main machine or pinned worker, running or
   needs_input, active connection, no stop, pause, archive, close,
-  completion or schedule. No external session, agent claim or worker run.
+  completion or schedule. No external session, agent claim or personal worker run.
   The [adapter](../harnesses.md#trusted-host-proposals) must confirm an
   active top-level session on that machine. An adapter reinstall or a
   changed native execution invalidates the review. A receipt can still
@@ -168,6 +169,8 @@ field entirely. Sign-out invalidates held input. A new use requires a
 new decision even after failure. Responses are private and no-store.
 
 ## Saved input
+
+Local only. Worker runs reject vault management and both `save` and `saved`.
 
 Requires [separate operator opt-in](../runtime.md#enable-saved-input).
 Use the current task attempt and the same private owner transport for

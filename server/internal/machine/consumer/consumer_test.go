@@ -14,6 +14,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	native "github.com/flexdinesh/stage/server/internal/machine/program"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
 	"github.com/flexdinesh/stage/server/internal/testdir"
 )
@@ -32,7 +33,7 @@ func TestConsumerPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileDesktop, LocalProcesses: true}, nil)
-	p := policy{Team: 2, Account: 3, Project: 4, Timeout: 5, SHA256: fmt.Sprintf("%x", sha256.Sum256(program)),
+	p := native.Policy{Team: 2, Account: 3, Project: 4, Timeout: 5, SHA256: fmt.Sprintf("%x", sha256.Sum256(program)),
 		Command: secretuse.Command{Executable: exe, Dir: dir, Args: []string{}}}
 	b, err := json.Marshal(p)
 	if err != nil {
