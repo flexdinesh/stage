@@ -137,19 +137,21 @@ func status(r db.SecretReceipt, err error) (Status, error) {
 type HostReview struct {
 	ReviewID string `json:"reviewId"`
 	Status
-	TaskID    int64         `json:"taskId"`
-	Attempt   int           `json:"attempt"`
-	ProjectID int64         `json:"projectId"`
-	TeamID    int64         `json:"teamId"`
-	AccountID int64         `json:"accountId"`
-	MachineID int64         `json:"machineId"`
-	Session   db.SessionRef `json:"session"`
-	Target    string        `json:"target"`
-	Key       string        `json:"key"`
-	Purpose   string        `json:"purpose"`
-	Command   *Command      `json:"command"`
-	Revision  uuid.UUID     `json:"revision"`
-	Decision  uuid.UUID     `json:"decision"`
+	TaskID       int64         `json:"taskId"`
+	Attempt      int           `json:"attempt"`
+	ProjectID    int64         `json:"projectId"`
+	TeamID       int64         `json:"teamId"`
+	AccountID    int64         `json:"accountId"`
+	MachineID    int64         `json:"machineId"`
+	Worker       bool          `json:"worker"`
+	VaultEnabled bool          `json:"vaultEnabled"`
+	Session      db.SessionRef `json:"session"`
+	Target       string        `json:"target"`
+	Key          string        `json:"key"`
+	Purpose      string        `json:"purpose"`
+	Command      *Command      `json:"command"`
+	Revision     uuid.UUID     `json:"revision"`
+	Decision     uuid.UUID     `json:"decision"`
 }
 
 // Serialize metadata changes per attempt only. No lock spans consumer I/O.
@@ -346,6 +348,7 @@ func (a Session) Reviews(ctx context.Context) ([]HostReview, bool, error) {
 		out = append(out, HostReview{
 			ReviewID: e.reviewID, Status: Status{row.Ref, State(row.State), row.Expires}, TaskID: r.TaskID, Attempt: r.Attempt, ProjectID: r.ProjectID,
 			TeamID: r.Owner.TeamID, AccountID: r.Owner.InitiatorUserID, MachineID: r.MachineID, Session: r.Session,
+			Worker: !a.LocalConsumer(), VaultEnabled: a.LocalConsumer() && a.s.saved != nil && e.request.Command != nil,
 			Target: e.target, Key: e.request.Key, Purpose: e.request.Purpose, Command: clone(cmd), Revision: row.Revision, Decision: row.Decision,
 		})
 	}

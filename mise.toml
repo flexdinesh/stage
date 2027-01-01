@@ -89,6 +89,16 @@ depends = ["check:platform"]
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/check-docker.sh"
 
+[tasks."check:vault"]
+description = "Race-test trusted-host approvals, saved input and HTTPS worker delivery with disposable consumers"
+depends = ["check:platform"]
+shell = "scripts/bounded.sh sh -c -o errexit"
+run = '''
+if [ "$(id -u)" = 0 ]; then echo "Run as an unprivileged user to exercise native consumers" >&2; exit 1; fi
+cd server
+go test -race -count=1 -v -run '^Test(Secret|WorkerSecretDelivery|ConsumerPolicy|HostVault)' ./internal/serve ./internal/api ./internal/machine/consumer ./internal/secretuse
+'''
+
 [tasks."check:secret-use"]
 description = "Race-test one-time secret use and exercise the isolated proof with synthetic input (native Docker)"
 depends = ["check:platform"]

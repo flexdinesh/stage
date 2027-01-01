@@ -83,6 +83,9 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   `get_context` adds `launchAttempt`, `secretRequestsAvailable` and optional `secretRequestsReason`.
   The [owner vault](secret-requests.md#saved-input) adds run scope and
   `lastUsedAt` to the list response. The entry pin stays unchanged.
+  [Owner reviews](secret-requests.md#owner-routes) add `worker` and
+  `vaultEnabled`. Offer saved input only for a direct local review with
+  explicit support and matching owner metadata.
 
 ## API v9 changes
 

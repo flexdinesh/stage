@@ -133,6 +133,8 @@ export interface HostReview extends SecretStatus {
   teamId: number;
   accountId: number;
   machineId: number;
+  worker?: boolean;
+  vaultEnabled?: boolean;
   session: SessionRef;
   target: string;
   key: string;

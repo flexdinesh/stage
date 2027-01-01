@@ -27,6 +27,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/serve"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The disposable native consumer records invocation count only. Deliberately
@@ -76,6 +77,8 @@ func TestSecretConsumer(t *testing.T) {
 		t.Skip("consumer requires an unprivileged Stage account")
 	}
 	dir := isolate(t)
+	history := filepath.Join(os.Getenv("HOME"), ".history")
+	t.Setenv("HISTFILE", history)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -119,13 +122,34 @@ func TestSecretConsumer(t *testing.T) {
 	h, base := httpFor(listener)
 	defer h.CloseIdleConnections()
 	session := db.SessionRef{ConnectionID: task.Connection(), ExternalSessionID: *task.ExternalSessionID}
-	mcp := connectMCP(t, h, base+"/mcp", "")
-	var cx agenttools.ContextOut
-	launchMCPCall(t, mcp, "get_context", map[string]any{"callerSession": session}, &cx)
-	if !cx.SecretRequestsAvailable || cx.LaunchAttempt != task.LaunchAttempt {
-		t.Fatalf("consumer unavailable for project %d, attempt %d: %s", task.ProjectID, task.LaunchAttempt, logs.String())
-	}
 	canary := rand.Text()
+	public := func(surface string, v any) {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil || bytes.Contains(b, []byte(canary)) {
+			t.Fatalf("unsafe %s", surface)
+		}
+	}
+	client := connectMCP(t, h, base+"/mcp", "")
+	call := func(name string, args map[string]any, out any) {
+		t.Helper()
+		params := &mcp.CallToolParams{Name: name, Arguments: args}
+		public("MCP arguments", params)
+		result, err := client.CallTool(t.Context(), params)
+		if err != nil || result.IsError {
+			t.Fatalf("MCP %s failed", name)
+		}
+		public("MCP result", result) // Check both text and structured content.
+		b, err := json.Marshal(result.StructuredContent)
+		if err != nil || json.Unmarshal(b, out) != nil {
+			t.Fatalf("invalid MCP %s receipt", name)
+		}
+	}
+	var cx agenttools.ContextOut
+	call("get_context", map[string]any{"callerSession": session}, &cx)
+	if !cx.SecretRequestsAvailable || cx.LaunchAttempt != task.LaunchAttempt {
+		t.Fatalf("consumer unavailable for project %d, attempt %d", task.ProjectID, task.LaunchAttempt)
+	}
 	id, attempt := fmt.Sprint(task.ID), fmt.Sprint(task.LaunchAttempt)
 	path := "/api/tasks/" + id + "/attempts/" + attempt + "/secret-requests"
 	owner := http.Header{"Sec-Fetch-Site": {"same-origin"}}
@@ -139,7 +163,12 @@ func TestSecretConsumer(t *testing.T) {
 		if !out.Available || len(out.Reviews) != 1 || out.Reviews[0].ProjectID != task.ProjectID {
 			t.Fatal("owner and agent disagree")
 		}
-		return out.Reviews[0]
+		r := out.Reviews[0]
+		public("owner review", r)
+		if r.Worker || r.VaultEnabled != (r.State == secretuse.Pending && r.Command != nil) {
+			t.Fatal("wrong delivery policy")
+		}
+		return r
 	}
 	decide := func(r secretuse.HostReview, allow bool, value, state string) {
 		t.Helper()
@@ -160,7 +189,9 @@ func TestSecretConsumer(t *testing.T) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
 		env := cli.Env{Home: dir, Stdout: &stdout, Stderr: &stderr, Caller: agentctx.Caller{Session: &session}, Getenv: func(string) string { return "" }}
-		if cli.Run(t.Context(), append([]string{"task", args[0], id, "--url", base, "--json", "--attempt", attempt}, args[1:]...), env) != 0 ||
+		argv := append([]string{"task", args[0], id, "--url", base, "--json", "--attempt", attempt}, args[1:]...)
+		public("CLI arguments", argv)
+		if cli.Run(t.Context(), argv, env) != 0 ||
 			strings.Contains(stdout.String()+stderr.String(), canary) || json.Unmarshal(stdout.Bytes(), out) != nil {
 			t.Fatal("CLI failure or disclosure")
 		}
@@ -201,14 +232,14 @@ func TestSecretConsumer(t *testing.T) {
 
 	req := map[string]any{"taskId": task.ID, "attempt": task.LaunchAttempt, "callerSession": session, "requestId": uuid.NewString(), "key": "sample", "purpose": "check"}
 	var receipt map[string]any
-	launchMCPCall(t, mcp, "request_secret", req, &receipt)
+	call("request_secret", req, &receipt)
 	first := review()
 	if first.Command != nil || receipt["ref"] != first.Ref.String() {
 		t.Fatal("expected supply only")
 	}
 	decide(first, true, line, "ready")
 	proposal := map[string]any{"taskId": task.ID, "attempt": task.LaunchAttempt, "callerSession": session, "ref": first.Ref.String(), "command": cmd}
-	launchMCPCall(t, mcp, "run_with_secret", proposal, &receipt)
+	call("run_with_secret", proposal, &receipt)
 	second := review()
 	if second.Command == nil || second.Revision == first.Revision || second.Decision == first.Decision || receipt["state"] != "pending_approval" {
 		t.Fatal("missing fresh approval")
@@ -216,7 +247,7 @@ func TestSecretConsumer(t *testing.T) {
 	checkCalls(3)
 	decide(second, true, "", "succeeded")
 	delete(proposal, "command")
-	launchMCPCall(t, mcp, "get_secret_request", proposal, &receipt)
+	call("get_secret_request", proposal, &receipt)
 	if len(receipt) != 3 || receipt["state"] != "succeeded" || strings.Contains(logs.String(), canary) {
 		t.Fatal("MCP receipt or log disclosure")
 	}
@@ -230,7 +261,7 @@ func TestSecretConsumer(t *testing.T) {
 	readVault.send(t, h, base, 200, &vault)
 	direct := func() secretuse.HostReview {
 		req["requestId"] = uuid.NewString()
-		launchMCPCall(t, mcp, "request_secret", req, &receipt)
+		call("request_secret", req, &receipt)
 		return review()
 	}
 	use := func(r secretuse.HostReview, input map[string]any, code int) {
@@ -261,9 +292,17 @@ func TestSecretConsumer(t *testing.T) {
 		t.Fatal("saved use did not advance last use independently of the entry pin")
 	}
 	checkCalls(7)
-	if strings.Contains(logs.String(), canary) {
-		t.Fatal("private input reached logs")
+	// A second confirmed launch owned by the same account cannot see or
+	// use this project's catalog, even with its own valid caller hint.
+	other := startTask(t, fake, listener)
+	if other.ProjectID == task.ProjectID {
+		t.Fatal("expected distinct test projects")
 	}
+	otherPath := fmt.Sprintf("/api/tasks/%d/attempts/%d/secret-requests", other.ID, other.LaunchAttempt)
+	(transportRequest{method: "GET", path: otherPath + "/vault", headers: owner}).send(t, h, base, 409, nil)
+	caller := http.Header{"Stage-Caller-Session": {fmt.Sprintf("%d:%s", other.Connection(), *other.ExternalSessionID)}}
+	request, _ := json.Marshal(secretuse.Request{RequestID: uuid.NewString(), Key: pin.Name, Purpose: "test", Command: &cmd})
+	(transportRequest{method: "POST", path: otherPath, headers: caller, body: string(request)}).send(t, h, base, 409, nil)
 	req["key"] = "another"
 	pending := direct()
 	if err := os.Remove(filepath.Join(keys, "key.1")); err != nil {
@@ -274,7 +313,7 @@ func TestSecretConsumer(t *testing.T) {
 	decide(pending, false, "", "denied")
 
 	req["requestId"] = uuid.NewString()
-	launchMCPCall(t, mcp, "request_secret", req, &receipt)
+	call("request_secret", req, &receipt)
 	stale := review()
 	if err := os.Rename(cmd.Executable, cmd.Executable+".old"); err != nil {
 		t.Fatal(err)
@@ -282,11 +321,28 @@ func TestSecretConsumer(t *testing.T) {
 	if err := os.WriteFile(cmd.Executable, program, 0700); err != nil {
 		t.Fatal(err)
 	}
-	launchMCPCall(t, mcp, "get_context", map[string]any{"callerSession": session}, &cx)
+	call("get_context", map[string]any{"callerSession": session}, &cx)
 	if cx.SecretRequestsAvailable || cx.SecretRequestsReason == "" {
 		t.Fatal("replacement still enabled")
 	}
 	body := fmt.Sprintf(`{"revision":%q,"decision":%q,"allow":true,"value":%q}`, stale.Revision, stale.Decision, canary)
 	(transportRequest{method: "POST", path: path + "/" + stale.Ref.String() + "/decision", origin: base, headers: owner, body: body}).send(t, h, base, 409, nil)
 	checkCalls(7)
+
+	taskPath := "/api/tasks/" + id
+	for _, route := range []string{taskPath, taskPath + "/journal", taskPath + "/activity", taskPath + "/requests", taskPath + "/queue", "/api/notifications"} {
+		var data json.RawMessage
+		(transportRequest{method: "GET", path: route, headers: owner}).send(t, h, base, 200, &data)
+		public(route, data)
+		if route == "/api/notifications" && !bytes.Contains(data, []byte(first.ReviewID)) {
+			t.Fatal("missing private request notification")
+		}
+	}
+	public("harness transcript", []any{fake.Launched, fake.Sent, fake.Responses})
+	public("server logs", logs.String())
+	public("environment", os.Environ())
+	// CLI and consumer run directly. No shell should have written history.
+	if _, err := os.Stat(history); !os.IsNotExist(err) {
+		t.Fatal("unexpected shell history")
+	}
 }
