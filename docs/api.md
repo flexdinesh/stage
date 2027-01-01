@@ -109,7 +109,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | Logical project groups | [projects.md](api/projects.md#logical-project-groups) |  |
 | Projects | [projects.md](api/projects.md#projects) | Workspace discovery and project identity, Add a workspace, Browse folders, Retired workspace routes, Workspace route authorization, [Harness and connection records](api/connections.md#harness-and-connection-records), [Identity contract (API 5)](api/connections.md#identity-contract-api-5), [OpenCode, Claude Code and Codex setup](api/connection-setup.md#opencode-claude-code-and-codex-setup) |
 | Tasks | [tasks.md](api/tasks.md#tasks) | [`GET /api/tasks/:id/sessions/:attempt`](api/sessions.md#get-apitasksidsessionsattempt), [`GET /api/connections/:connectionId/capabilities`](api/capabilities.md#get-apiconnectionsconnectionidcapabilities), [Declared actions and facts](api/capabilities.md#declared-actions-and-facts), [Session interaction (API v6)](api/sessions.md#session-interaction-api-v6) |
-| One-time secret requests | [secret-requests.md](api/secret-requests.md) | Agent proposals and status, owner review, saved input and local provider |
+| One-time secret requests | [secret-requests.md](api/secret-requests.md) | Agent proposals and status, owner review, saved input and local or worker delivery |
 | Journals | [journals.md](api/journals.md#journals) |  |
 | Trees | [trees.md](api/trees.md#trees) |  |
 | Agent-run tasks | [agent-run.md](api/agent-run.md#agent-run-tasks) | Ready work, Claim brief, Pickup brief, Tree brief, Agent questions, Reporters and claim sessions, Review policy, Takeover and observation |

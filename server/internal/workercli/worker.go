@@ -351,6 +351,10 @@ func runWorkerRun(ctx context.Context, env cli.Env, cfgFlag string, managed, loc
 		}
 		opts.Logger.Info("machine profile", "profile", profile.Kind, "localHarnesses", onOff)
 		tools := &toolpath.Resolver{Getenv: env.Getenv}
+		opts.Consumer = harnessEnv(config.WorkerConsumerEnv)
+		if opts.Consumer != "" {
+			opts.Harnesses = harnesses.Registry()
+		}
 		opts.ScopedHost = workerHost(profile, harnessEnv, tools, opts.ConfigPath, env.CLIName(), opts.Logger)
 		opts.Updater = workerUpdater(env, tools, opts.ConfigPath, managed)
 		opts.CLIName = env.CLIName()

@@ -158,6 +158,7 @@ template (`STAGE_LISTEN=unix`) and never overwrites it. Apply edits with
   `STAGE_CLAIM_STALE_AFTER` (when an agent claim reads stale, a Go duration, default `2h`;
   [ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)),
   `STAGE_SECRET_CONSUMER` ([opt-in local consumer](runtime.md#enable-a-local-consumer), public policy only),
+  `STAGE_WORKER_CONSUMER` ([shared HTTPS worker policy](runtime.md#enable-a-worker-consumer)),
   `STAGE_SECRET_VAULT` ([optional key directory and version](runtime.md#enable-saved-input), never key bytes)
   and options declared by the built-in harnesses (`T3_FAKE`, `T3_FAKE_SEED`,
   `T3_BIN`). `T3_BIN` sets the CLI that auto-pair runs. Unknown keys, `STAGE_DATA_DIR`,
@@ -403,13 +404,14 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
   the identity's default data dir) and `STAGE_WORKER_LISTEN` (the agent
   gateway's listeners, default `unix`, which is required; add a loopback
   `host:port` for HTTP MCP clients;
-  [runtime.md](runtime.md#agent-gateway)), plus the harness options the
+  [runtime.md](runtime.md#agent-gateway)), optional `STAGE_WORKER_CONSUMER`
+  ([public policy](runtime.md#enable-a-worker-consumer)), plus the harness options the
   server's `service.env` takes (`T3_FAKE`, `T3_FAKE_SEED`, `T3_BIN`). Harnesses
   can add comments for their options to the generated worker template. The
   removed harness keys are errors, as in `service.env`; connections are set
   up under Machines ([execution.md](execution.md#remote-machines)).
   `--managed` ignores `STAGE_DATA_DIR`, `STAGE_WORKER_CONFIG`,
-  `STAGE_WORKER_LISTEN` and the harness options in the inherited
+  `STAGE_WORKER_LISTEN`, `STAGE_WORKER_CONSUMER` and the harness options in the inherited
   environment, like the server, and refuses `--listen`.
 - **One role per identity.** `start` and `restart` refuse (exit 7) while the
   other role's generated definition exists; `status` reports

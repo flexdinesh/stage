@@ -532,6 +532,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	agent("POST /api/machines/{id}/runs/{handle}/stop", s.stopMachineRun)
 	mux.Handle("POST /api/worker/join", s.worker(false, true, false, s.joinWorker))
 	mux.Handle("GET /api/worker/machine", s.worker(true, true, true, s.workerMachine))
+	mux.Handle("POST /api/worker/consume", s.worker(true, true, false, s.workerConsume))
 	mux.Handle("GET /api/worker/channel", s.worker(true, false, true, s.workerChannelStream))
 	mux.Handle("POST /api/worker/channel", s.worker(true, false, true, s.workerChannelPost))
 	mux.Handle("POST /api/worker/leave", s.worker(true, true, false, s.workerLeave))

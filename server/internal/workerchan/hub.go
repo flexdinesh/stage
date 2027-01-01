@@ -78,6 +78,7 @@ type Handler func(ctx context.Context, machineID int64, env Envelope) (any, erro
 type pending struct {
 	reply    chan Envelope
 	callback Callback
+	private  PrivateReply
 	ctx      context.Context
 	running  sync.WaitGroup
 }
@@ -112,7 +113,8 @@ type Session struct {
 	// session).
 	Gateway []string
 	// CLI is the Stage CLI's name on the worker machine ("" unreported).
-	CLI string
+	CLI          string
+	registration string
 	// ready is immutable after publication and protected by hub.mu.
 	ready *Ready
 
@@ -232,15 +234,15 @@ func randomID() string {
 
 // attach starts negotiation and replaces any older session for the machine.
 func (h *Hub) attach(machineID int64, version string, gateway []string) *Session {
-	return h.attachWorker(machineID, version, gateway, "")
+	return h.attachWorker(machineID, version, gateway, "", "")
 }
 
 // attachWorker is attach with the worker's CLI name (CLIHeader).
-func (h *Hub) attachWorker(machineID int64, version string, gateway []string, cli string) *Session {
+func (h *Hub) attachWorker(machineID int64, version string, gateway []string, cli, registration string) *Session {
 	now := h.opts.Now()
 	ctx, cancel := context.WithCancel(h.ctx)
 	s := &Session{
-		ID: randomID(), MachineID: machineID, Version: version, Gateway: gateway, CLI: cli, hub: h,
+		ID: randomID(), MachineID: machineID, Version: version, Gateway: gateway, CLI: cli, registration: registration, hub: h,
 		out: make(chan Envelope, 64), done: make(chan struct{}),
 		pending: map[string]*pending{}, lastSeen: now, persisted: now,
 		ctx: ctx, cancel: cancel,
@@ -650,16 +652,16 @@ func (h *Hub) CallWith(ctx context.Context, machineID int64, kind string, connec
 
 // CallWithTrait requires the current ready snapshot to declare trait for the connection.
 func (h *Hub) CallWithTrait(ctx context.Context, machineID int64, kind string, connectionID int64, body any, timeout time.Duration, callback Callback, trait string) (json.RawMessage, error) {
-	return h.call(ctx, machineID, kind, connectionID, body, timeout, callback, trait, "")
+	return h.call(ctx, machineID, kind, connectionID, body, timeout, callback, trait, "", "", nil)
 }
 
 // CallRequiringKind requires a capability added alongside the call's request semantics.
 // Both kinds are checked on the same session so a reconnect cannot select an older peer.
 func (h *Hub) CallRequiringKind(ctx context.Context, machineID int64, kind, requiredKind string, body any, timeout time.Duration) (json.RawMessage, error) {
-	return h.call(ctx, machineID, kind, 0, body, timeout, nil, "", requiredKind)
+	return h.call(ctx, machineID, kind, 0, body, timeout, nil, "", requiredKind, "", nil)
 }
 
-func (h *Hub) call(ctx context.Context, machineID int64, kind string, connectionID int64, body any, timeout time.Duration, callback Callback, trait, requiredKind string) (json.RawMessage, error) {
+func (h *Hub) call(ctx context.Context, machineID int64, kind string, connectionID int64, body any, timeout time.Duration, callback Callback, trait, requiredKind, attachment string, private PrivateReply) (json.RawMessage, error) {
 	h.mu.Lock()
 	s := h.sessions[machineID]
 	var ready *Ready
@@ -667,7 +669,7 @@ func (h *Hub) call(ctx context.Context, machineID int64, kind string, connection
 		ready = s.ready
 	}
 	h.mu.Unlock()
-	if s == nil || !s.alive() {
+	if s == nil || !s.alive() || attachment != "" && attachment != s.ID {
 		return nil, ErrOffline
 	}
 	if ready == nil {
@@ -700,7 +702,7 @@ func (h *Hub) call(ctx context.Context, machineID int64, kind string, connection
 	id := s.ID[:6] + ":" + strconv.FormatUint(h.seq.Add(1), 10)
 	reply := make(chan Envelope, 1)
 	waiting, stopWaiting := context.WithCancel(context.WithoutCancel(ctx))
-	p := &pending{reply: reply, callback: callback, ctx: waiting}
+	p := &pending{reply: reply, callback: callback, ctx: waiting, private: private}
 	s.mu.Lock()
 	s.pending[id] = p
 	s.mu.Unlock()

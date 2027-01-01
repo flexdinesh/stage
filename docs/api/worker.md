@@ -45,6 +45,28 @@ A newer stream replaces the old session. Removing the machine closes it.
 ## `POST /api/worker/channel`
 The up half takes one envelope (at most 32 MiB), with `Stage-Channel-Session: <hello.session>`. `ready` carries `body: {kinds, channelKinds, upKinds?, connections: [{connectionId, traits}], details?, build?, os?, formFactor?, distro?}` (`os`: `macos`, `linux` or `other`, stored as the machine's `os`; an older worker omits it; `distro`: a Linux machine's os-release ID). It publishes or replaces capabilities after composition (204). `heartbeat` (every 15s, `body: {load?: {cpu?, memory?, disk?}}` in the shapes of [Machine load](machines.md#machine-load); an older worker sends no body) and `result` (reply by id) also return 204. A worker-initiated call gets a `result` envelope (200). Launch callbacks name the waiting request in `call`. When it stops waiting they get `call_ended`. A replaced or ended session returns 409 `channel_replaced`.
 
+## `POST /api/worker/consume`
+
+Private response to one outstanding `consumer.use` on the authenticated
+attachment. Requires [matching policies](../runtime.md#enable-a-worker-consumer),
+shared access, API version, machine bearer and `Stage-Channel-Session`.
+The worker advertises `consumer.probe` and `consumer.use` in `ready.channelKinds`
+only for an enabled target. The probe carries the canonical connection and
+session, harness kind, channel and target digest. Its reply pins the live
+adapter and execution. The use adds the source digest, task, attempt,
+review revision and one-time execution ID. Only coarse status returns on
+the channel. Neither RPC carries input, ciphertext or process output.
+
+The worker POSTs JSON `{call,execution,key}` with the waiting call ID,
+execution UUID and fresh base64 X25519 public key. A 200 response is a
+private, no-store octet stream containing a single HPKE ciphertext
+(DHKEM X25519, HKDF-SHA256, AES-256-GCM). The context binds the exact
+[use message](../../server/internal/machine/program/delivery.go).
+The worker opens it in memory for the pinned stdin consumer only. No
+retries or general worker callbacks. Invalid route inputs or personal
+mode get 403. Unmatched, spent or unavailable calls get 409. Normal
+worker authentication and version errors apply. Never use the gateway.
+
 ## Worker observation
 
 Both directions must be advertised for observation. The worker advertises

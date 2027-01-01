@@ -1,4 +1,4 @@
-package consumer
+package program
 
 import (
 	"debug/macho"

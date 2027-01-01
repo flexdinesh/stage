@@ -64,7 +64,7 @@ func hostScope(run db.HostRun, t HostTarget) vaultScope {
 // Caller holds h.mu. Never switch an opened catalog to a different scope.
 // Rotation happens under exclusive ownership before issuing metadata.
 func (h *hostVault) authorized(ctx context.Context, a Session, review *hostEntry, live func(context.Context) bool) (*vault, string, error) {
-	if !a.owner || live == nil || !live(ctx) {
+	if a.run.MachineID != db.LocalMachine || !a.owner || live == nil || !live(ctx) {
 		return nil, "", ErrUnavailable
 	}
 	fresh, err := a.s.Open(ctx, a.run.TaskID, a.run.Attempt, nil)
@@ -114,6 +114,8 @@ func selectEntry(v *vault, pin SavedEntry) (selection, error) {
 	}
 	return selection{entry{id, pin.Name, pin.Version}, v}, nil
 }
+
+func (a Session) LocalConsumer() bool { return a.run.MachineID == db.LocalMachine }
 
 func (a Session) Vault(ctx context.Context, change *VaultChange, live func(context.Context) bool) (VaultList, error) {
 	h := a.s.saved

@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// HostRun is the current local execution, resolved from Stage records. It
+// HostRun is the current trusted-host execution, resolved from Stage records. It
 // deliberately carries no claim of an isolated launcher or human presence.
 type HostRun struct {
 	SecretRun
@@ -67,14 +67,14 @@ func hostRun(ctx context.Context, tx store.Tx, id int64, attempt int, access Sta
 	if err != nil {
 		return HostRun{}, err
 	}
-	if machine != LocalMachine {
+	if machine != LocalMachine && inst.Mode != store.AccessClaimed {
 		return HostRun{}, ErrSessionUnavailable
 	}
 	reg, err := tx.Scopes().Registration(ctx, machine)
 	if err != nil {
 		return HostRun{}, err
 	}
-	if reg.TeamID != v.TeamID || reg.OwnerUserID <= 0 {
+	if reg.TeamID != v.TeamID || reg.OwnerUserID <= 0 || machine != LocalMachine && reg.IdentityKey == "" {
 		return HostRun{}, ErrSessionUnavailable
 	}
 	// A stable namespace fences retries across process restarts. Revisions

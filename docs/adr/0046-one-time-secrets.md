@@ -22,7 +22,10 @@ The [one-time request API](../api/secret-requests.md) uses the existing
 [installation trust model](../../SECURITY.md). This decision supersedes
 the product hold below only for that path. The isolated design, enrollment
 requirements and conformance tests still apply to claims of independent
-verification or containment. Remote delivery stays disabled.
+verification or containment. The [shared HTTPS worker path](../runtime.md#enable-a-worker-consumer)
+also trusts the registered worker account, credential and consumer. It
+requires matching public policies and an encrypted one-time response on
+the current attachment. Saved input remains local.
 [Optional saved input](../runtime.md#enable-saved-input) trusts the same
 host account to protect a separate operator key and current snapshot
 pointer. Every saved use requires a fresh direct command approval. The

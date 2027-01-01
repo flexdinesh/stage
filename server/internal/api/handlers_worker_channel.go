@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/machine/program"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -157,5 +158,26 @@ func (s *server) pingMachine(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	writeJSON(w, http.StatusOK, pingJSON{MachineID: id, LatencyMs: time.Since(start).Milliseconds(), Version: pong.Version})
+	return nil
+}
+
+// workerConsume is the private reply to one pending consumer.use. No
+// plaintext, general callback, durable lookup or agent route.
+func (s *server) workerConsume(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "private, no-store")
+	id, ok := workerMachineID(r.Context())
+	var in program.Accept
+	if !ok || s.Access == nil || r.URL.RawQuery != "" || len(r.Header.Values(workerchan.SessionHeader)) != 1 || !secretBody(w, r, &in) {
+		writeError(w, http.StatusForbidden, "unavailable")
+		return nil
+	}
+	sealed := s.Channels.AcceptPrivate(r.Context(), id, r.Header.Get(workerchan.SessionHeader), in.Call, workerchan.Registration(bearer(r)), db.MachineTokenID(bearer(r)), in.Execution, in.Key)
+	if len(sealed) == 0 {
+		writeError(w, http.StatusConflict, "unavailable")
+		return nil
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
+	_, _ = w.Write(sealed)
 	return nil
 }

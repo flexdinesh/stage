@@ -10,11 +10,9 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/program"
 	"github.com/google/uuid"
 )
-
-// Valid requires an explicit argv, including for a zero-argument consumer.
-func (c Command) Valid() bool { return c.Args != nil && validCommand(c) }
 
 // Provider resolves the operator's local pin. No caller-supplied command,
 // key or purpose reaches the resolver. A nil provider disables the feature.
@@ -37,6 +35,7 @@ type Service struct {
 	store    *db.Store
 	access   db.StartAccess
 	provider Provider
+	worker   *workerProvider
 	saved    *hostVault
 	mu       sync.Mutex
 	runs     map[uuid.UUID]*reviews
@@ -85,10 +84,17 @@ func (s *Service) Open(ctx context.Context, id int64, attempt int, caller *db.Se
 type boundTarget struct {
 	HostTarget
 	source machine.ProposalPin
+	worker program.Probe
 }
 
 func (a Session) target(ctx context.Context) (boundTarget, string) {
-	if a.s.provider == nil || a.s.ctx.Err() != nil || ctx.Err() != nil {
+	if a.s.ctx.Err() != nil || ctx.Err() != nil {
+		return boundTarget{}, "secret_unavailable"
+	}
+	if a.run.MachineID != db.LocalMachine {
+		return a.workerTarget(ctx)
+	}
+	if a.s.provider == nil {
 		return boundTarget{}, "secret_unavailable"
 	}
 	t, ok := a.s.provider(ctx, a.run)
@@ -103,7 +109,7 @@ func (a Session) target(ctx context.Context) (boundTarget, string) {
 		return boundTarget{}, "secret_session_unavailable"
 	}
 	t.Command = *clone(&t.Command)
-	return boundTarget{t, pin}, ""
+	return boundTarget{HostTarget: t, source: pin}, ""
 }
 
 func (a Session) Support(ctx context.Context) (bool, string) {
@@ -158,6 +164,7 @@ type hostEntry struct {
 	run      db.HostRun
 	target   string
 	source   machine.ProposalPin
+	worker   program.Probe
 	pin      Command
 	request  Request
 	row      db.SecretReceipt
@@ -189,7 +196,7 @@ func (e *hostEntry) current(ctx context.Context, a Session) (HostTarget, bool) {
 		return HostTarget{}, false
 	}
 	t, code := a.target(ctx)
-	return t.HostTarget, code == "" && t.source == e.source && t.ID == e.target && same(&t.Command, &e.pin)
+	return t.HostTarget, code == "" && t.source == e.source && t.worker == e.worker && t.ID == e.target && same(&t.Command, &e.pin)
 }
 
 // Lock order: reviews, then Service. Never wait for an attempt while
@@ -257,7 +264,7 @@ func (a Session) Request(ctx context.Context, in Request) (Status, error) {
 		return Status{}, err
 	}
 	in.Command = clone(in.Command)
-	e := &hostEntry{run: a.run, target: target.ID, source: target.source, pin: target.Command, request: in, row: row}
+	e := &hostEntry{run: a.run, target: target.ID, worker: target.worker, source: target.source, pin: target.Command, request: in, row: row}
 	rs.entries[row.Ref] = e
 	a.s.announce(ctx, e)
 	go a.s.watch(rs, e)
