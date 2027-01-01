@@ -5,12 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/google/uuid"
 )
+
+var ErrVaultLocked = errors.New("vault locked")
 
 // Owner metadata only. No exported operation returns plaintext.
 type SavedEntry struct {
@@ -20,9 +24,16 @@ type SavedEntry struct {
 }
 
 type VaultList struct {
-	Revision string       `json:"revision"`
-	Target   string       `json:"target"`
-	Entries  []SavedEntry `json:"entries"`
+	TaskID     int64                `json:"taskId"`
+	Attempt    int                  `json:"attempt"`
+	ProjectID  int64                `json:"projectId"`
+	TeamID     int64                `json:"teamId"`
+	AccountID  int64                `json:"accountId"`
+	MachineID  int64                `json:"machineId"`
+	LastUsedAt map[string]time.Time `json:"lastUsedAt"`
+	Revision   string               `json:"revision"`
+	Target     string               `json:"target"`
+	Entries    []SavedEntry         `json:"entries"`
 }
 
 type VaultChange struct {
@@ -123,13 +134,24 @@ func (a Session) Vault(ctx context.Context, change *VaultChange, live func(conte
 			return VaultList{}, err
 		}
 	}
-	list, err := v.list()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	c, err := v.load()
 	if err != nil {
-		return VaultList{}, err
+		return VaultList{}, ErrVaultLocked
 	}
-	out := VaultList{h.revision(a.run), target, make([]SavedEntry, len(list))}
-	for i, item := range list {
-		out.Entries[i] = item.metadata()
+	r := a.run
+	out := VaultList{
+		TaskID: r.TaskID, Attempt: r.Attempt, ProjectID: r.ProjectID, MachineID: r.MachineID,
+		TeamID: r.Owner.TeamID, AccountID: r.Owner.InitiatorUserID,
+		Revision: h.revision(r), Target: target, Entries: make([]SavedEntry, len(c.records)),
+		LastUsedAt: make(map[string]time.Time),
+	}
+	for i, item := range c.records {
+		out.Entries[i] = item.Entry.metadata()
+		if item.LastUsedAt != nil {
+			out.LastUsedAt[out.Entries[i].ID] = *item.LastUsedAt
+		}
 	}
 	return out, nil
 }
@@ -200,6 +222,8 @@ func (a Session) prepareSaved(ctx context.Context, e *hostEntry, in DecisionInpu
 // The receiver permit orders use against replacement and deletion. Read
 // the exact record under the same lock. Never retain it for deferred use.
 func (a Session) receive(ctx context.Context, e hostEntry, selected selection, line []byte, live func(context.Context) bool) ([]byte, bool) {
+	var used *catalog
+	var index int
 	if v := selected.source; v != nil {
 		h := a.s.saved
 		h.mu.Lock()
@@ -226,12 +250,23 @@ func (a Session) receive(ctx context.Context, e hostEntry, selected selection, l
 		line = make([]byte, len(value)+1)
 		copy(line, value)
 		line[len(value)] = '\n'
+		used, index = c, i
 	}
 	row := e.row
 	ok, err := a.receipts.Receive(ctx, row.Ref, row.Revision, row.ExecutionID)
 	if err != nil || !ok {
 		clear(line)
 		return nil, false
+	}
+	// Record the spent permit under the same locks as revocation. A use
+	// is not evidence of command success. Never release on a failed write.
+	if used != nil {
+		now := time.Now().UTC()
+		used.records[index].LastUsedAt = &now
+		if selected.source.commit(used, used.head.KeyVersion) != nil || !live(ctx) {
+			clear(line)
+			return nil, false
+		}
 	}
 	return line, true
 }

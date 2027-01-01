@@ -543,8 +543,8 @@ timeout, descendant cleanup and executable replacement. The separate
 Optional, off by default. First enable the [local consumer](#enable-a-local-consumer).
 The same transport, listener, deployment and account restrictions apply.
 One catalog belongs to that installation and exact policy. The owner
-[API](api/secret-requests.md#saved-input) and typed client support saved
-input. The one-time form continues to supply a value for one use only.
+[API](api/secret-requests.md#saved-input) supports **Settings > Vault** and
+optional saving or reuse on direct requests. Input defaults to one use.
 
 1. On a trusted local filesystem provision a separate **0700** directory
    owned by the Stage OS account, outside workspaces and the data directory.
@@ -565,7 +565,9 @@ input. The one-time form continues to supply a value for one use only.
 STAGE_SECRET_VAULT={"directory":"/var/lib/example-keys","keyVersion":1}
 ```
 
-Use an eligible current task to check the owner metadata list. Test with
+In **Settings > Vault**, choose an eligible live task to check the
+[owner metadata and approval workflow](api/secret-requests.md#manage-saved-values).
+Test with
 synthetic input first. An unsafe configuration disables saved operations.
 A missing or invalid catalog never falls back to an ad hoc submission.
 Ordinary one-time approval remains a separate explicit choice. Removing

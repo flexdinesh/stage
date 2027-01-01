@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -119,8 +120,9 @@ type selection struct {
 }
 
 type record struct {
-	Entry  entry
-	Sealed []byte
+	Entry      entry
+	Sealed     []byte
+	LastUsedAt *time.Time `json:",omitempty"`
 }
 
 type catalog struct {
@@ -263,7 +265,7 @@ func (v *vault) create(name string, value []byte) (selection, error) {
 		return selection{}, ErrConflict
 	}
 	e := entry{uuid.New(), name, 1}
-	c.records = append(c.records, record{e, c.key.Seal(nil, nil, value, v.scope.valueAAD(c.head.KeyVersion, e))})
+	c.records = append(c.records, record{Entry: e, Sealed: c.key.Seal(nil, nil, value, v.scope.valueAAD(c.head.KeyVersion, e))})
 	if err := v.commit(c, c.head.KeyVersion); err != nil {
 		return selection{}, err
 	}
@@ -287,7 +289,7 @@ func (v *vault) replace(selected selection, value []byte) (selection, error) {
 	}
 	e := selected.entry
 	e.Version++
-	c.records[i] = record{e, c.key.Seal(nil, nil, value, v.scope.valueAAD(c.head.KeyVersion, e))}
+	c.records[i] = record{Entry: e, Sealed: c.key.Seal(nil, nil, value, v.scope.valueAAD(c.head.KeyVersion, e))}
 	if err := v.commit(c, c.head.KeyVersion); err != nil {
 		return selection{}, err
 	}

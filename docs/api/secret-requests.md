@@ -177,8 +177,10 @@ application caches. The [TypeScript client](../../packages/app/src/api/client.ts
 provides `secretVault`, `changeSecretVault` and `approveVaultUse` alongside
 `decideSecret`. [Types](../../packages/app/src/api/types.ts) mirror these bodies.
 
-- **VaultList** is `{revision,target,entries: SavedEntry[]}`. Check the
-  target against the review. The opaque vault revision changes on mutation,
+- **VaultList** is `{taskId,attempt,projectId,teamId,accountId,machineId,revision,target,entries: SavedEntry[],lastUsedAt}`.
+  Compare the scope and target with the current run and review. `lastUsedAt`
+  maps entry IDs with recorded use to UTC timestamps. Keep it out of the
+  pin. The opaque vault revision changes on mutation, saved use,
   restart or change of run. It is distinct from the review revision.
   **SavedEntry** is `{id,name,version}` with canonical UUID, public key
   syntax and positive integer version. No value read or export.
@@ -212,6 +214,28 @@ command still takes only one-time input. Denial and second approval
 take none of these fields. Agent support, receipts, CLI and MCP never
 report whether storage or an entry exists.
 
+## Manage saved values
+
+Open **Settings > Vault** and choose a live task you started on the main
+machine. Confirm the project, machine, account and target. A pending request
+is optional. **Add value** takes a public name and a masked value. Use the
+name as the request key. Only the name, version and last use appear in the
+list. Last use records a spent delivery permit, even if the command failed.
+An older entry may have no recorded time. There is no reveal or copy action.
+
+**Replace** retires the displayed version. **Delete** asks for confirmation
+and retires the entire entry. Neither recalls input already sent. Revoke
+the credential at its provider as well. If the list changed, **Refresh**
+and check the version again. For a locked vault, follow the
+[operator recovery procedure](../runtime.md#rotate-or-recover-saved-input).
+
+On a direct request, leave the checkbox clear to supply a one-time value.
+This leaves a matching saved value untouched. **Save … in Vault** followed
+by **Save and allow once** creates a new entry. For an existing name, check
+**Use saved … once**, compare the version and choose **Allow saved once**.
+Every command needs a fresh decision. **Deny** sends neither input nor a
+selection. An unavailable vault never triggers an automatic fallback.
+
 ## Review in Stage
 
 The task row and Session tab mark a pending private request. **Review**
@@ -241,6 +265,7 @@ ordinary task 404). A disallowed owner transport gets 403
 `secret_owner_required` or the existing principal or gateway denial.
 400 `secret_invalid` covers body, IDs and wait bounds. 409 codes are
 `secret_unavailable` (session, target or requested vault unavailable or changed),
+`secret_vault_locked` (owner catalog read failed and locked saved input),
 `secret_command_unavailable` (not the pinned command), `secret_busy`
 (open request or cap) and `secret_conflict` (changed retry, stale review
 or wrong state, stale vault revision, duplicate name, full catalog or changed entry). On 503 `secret_uncertain` read status. Do not resend a

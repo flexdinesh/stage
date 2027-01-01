@@ -555,7 +555,13 @@ Never restore them together from an old backup.
 require live interaction on a current task. The host serializes changes
 with the receiver permit. A deletion, replacement or key rotation ordered
 before that permit prevents use of the old version. A later change cannot
-undo a spent permit. A save commits before the decision and may survive a
+undo a spent permit. After spending a saved-use permit, Stage commits the UTC
+time inside the sealed index before releasing input. A failed commit stops
+delivery. The timestamp records authorization, even if execution later fails.
+It advances the catalog revision without changing the entry pin. Replacement
+clears the time, key rotation preserves it and older records have no time.
+One-time overrides and denials do not change the index.
+A save commits before the decision and may survive a
 lost response or a failed use. On authentication or key loss the catalog
 locks until restart. For rotation, recovery and revocation see the
 [operator procedure](runtime.md#rotate-or-recover-saved-input).

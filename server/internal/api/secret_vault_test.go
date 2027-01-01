@@ -99,6 +99,9 @@ func TestSecretOwnerVault(t *testing.T) {
 	f.expect("other", "/vault", "", 404)
 	f.expect("other", "/vault", "{}", 404)
 	empty := list("")
+	if empty.TaskID != id || empty.Attempt != 1 || empty.ProjectID <= 0 || empty.MachineID != db.LocalMachine || empty.TeamID <= 0 || empty.AccountID <= 0 || len(empty.LastUsedAt) != 0 {
+		t.Fatal("incorrect owner scope")
+	}
 	r := request(false)
 	save := fmt.Sprintf(`"value":%q,"save":%q`, f.canary, empty.Revision)
 	approve(r, save, 400)
@@ -112,6 +115,9 @@ func TestSecretOwnerVault(t *testing.T) {
 	}
 	_, initial := snapshot()
 	old := first.Entries[0]
+	if first.LastUsedAt[old.ID].IsZero() {
+		t.Fatal("missing saved use")
+	}
 	selected := `"saved":` + encode(old)
 	// A reinstalled adapter may open the catalog for new work, but cannot
 	// release the value on a decision from the previous installation.
@@ -138,7 +144,7 @@ func TestSecretOwnerVault(t *testing.T) {
 	second := list(replace)
 	f.expect("owner", "/vault", replace, 409)
 	approve(r, selected, 409)
-	if second.Entries[0].Version != 2 || second.Entries[0].ID != old.ID || f.calls.Load() != 1 {
+	if len(second.LastUsedAt) != 0 || second.Entries[0].Version != 2 || second.Entries[0].ID != old.ID || f.calls.Load() != 1 {
 		t.Fatal("stale approval reached consumer")
 	}
 	f.expect("owner", "/"+r.Ref.String()+"/decision", decisionJSON(r, false, ""), 200)
@@ -207,7 +213,11 @@ func TestSecretOwnerVault(t *testing.T) {
 	}
 	f.receipt(f.expect("agent", "/"+r.Ref.String(), "", 200), "succeeded")
 	r = request(true)
-	removed := list(fmt.Sprintf(`{"action":"delete","revision":%q,"entry":%s}`, rotated.Revision, encode(rotated.Entries[0])))
+	used := list("")
+	if used.LastUsedAt[old.ID].IsZero() || used.Revision == rotated.Revision || used.Entries[0] != rotated.Entries[0] {
+		t.Fatal("use must update the catalog without replacing the selected identity")
+	}
+	removed := list(fmt.Sprintf(`{"action":"delete","revision":%q,"entry":%s}`, used.Revision, encode(rotated.Entries[0])))
 	created := list(fmt.Sprintf(`{"action":"create","revision":%q,"name":"sample","value":%q}`, removed.Revision, f.canary))
 	if len(removed.Entries) != 0 || created.Entries[0].ID == old.ID {
 		t.Fatal("deleted identity reused")
@@ -217,7 +227,9 @@ func TestSecretOwnerVault(t *testing.T) {
 		t.Fatal(err)
 	}
 	approve(r, `"saved":`+encode(created.Entries[0]), 409)
-	f.expect("owner", "/vault", "", 409)
+	if !strings.Contains(f.expect("owner", "/vault", "", 409), "secret_vault_locked") {
+		t.Fatal("key loss did not lock the vault")
+	}
 	if f.calls.Load() != 2 {
 		t.Fatal("dispatch after revocation")
 	}

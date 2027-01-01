@@ -115,6 +115,8 @@ func secretResult(w http.ResponseWriter, result any, err error) error {
 		accessError(w, 409, "secret_busy", "This run has an open request or reached its limit.")
 	case errors.Is(err, secretuse.ErrConflict), errors.Is(err, db.ErrSecretConflict):
 		accessError(w, 409, "secret_conflict", "The request changed or was already decided.")
+	case errors.Is(err, secretuse.ErrVaultLocked):
+		accessError(w, 409, "secret_vault_locked", "Saved input is locked.")
 	case errors.Is(err, secretuse.ErrUnavailable):
 		accessError(w, 409, "secret_unavailable", "The requested private operation is unavailable for this run.")
 	case errors.Is(err, db.ErrNotFound), errors.Is(err, db.ErrStartDenied), errors.Is(err, db.ErrNoTeamScope):
