@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 106; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 106, with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team`, 0087 `run_stop`, 0089 `machine_colors`, 0091 `machine_form_factor`, 0092 `machine_color_presets`, 0093 `machine_icon`, 0094 `goals`, 0095 `launch_blocks`, 0096 `work_details`, 0097 `jobs`, 0098 `auto_machine`, 0099 `project_icons`, 0100 `machine_jobs`, 0103 `notes` and 0106 `update_alerts`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)), 0088 `teams_cutover` ([Teams cutover](#teams-cutover)), 0090 `assign_machine_colors` and 0104 `goals_to_notes`; #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 107; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 107, with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team`, 0087 `run_stop`, 0089 `machine_colors`, 0091 `machine_form_factor`, 0092 `machine_color_presets`, 0093 `machine_icon`, 0094 `goals`, 0095 `launch_blocks`, 0096 `work_details`, 0097 `jobs`, 0098 `auto_machine`, 0099 `project_icons`, 0100 `machine_jobs`, 0103 `notes`, 0106 `update_alerts` and 0107 `secret_uses`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)), 0088 `teams_cutover` ([Teams cutover](#teams-cutover)), 0090 `assign_machine_colors` and 0104 `goals_to_notes`; #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Teams](#teams) | storage, backfill and one-time reconciliation (migration 0088, [Teams cutover](#teams-cutover), #911) as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895) | resources: #890 |
@@ -159,7 +159,7 @@ workspaces, identity and imports), `Connections` (harness connections),
 machine tokens), `ObservationProducers` (producer cursors and dispositions),
 `Notifications`, `Sessions` (session identities), `Attachments`,
 `Users`, `Preferences`, `Push` (VAPID keys, subscriptions), `Snippets`,
-`Notes`, `Stats` (reads only, see [Stats](#stats)),
+`Notes`, `SecretUses` ([one-time decisions](#one-time-decisions)), `Stats` (reads only, see [Stats](#stats)),
 `Jobs` (the [Queue](#queue)) and `MachineLoad` ([Machine load](#machine-load)).
 Repository methods are named queries: they hold no rules, return engine
 errors unchanged and `store.ErrNotFound` for a missing row; `internal/db`
@@ -461,6 +461,59 @@ in the worker credential file. `harness_sync_status` stores nullable last
 error and last successful full sync per machine and kind, independently of a
 connection. Each status write updates only its own field.
 
+## One-time decisions
+
+[ADR 0046](adr/0046-one-time-secrets.md) storage only. No product caller,
+startup hook, transport or runner is enabled. The trusted broker must bind a
+fresh random channel ID to a verified launch and immutable sandbox. It
+retains the exact public snapshots and one-time input in memory, checks
+equality on retries and assigns random UUIDs to requests and immutable
+revisions. Never accept a caller's assertion of equality or derive an ID
+from a value, command or reason. No names, purpose, commands, input,
+output, credentials, hashes or replay bodies enter this repository or a
+journal. The only agent projection is `Ref`, `State` and `Expires`.
+
+Use `s := dbStore.SecretUses(run, access)` with a trusted `db.SecretRun`,
+the server's `StartAccess` and an owner work viewer in context. Every call
+takes one write transaction, locks the task and holds installation access
+for share. It checks the current confirmed attempt, revision, owner, team,
+project, session, connection, registration, live interaction and start
+rights. Missing or unauthorized requests read as absent. These checks
+do not establish channel identity or fresh human verification. Both are
+required before activation. Cancel the channel and clear held input on
+revocation, reconnect, run end, target change or expiry.
+
+- `s.Request(ctx, id, revision, deferred)` creates a review or returns the
+  current receipt on an identical retry within the binding. A different
+  initial revision or mode conflicts. One open row and 32 total per attempt,
+  including across reconnects. No eviction. The deadline is ten minutes
+  from creation. `s.Status(ctx, ref)` observes expiry without extending it.
+- `s.Decide(ctx, ref, revision, decision, allow)` spends the current review
+  exactly once. Denial closes it. A deferred grant becomes `ready` while
+  the custodian holds the bytes. `s.Propose(ctx, ref, original, proposal)`
+  freezes a distinct revision and issues a fresh decision. Only the first
+  successful Decide returning `running` permits a send after commit.
+- The receiver must call `s.Receive(ctx, ref, revision, executionID)`
+  before any effect. Only `true, nil` permits execution. Recheck containment
+  and bound execution independently. Never send or run in a transaction.
+  `s.Finish(ctx, ref, executionID, state)` records `succeeded`, `failed`
+  or `unknown` and accepts identical retries. An uncertain sender can
+  record `unknown` even before receipt, fencing late delivery. On lost
+  responses read status. Never repeat dispatch or execution.
+
+**Retention and recovery.** Retain receipts and spent IDs with the
+attempt, including after expiry. Purging the attempt cascades to them.
+There is no independent deletion or time-based pruning. Backups and
+database copies include these rows until the copies themselves expire.
+On restart, restore or cutover, discard old channels and volatile input.
+Before accepting traffic under exclusive ownership call
+`dbStore.RecoverSecretUses(ctx)` and fail closed on error. This idempotent
+transaction expires all unspent reviews and reservations and changes every
+unresolved dispatch to terminal `unknown`, including crashes before send
+or after receipt. Completed results stay final. A restored snapshot cannot
+prove which later effects occurred. Never resume its channels or replay
+an effect from it. A new use requires a fresh request and approval.
+
 ## Worker observation receipts
 
 `observation_producers` records the committed cursor per machine and
@@ -596,6 +649,7 @@ readings, not minutes.
 | Connection switch | `SwitchInstance`, `RetireConnection`, `ForgetConnection`, `RetireAndForget` | at most one active connection per machine and kind; identity unique per machine | the machine row lock; partial unique indexes | `ConcurrentConnectionSwitch` |
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
 | Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | `RedeemablePairing` locks the live code with `FOR NO KEY UPDATE` before checking host identity. Concurrent losers see a spent code. | `RedeemPairingConcurrentSingleWinner`, `TeamJoinConcurrentSingleWinner` |
+| One-time decisions | `SecretUseStore` | one review spend and receiver permit | task row lock, unique open attempt and execution ID, conditional update | `SecretUseReplay` |
 | Launch checkpoint | `SaveCheckpoint` | checkpoints of one attempt apply in order | one `UPDATE ... WHERE revision = $expected`: a stale writer updates no row (409) | none yet |
 | Teams reconciliation | migration 0088 (`backfill.Cutover`) | the default team and scope mappings run once; the marker commits with them | goose's Postgres session lock (one migrator), the installation row lock, then the marker read | `TestTeamsCutoverConcurrentStartups` (Postgres) |
 | Team accounts | `auth` claim, team invitations, acceptance, redemption, role changes, removal, disable | one claim; a team invitation used once; a team keeps an active admin; a first-admin invitation is useless after activation | `InstallationForUpdate` before every check | `auth` `TestTeams*` races (both engines) |
@@ -1247,6 +1301,8 @@ and paging. (Thread search was removed with API v3.)
   `auto`. Existing machines keep theirs, and enrollment keys that named none
   take `notify`, the default they were made with. The event stores no machine
   id: its group is `machine:<id>`, read from the URL.
+- **0107 `secret_uses`** adds an empty [one-time decision](#one-time-decisions)
+  table keyed by public reference, with a foreign key to the attempt.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

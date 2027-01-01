@@ -60,6 +60,7 @@ type Tx interface {
 	Trees() Trees
 	AgentClaims() AgentClaims
 	AgentQuestions() AgentQuestions
+	SecretUses() SecretUses
 	Scopes() TeamScopes
 	Publications() Publications
 	WorkDetails() WorkDetailsRows
