@@ -17,6 +17,6 @@ test("a connection's link leads to its row on its machine; a previous one stays 
   assert.equal(connectionRowPath(machines, 40), null);
 });
 
-test("a machine page has its three tabs and no other", () => {
-  assert.deepEqual([undefined, "harnesses", "settings", "runs"].map(machineTab), ["overview", "harnesses", "settings", null]);
+test("a machine page has its four tabs and no other", () => {
+  assert.deepEqual([undefined, "harnesses", "commands", "settings", "runs"].map(machineTab), ["overview", "harnesses", "commands", "settings", null]);
 });

@@ -41,6 +41,11 @@ Replayed spent alerts are marked read on the stream to suppress native
 alerts, without changing inbox receipts. Push checks the marker again
 at delivery. History alone never opens a replacement request.
 
+An [elevated command](elevated.md) that waits for its owner follows the same
+rules, with the title "Command needs you" and the URL
+`/tasks/<id>/session#command-<uuid>`. It notifies for the approval and for each
+question, not after a wrong password.
+
 ### `GET /api/notifications`
 Query: `limit` (default 50, max 200), `before` (id; only older entries), `group` (optional group key from the grouped inbox; restricts history to that task or session). 200 `{ "notifications": Notification[], "unread": number, "nextBefore": number | null }` newest first; `nextBefore` = the `before` for the next (older) page, null when none. `readAt` and `unread` apply to the authenticated recipient; `unread` counts groups with unread events. 400 bad `limit` / `before`.
 

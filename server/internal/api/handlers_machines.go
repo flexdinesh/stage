@@ -76,6 +76,9 @@ type machineInfoJSON struct {
 	// RunLimit is how many runs hold back Auto starts there (null: no limit;
 	// ADR 0040).
 	RunLimit *int `json:"runLimit"`
+	// Elevated is whether commands can be requested there: ask or off (ADR
+	// 0048).
+	Elevated string `json:"elevated"`
 	// Busy says why the machine is busy: at its run limit, or loaded (null:
 	// it is not busy).
 	Busy *string `json:"busy"`
@@ -95,7 +98,7 @@ func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInf
 	out := machineInfoJSON{
 		ID: m.ID, Label: m.Label, Kind: "remote", Status: machineOffline, LastSeenAt: m.LastSeenAt,
 		Color: m.Color, ColorOverride: m.ColorOverride, IconOverride: m.IconOverride, FormFactorOverride: db.MachineFormFactorOverride(m),
-		CreatedBy: m.CreatedBy, CreatedAt: m.CreatedAt, Connections: m.Connections, RunLimit: m.RunLimit,
+		CreatedBy: m.CreatedBy, CreatedAt: m.CreatedAt, Connections: m.Connections, RunLimit: m.RunLimit, Elevated: m.Elevated,
 	}
 	version := m.Version
 	if m.ID == s.Engine.Connections.Machines().DefaultID() {
@@ -312,9 +315,19 @@ func (s *server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 		Icon         db.Optional[string] `json:"icon"`
 		FormFactor   db.Optional[string] `json:"formFactor"`
 		RunLimit     db.Optional[int]    `json:"runLimit"`
+		Elevated     db.Optional[string] `json:"elevated"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		return err
+	}
+	if body.Elevated.Set {
+		if body.RunLimit.Set || body.Icon.Set || body.FormFactor.Set || body.Color.Set || body.Label.Set || body.UpdatePolicy.Set {
+			return db.Invalid("Send elevated separately from the other fields.")
+		}
+		if err := s.Store.SetMachineElevated(r.Context(), id, body.Elevated.V); err != nil {
+			return err
+		}
+		return s.writeMachine(w, r, id)
 	}
 	if body.RunLimit.Set {
 		if body.Icon.Set || body.FormFactor.Set || body.Color.Set || body.Label.Set || body.UpdatePolicy.Set {
@@ -364,7 +377,7 @@ func (s *server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 	}
 	label, policy := body.Label.Ptr(), body.UpdatePolicy.Ptr()
 	if label == nil && policy == nil {
-		return db.Invalid("Send label, updatePolicy, both, or color, icon, formFactor or runLimit alone.")
+		return db.Invalid("Send label, updatePolicy, both, or color, icon, formFactor, runLimit or elevated alone.")
 	}
 	if policy != nil && id == s.Engine.Connections.Machines().DefaultID() {
 		return &db.ConflictError{Code: "local_machine", Msg: "This computer runs the Stage server: it updates only when you update Stage here."}

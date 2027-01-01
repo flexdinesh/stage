@@ -193,6 +193,25 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		}
 		wantRows(t, pool, `SELECT count(*) FROM secret_uses`, "0")
 	}}},
+	108: {{"existing machines ask; one open command per attempt, purged with it", seedV0032(
+		`INSERT INTO projects(id,title) VALUES(4,'P')`,
+		`INSERT INTO tasks(id,project_id,title,prompt) VALUES(6,4,'T','p')`,
+		`INSERT INTO execution_attempts(task_id,attempt,phase) VALUES(6,1,'confirmed')`,
+	), func(t *testing.T, pool *sqlite.DB) {
+		wantRows(t, pool, `SELECT elevated FROM machines WHERE id=1`, "ask")
+		const insert = `INSERT INTO elevated_commands(id,task_id,attempt,request_id,machine_id,argv,root,dir,reason,user_name,state,created_at,expires_at)
+ VALUES($1,6,1,$1,1,'["id"]',true,'/','','user','pending','2026-01-01T00:00:00.000000Z','2026-01-02T00:00:00.000000Z')`
+		if _, err := pool.Exec(insert, "one"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(insert, "two"); err == nil {
+			t.Fatal("accepted overlapping commands")
+		}
+		if _, err := pool.Exec(`DELETE FROM execution_attempts WHERE task_id=6`); err != nil {
+			t.Fatal(err)
+		}
+		wantRows(t, pool, `SELECT count(*) FROM elevated_commands`, "0")
+	}}},
 }
 
 // v0106Seed has an entry with a receipt and a scope, saved filters, a machine

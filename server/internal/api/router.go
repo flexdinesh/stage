@@ -19,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/coordinator"
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/elevated"
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
@@ -34,11 +35,13 @@ import (
 // Deps are the API's collaborators.
 type Deps struct {
 	Secrets *secretuse.Service
-	Config  config.Config
-	Store   *db.Store
-	Engine  *engine.Engine
-	Push    *notify.Notifier
-	Logger  *slog.Logger
+	// Elevated runs approved commands on machines (ADR 0048).
+	Elevated *elevated.Service
+	Config   config.Config
+	Store    *db.Store
+	Engine   *engine.Engine
+	Push     *notify.Notifier
+	Logger   *slog.Logger
 	// Inbox wakes GET /api/notifications/stream (nil = a private hub).
 	Inbox *notify.Hub
 	// Instance identifies the running server in GET /api/health (zero in
@@ -167,6 +170,15 @@ var convertedRoutes = map[string]bool{
 	"POST " + secretPath + "/vault":          true,
 	"GET " + secretPath + "/reviews":         true,
 	"POST " + secretPath + "/{ref}/decision": true,
+
+	"POST /api/elevated":               true,
+	"GET /api/elevated/{id}":           true,
+	"POST /api/elevated/{id}/decision": true,
+	"POST /api/elevated/{id}/reply":    true,
+	"POST /api/elevated/{id}/stop":     true,
+	"GET /api/tasks/{id}/elevated":     true,
+	"GET /api/machines/{id}/elevated":  true,
+	"POST /api/machines/{id}/elevated": true,
 
 	"GET /api/tasks":                         true,
 	"POST /api/tasks":                        true,
@@ -463,6 +475,14 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("POST "+secretPath+"/vault", s.secrets)
 	passive("GET "+secretPath+"/reviews", s.secrets)
 	h("POST "+secretPath+"/{ref}/decision", s.secrets)
+	agent("POST /api/elevated", s.askElevated)
+	agent("GET /api/elevated/{id}", s.awaitElevated)
+	h("POST /api/elevated/{id}/decision", s.decideElevated)
+	h("POST /api/elevated/{id}/reply", s.replyElevated)
+	h("POST /api/elevated/{id}/stop", s.stopElevated)
+	passive("GET /api/tasks/{id}/elevated", s.taskElevated)
+	passive("GET /api/machines/{id}/elevated", s.machineElevated)
+	h("POST /api/machines/{id}/elevated", s.runElevated)
 
 	s.registerGrants(mux)
 	mux.HandleFunc("GET /api/health", s.accessHealth)

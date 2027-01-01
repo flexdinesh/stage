@@ -77,6 +77,10 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   `completedAt` of a finished tree without members is its `finishedAt`. CLI
   `task ls` and MCP `list_tasks` behave the same.
 
+- [Elevated commands](elevated.md) are additive: `/api/elevated`,
+  `/api/tasks/:id/elevated` and `/api/machines/:id/elevated`, a machine's
+  `elevated`, a task's `commandId`, worker kinds `elevated.*`, tools
+  `request_elevated_command` and `get_elevated_command`, and `stage sudo`.
 - [One-time requests](secret-requests.md#cli-and-mcp) are additive.
   Both profiles add `request_secret`, `run_with_secret` and `get_secret_request`.
   CLI adds `task request-secret`, `task run-with-secret` and `task secret-status`.

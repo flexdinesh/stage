@@ -22,13 +22,13 @@ const effectiveMachineColor = `COALESCE(NULLIF(color_override, ''), auto_color)`
 const effectiveMachineFormFactor = `CASE WHEN icon_override IN ('laptop', 'desktop', 'server') THEN icon_override ELSE form_factor END`
 
 func (r machines) List(ctx context.Context, id int64) ([]store.MachineInfo, error) {
-	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,update_alert,os,cli,`+effectiveMachineColor+`,color_override,`+effectiveMachineFormFactor+`,distro,icon_override,run_limit FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,update_alert,os,cli,`+effectiveMachineColor+`,color_override,`+effectiveMachineFormFactor+`,distro,icon_override,run_limit,elevated FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := collectRows(rows, func(r rowScanner) (store.MachineInfo, error) {
 		var m store.MachineInfo
-		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.UpdateAlert, &m.OS, &m.CLI, &m.Color, &m.ColorOverride, &m.FormFactor, &m.Distro, &m.IconOverride, &m.RunLimit)
+		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.UpdateAlert, &m.OS, &m.CLI, &m.Color, &m.ColorOverride, &m.FormFactor, &m.Distro, &m.IconOverride, &m.RunLimit, &m.Elevated)
 		m.Connections = []store.MachineConnection{}
 		return m, err
 	})
@@ -144,6 +144,11 @@ func (r machines) SetIconOverride(ctx context.Context, id int64, icon string) (b
 
 func (r machines) SetRunLimit(ctx context.Context, id int64, limit *int) (bool, error) {
 	res, err := r.Exec(ctx, `UPDATE machines SET run_limit=$2 WHERE id=$1 AND removed_at IS NULL`, id, limit)
+	return res.RowsAffected() > 0, err
+}
+
+func (r machines) SetElevated(ctx context.Context, id int64, policy string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET elevated=$2 WHERE id=$1 AND removed_at IS NULL`, id, policy)
 	return res.RowsAffected() > 0, err
 }
 

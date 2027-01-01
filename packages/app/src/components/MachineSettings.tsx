@@ -11,6 +11,7 @@ import { MACHINE_COLORS, MACHINE_ICONS, MACHINE_ICON_LABEL, UPDATE_POLICIES, UPD
 import { useNow } from "../lib/now.ts";
 import { ownsMachine } from "../lib/sharing.ts";
 import { AgentSkillPanel } from "./AgentSkillPanel.tsx";
+import { ElevatedPolicyPanel } from "./MachineCommands.tsx";
 import { RunLimitPanel } from "./MachineLoad.tsx";
 import { MachineIcon } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
@@ -35,6 +36,7 @@ export function MachineSettings({ machine: m, machines, container, runLimit, onS
       <div className="flex min-w-0 flex-col gap-3.5 lg:max-w-[720px]">
         {remote && owner && m.update !== null ? <MachineUpdates machine={m} /> : null}
         {owner ? <AgentSkillPanel machine={m} /> : null}
+        {owner && m.elevated !== undefined ? <ElevatedPolicyPanel machine={m} policy={m.elevated} /> : null}
         {!owner || machines.length < 2 || m.runLimit === undefined || !runLimit ? null : <RunLimitPanel machine={m} />}
         {owner ? (
           <Panel title="Name and icon">

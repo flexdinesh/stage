@@ -28,7 +28,7 @@ import type {
   TreeTargetRequest,
   TreeTargetResponse,
   Attachment,
-  HostReview, SecretStatus, SessionRef, VaultApproval, VaultChange, VaultList,
+  ElevatedCommand, ElevatedCommands, ElevatedPolicy, HostReview, MachineCommands, SecretStatus, SessionRef, VaultApproval, VaultChange, VaultList,
   Badge,
   CreateProjectRequest,
   CreateTaskRequest,
@@ -365,6 +365,18 @@ export function createApi(transport: Transport) {
     setMachineIcon: (id: number, icon: MachineIconName | "auto") => apiFetch<Machine>(`/machines/${id}`, patch({icon})),
     /** Runs that hold back Auto starts there (1 or more); null: no limit. */
     setMachineRunLimit: (id: number, runLimit: number | null) => apiFetch<Machine>(`/machines/${id}`, patch({runLimit})),
+    setMachineElevated: (id: number, elevated: ElevatedPolicy) => apiFetch<Machine>(`/machines/${id}`, patch({elevated})),
+    /** Its latest elevated commands and what it can run (docs/api/elevated.md). */
+    machineCommands: (id: number) => apiFetch<MachineCommands>(`/machines/${id}/elevated`),
+    /** `password` is for root. Never through a mutation: its variables would keep it. */
+    runMachineCommand: (id: number, body: { command: string; root: boolean; dir: string; password?: string }) =>
+      apiFetch<ElevatedCommand>(`/machines/${id}/elevated`, post(body)),
+    /** The current run's elevated commands. */
+    taskCommands: (id: number) => apiFetch<ElevatedCommands>(`/tasks/${id}/elevated`),
+    decideCommand: (id: string, allow: boolean, password?: string) =>
+      apiFetch<ElevatedCommand>(`/elevated/${id}/decision`, post({ allow, ...(password === undefined ? {} : { password }) })),
+    replyCommand: (id: string, text: string, hidden: boolean) => apiFetch<ElevatedCommand>(`/elevated/${id}/reply`, post({ text, hidden })),
+    stopCommand: (id: string) => apiFetch<ElevatedCommand>(`/elevated/${id}/stop`, post()),
     /** A remote machine's worker update policy (409 `local_machine` for machine 1). */
     setMachineUpdatePolicy: (id: number, updatePolicy: MachineUpdatePolicy) => apiFetch<Machine>(`/machines/${id}`, patch({updatePolicy})),
     /** Ask a remote machine's worker to update: to its target, or `to` (a release or a commit of main). 202 once started. */

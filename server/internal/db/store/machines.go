@@ -39,7 +39,10 @@ type MachineInfo struct {
 	IconOverride string
 	// RunLimit is how many runs hold back Auto starts here (nil: no limit;
 	// migration 0098, ADR 0040).
-	RunLimit    *int
+	RunLimit *int
+	// Elevated is whether commands can be requested here: ask or off
+	// (migration 0108, ADR 0048).
+	Elevated    string
 	Connections []MachineConnection
 }
 
@@ -164,6 +167,9 @@ type Machines interface {
 	// SetRunLimit sets or clears (nil) a machine's run limit, false if absent
 	// or removed.
 	SetRunLimit(ctx context.Context, id int64, limit *int) (bool, error)
+	// SetElevated sets a machine's elevated command policy, false if absent
+	// or removed.
+	SetElevated(ctx context.Context, id int64, policy string) (bool, error)
 	SetLabel(ctx context.Context, id int64, label string) error
 	// SetLabelIfEmpty sets an empty label; false when it was set.
 	SetLabelIfEmpty(ctx context.Context, id int64, label string) (bool, error)

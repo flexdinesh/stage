@@ -40,7 +40,7 @@ import { newNotePath } from "../lib/notes.ts";
 import { useIdParam } from "../lib/params.ts";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { REVIEW_LABELS, canPause, canStart, isPaused, isActive, isFullyEditable } from "../lib/tasks.ts";
-import { parseAttempt, requestsPath, reviewPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
+import { parseAttempt, requestsPath, reviewLink, taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
 import { configParts } from "../lib/capabilities.ts";
@@ -108,7 +108,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const teams = useActiveTeam() !== null;
   const privateMark = privateWord(task, teams);
   const answerable = agentRun || canInteractLive(task, teams);
-  const review = !agentView && answerable ? task.reviewId : undefined;
+  const review = !agentView && answerable ? reviewLink(task) : undefined;
 
   const tabs: ComponentProps<typeof TabNav> = {
     label: "Task detail",
@@ -162,8 +162,8 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
       ) : null}
       <div className="flex flex-col gap-3.5">
         {review ? (
-          <Alert tone="need" actions={<TextLink to={reviewPath(task.id, review)} className="inline-flex min-h-control items-center gap-1 text-small font-medium">Review <IconArrowRight size={12} /></TextLink>}>
-            Private request needs input.
+          <Alert tone="need" actions={<TextLink to={review} className="inline-flex min-h-control items-center gap-1 text-small font-medium">Review <IconArrowRight size={12} /></TextLink>}>
+            {task.reviewId === undefined ? "A command needs you." : "Private request needs input."}
           </Alert>
         ) : null}
         {waiting ? (

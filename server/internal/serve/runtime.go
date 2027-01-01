@@ -16,6 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/distro"
+	"github.com/flexdinesh/stage/server/internal/elevated"
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/formfactor"
 	"github.com/flexdinesh/stage/server/internal/harness"
@@ -41,6 +42,7 @@ import (
 // machines, the engine over them, and the loops that act on its work.
 type workRuntime struct {
 	secrets  *secretuse.Service
+	elevated *elevated.Service
 	store    *db.Store
 	logger   *slog.Logger
 	cliName  string // the CLI agent instructions name
@@ -114,6 +116,7 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 	rt.secrets = secrets
 	secrets.Notify = rt.notifier.Review
 	rt.notifier.ReviewID = secrets.ReviewID
+	rt.composeElevated(h.cfg.Getenv)
 	rt.wireHooks()
 	if err := rt.local.compose(ctx, store, h.cfg, rt.registry, rt.moved.heldElsewhere, o.HarnessOverrides, rt.eng.Kick, rt.cliName, h.logger); err != nil {
 		return nil, err
@@ -369,6 +372,10 @@ func (rt *workRuntime) startWork(ctx context.Context, a *accessMode) {
 			return
 		case rt.scheduleSince = <-a.gate.opened:
 		}
+		if err := rt.elevated.Start(systemCtx); err != nil {
+			rt.logger.Error("elevated commands", "err", err)
+		}
+		rt.loops.Go(rt.elevated.Wait)
 		rt.loops.Go(func() { rt.jobs.Run(systemCtx) })
 		rt.loops.Go(func() { pruneNotifications(systemCtx, rt.store, rt.logger, rt.inbox.Signal) })
 		rt.loops.Go(func() { rt.eng.Run(principal.With(ctx, system)) })

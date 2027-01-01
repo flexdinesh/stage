@@ -27,7 +27,9 @@ type Notice struct {
 }
 
 // PrivateReview carries only a public navigation marker.
+// Command: an elevated command waits, not a private request.
 type PrivateReview struct {
+	Command bool
 	TaskID  int64
 	Attempt int
 	ID      string

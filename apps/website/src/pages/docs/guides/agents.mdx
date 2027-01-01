@@ -68,3 +68,19 @@ stage task complete 42 --summary "Fixed three links in README.md" --pr https://g
 ```
 
 Over MCP, these are `claim_next` and `report_task`. See every command in the [CLI](/docs/reference/cli) and [MCP](/docs/reference/mcp) references.
+
+## Let it run a command as root
+
+Some work needs your password: installing a package, or a script that calls `sudo`. In a task that Stage started, the agent asks for that one command instead of stopping.
+
+1. Stage sends a notification. Open it and read the command, the folder and the agent's reason.
+2. Type your password for that machine and choose **Run once**, or **Deny**.
+3. Watch the output. If the command asks something, answer it there.
+
+The agent sees the command's output and your visible replies, never your password or a hidden reply. Stage uses the password once and doesn't keep it. A request waits up to 24 hours, so a [scheduled task](/docs/guides/schedules) can ask too.
+
+:::warning
+Anything the command runs can use root until it ends. Approve only what you would run yourself.
+:::
+
+To run one yourself, open a machine's **Commands** tab. To turn this off for a machine, use its **Settings** tab. It works on Linux and macOS, and not for a server in a container.

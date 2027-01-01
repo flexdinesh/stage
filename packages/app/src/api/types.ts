@@ -716,6 +716,55 @@ export interface Machine {
   runLimit?: number | null;
   /** Why it is busy, at its run limit or by its load ("5 of 5 runs"); null: it is not. Older servers omit it. */
   busy?: string | null;
+  /** Whether commands can be requested there (docs/adr/0048-elevated-commands.md). Older servers omit it. */
+  elevated?: ElevatedPolicy;
+}
+export type ElevatedPolicy = "ask" | "off";
+/** A command a person approves and answers (docs/api/elevated.md). */
+export interface ElevatedCommand {
+  id: string;
+  /** The task whose agent asked; null: a person ran it from the machine's page. */
+  taskId: number | null;
+  machineId: number;
+  /** As shown for review: each argument quoted, `sudo …` for root. */
+  command: string;
+  root: boolean;
+  /** The account Stage runs as there, whose password sudo takes. */
+  user: string;
+  dir: string;
+  reason: string;
+  /** pending waits for the approval; asking and screen for a reply. */
+  state: "pending" | "running" | "asking" | "screen" | "succeeded" | "failed" | "denied" | "expired" | "stopped" | "lost";
+  /** The last password was wrong; nothing ran. */
+  rejected: boolean;
+  /** Its machine is not connected, so the state is the last known. */
+  offline: boolean;
+  /** Stage stopped it at the time limit. */
+  overtime: boolean;
+  prompt: ElevatedPrompt | null;
+  output: string;
+  exitCode: number | null;
+  createdAt: string;
+  expiresAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+export interface ElevatedPrompt {
+  /** The command's own last line. */
+  text: string;
+  /** The reply is a secret: echo is off, or the line asks for one. */
+  hidden: boolean;
+  /** The line offers yes or no. */
+  confirm: boolean;
+}
+export interface ElevatedCommands {
+  /** Newest first. */
+  commands: ElevatedCommand[];
+  /** This page's connection keeps a password private, so it may answer. */
+  answerable: boolean;
+}
+export interface MachineCommands extends ElevatedCommands {
+  support: { available: boolean; root: boolean; reason?: string; user: string; home: string };
 }
 export interface MachineSkill {
   /** The worst of `places`. none: no agents there; removed: by the user; worker_outdated: its worker is too old. */
@@ -1213,6 +1262,8 @@ export interface TaskWorkspace {
 export interface Task {
   /** Public navigation marker only. The owner route decides whether to show a review. */
   reviewId?: string;
+  /** Names the elevated command that waits for the viewer, as `reviewId` does. */
+  commandId?: string;
   /** Opens it in Stage; absent in lists (docs/api.md "Stage links"). */
   stageLink?: string;
   links?: ExecutionLinks;

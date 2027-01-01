@@ -112,6 +112,8 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1, '2026-11-0
 	`INSERT INTO secret_uses (task_id, attempt, binding, request_id, ref, revision, decision, deferred, expires_at, state, execution_id, received)
 	  VALUES (1, 1, '10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000003',
 	    '10000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000005', 0, '2026-11-09T00:30:00.000001Z', 'unknown', '10000000-0000-4000-8000-000000000006', 1)`,
+	`INSERT INTO elevated_commands (id, task_id, attempt, request_id, machine_id, account_id, argv, root, dir, reason, user_name, state, run_id, exit_code, told, created_at, expires_at, started_at, ended_at)
+	  VALUES ('10000000-0000-4000-8000-000000000007', 1, 1, 'e1', 1, 1, '["id", "-u"]', 1, '/', 'check é', 'user', 'succeeded', 'run', 0, 1, '2026-11-09T00:30:00.000001Z', '2026-11-10T00:30:00.000001Z', '2026-11-09T00:31:00.000001Z', '2026-11-09T00:31:01.000001Z')`,
 	`INSERT INTO execution_observations (session_id, observation) VALUES (1, '{"state":"done","n":1.50,"u":"é"}')`,
 	`INSERT INTO journal_entries (kind, task_id, category, text, request_id, source_session_id, created_by_user_id, source_machine_id) VALUES ('note', 1, 'finding', 'searchable needle text', 'req-1', 1, 2, 2)`,
 	`INSERT INTO journal_entries (kind, tree_id, text, event_type, to_tree_id) VALUES ('event', 1, 'moved', 'task_moved', 1)`,

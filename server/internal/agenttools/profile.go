@@ -30,6 +30,7 @@ var RunnerTools = []string{
 	"append_journal", "read_journal", "get_journal_entry",
 	"list_notes", "get_note", "create_note", "edit_note", "set_work_details", "report_task", "release_task",
 	"wait_task", "request_secret", "run_with_secret", "get_secret_request",
+	"request_elevated_command", "get_elevated_command",
 }
 
 // ParseProfile reads a profile name; empty is full.

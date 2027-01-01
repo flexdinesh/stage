@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/flexdinesh/stage/server/internal/contract"
+	"github.com/flexdinesh/stage/server/internal/elevate"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
@@ -24,6 +26,8 @@ import (
 type Host struct {
 	local   *machine.Local
 	changes chan struct{}
+	// Elevated runs this machine's elevated commands (nil: none).
+	Elevated elevate.Host
 	// ready: the worker composed its connection setup (SetReady); until
 	// then connector calls are refused as not ready.
 	ready atomic.Bool
@@ -103,7 +107,7 @@ func (h *Host) Snapshot(ctx context.Context) (workerchan.Ready, error) {
 
 // Handlers answer the main server's calls by kind.
 func (h *Host) Handlers() map[string]workerchan.WorkerHandler {
-	return map[string]workerchan.WorkerHandler{
+	out := map[string]workerchan.WorkerHandler{
 		KindConnectorStatus: h.connector(func(ctx context.Context, c harness.Connector, r ConnectorRequest) (harness.Result, error) {
 			return harness.Result{}, nil
 		}),
@@ -262,6 +266,10 @@ func (h *Host) Handlers() map[string]workerchan.WorkerHandler {
 			return ws, err
 		},
 	}
+	if h.Elevated != nil {
+		maps.Copy(out, elevatedHandlers(h.Elevated))
+	}
+	return out
 }
 
 // connector answers setup calls once the connector is composed.

@@ -158,6 +158,8 @@ type Notifier struct {
 	SharedAccess bool
 	// ReviewID supplies the public marker for suppressing superseded alerts.
 	ReviewID func(int64, int) string
+	// CommandID is ReviewID for elevated commands.
+	CommandID func(int64, int) string
 	// Presence holds or skips pushes while a client of the account is in
 	// active use (nil = always push at once).
 	Presence *Presence
@@ -360,7 +362,10 @@ func PayloadFor(n db.Notification, badge int, machine string) Payload {
 		p.Timestamp = n.CreatedAt.UnixMilli()
 	}
 	if IsReview(n) {
-		p.Title, p.Body = "Private request", "Needs input · Review in Stage"
+		p.Title, p.Body = reviewTitle, "Needs input · Review in Stage"
+		if isCommand(n) {
+			p.Title = commandTitle
+		}
 		return p
 	}
 	if n.ProjectID != nil {
@@ -445,10 +450,17 @@ func notificationRecords(ctx context.Context, tx *db.Store, e workevent.Notice) 
 		if err != nil {
 			return nil, err
 		}
-		if t.LaunchAttempt != r.Attempt || t.Session == nil || t.State != db.StateRunning && t.State != db.StateNeedsInput {
+		if t.LaunchAttempt != r.Attempt || t.Session == nil {
 			return nil, nil
 		}
-		return []db.NewNotification{{Event: db.EventNeedsInput, TaskID: &t.ID, Title: "Private request", URL: reviewURL(t.ID, r.ID)}}, nil
+		if r.Command {
+			// Its agent may have ended the turn to wait for it.
+			return []db.NewNotification{{Event: db.EventNeedsInput, TaskID: &t.ID, Title: commandTitle, URL: commandURL(t.ID, r.ID)}}, nil
+		}
+		if t.State != db.StateRunning && t.State != db.StateNeedsInput {
+			return nil, nil
+		}
+		return []db.NewNotification{{Event: db.EventNeedsInput, TaskID: &t.ID, Title: reviewTitle, URL: reviewURL(t.ID, r.ID)}}, nil
 	case e.Ready != 0:
 		return readyRecords(ctx, tx, e.Ready)
 	case e.Completed != 0:

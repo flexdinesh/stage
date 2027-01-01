@@ -61,6 +61,7 @@ type Tx interface {
 	AgentClaims() AgentClaims
 	AgentQuestions() AgentQuestions
 	SecretUses() SecretUses
+	ElevatedCommands() ElevatedCommands
 	Scopes() TeamScopes
 	Publications() Publications
 	WorkDetails() WorkDetailsRows
