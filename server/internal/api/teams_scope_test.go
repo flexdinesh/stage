@@ -383,6 +383,12 @@ func TestRouteTeamClassification(t *testing.T) {
 	}
 	want := map[string][]string{
 		"scoped+converted": {
+			"GET /api/tasks/{id}/attempts/{attempt}/secret-requests/support",
+			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests",
+			"GET /api/tasks/{id}/attempts/{attempt}/secret-requests/{ref}",
+			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests/{ref}/propose",
+			"GET /api/tasks/{id}/attempts/{attempt}/secret-requests/reviews",
+			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests/{ref}/decision",
 			"DELETE /api/schedules/{id}", "DELETE /api/tasks/{id}", "DELETE /api/trees/{id}", "DELETE /api/trees/{id}/tasks/{taskId}",
 			"GET /api/schedules", "GET /api/schedules/{id}", "GET /api/tasks", "GET /api/tasks/ready", "GET /api/tasks/{id}",
 			"GET /api/tasks/{id}/completion-preview", "GET /api/trees", "GET /api/trees/{id}",

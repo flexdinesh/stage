@@ -445,6 +445,34 @@ Shared browser requests must use the canonical public Host and Origin.
 **Upgrade note:** a proxied hostname that is neither `STAGE_PUBLIC_URL`'s host
 nor listed in `STAGE_ALLOWED_ORIGINS` now gets 403. Add it before upgrading.
 
+## One-time input
+
+[One-time requests](api/secret-requests.md) are off without an explicit
+trusted local provider. Startup runs [receipt recovery](storage.md#one-time-decisions)
+under database ownership before accepting requests. The server never
+forwards owner input to an agent, gateway or harness session.
+
+- Shared review requires the owning account's browser cookie on the
+  configured canonical Host through the normal protected upstream. Keep
+  the exact Origin on writes and check it on reads when present. The
+  existing HTTPS proxy or direct local browser rules apply. No CLI bearer,
+  agent socket or worker authority. A shared desktop uses its bound browser
+  session. Disable proxy request-body logging, buffering to disk, tracing
+  and retries before opting in.
+- Personal activation requires every product listener to be private Unix
+  or loopback TCP. A wildcard, LAN or group socket disables the provider.
+  For the desktop bridge, require the configured owner-only Unix socket,
+  Host `stage.invalid` and its `Stage-Desktop` scheme marker. The bridge
+  validates the page and strips Origin. The marker is public. For direct
+  HTTP require a loopback peer and local address, matching IP or localhost
+  and port, same-origin fetch metadata and exact Origin on writes. Do not
+  expose these listeners through a proxy. Local processes can reproduce
+  these requests. Opt in only on a trusted single-user host.
+- Keep all private responses out of caches. Do not retry a decision after
+  disconnect. Held input and dispatch are checked for loss of authorization
+  at use and periodically while active. Cancellation is cooperative and
+  cannot undo effects already started.
+
 ## Team request scope
 
 Teams v1 ([ADR 0033](adr/0033-teams-v1.md), #892, #911). Every shared

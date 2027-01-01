@@ -143,7 +143,11 @@ adapter's machine, including on a worker.
 
 ### Private secret requests
 
-**Activation BLOCKED.** No shipped adapter authenticates a private request
+The separate [trusted-host API](api/secret-requests.md) accepts public
+proposals on existing agent routes. It makes no isolated launch claim.
+Use its per-attempt support route to check local provider availability.
+
+**Isolated activation BLOCKED.** No shipped adapter authenticates a private request
 from the original root execution outside the model and its shell. This is
 the first gate in [ADR 0046](adr/0046-one-time-secrets.md). The table
 covers the adapters in this repository.

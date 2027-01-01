@@ -1,0 +1,141 @@
+# One-time secret requests
+
+The [trusted-host path](../adr/0046-one-time-secrets.md#trusted-host-product-path)
+uses the current task and Stage's account and machine permissions. **Off by
+default.** This version wires the API but installs no target. A disabled
+server returns unavailable and never opens an input form. The isolated
+launch capability in the harness manifest describes a different guarantee.
+
+## Scope and eligibility
+
+All paths below start with
+`/api/tasks/{id}/attempts/{attempt}/secret-requests`. Use the current
+task ID and positive `launchAttempt` from the task. All routes are team
+scoped. Use the normal [team selection](access.md#team-selection) header.
+No scope fields in JSON. The server checks the live task, project, attempt
+and revision, session, connection, installation, team, initiator and local
+registration again in receipt transactions.
+
+- A current confirmed Stage launch on the main machine, running or
+  needs_input, active connection, no stop, pause, archive, close,
+  completion or schedule. No external session, agent claim or worker run.
+- Shared mode requires the attempt's verified account, current membership,
+  work visibility, live access and retained destination rights. An account
+  agent can propose for that account with live read access. A machine
+  credential alone has no delegation. The registration owner or an admin
+  gets no override. Personal mode uses the implicit local owner.
+- Agent routes require one `Stage-Caller-Session: connectionId:externalSessionId`
+  matching the current task session, including for support and status.
+  Use the existing caller-session transport in CLI and MCP. The hint never
+  authenticates a person. Never include a secret anywhere on these routes.
+- Owner routes require live interaction and the [owner transport](../runtime.md#one-time-input).
+  Omit caller-session, tool and credential headers. Shared requests use the
+  canonical browser session cookie. Keep team and origin checks. Never use
+  agent tools, the worker gateway, ordinary questions, a general mutation
+  queue or retry middleware for approval. Fetch directly with no caching,
+  redirects, logging, persistence or automatic replay. Treat all proposal
+  text as untrusted. Render it literally with argument boundaries and
+  distinguish supply alone from approving use.
+
+## Agent routes
+
+| Method and suffix | Request | 200 response |
+| --- | --- | --- |
+| GET `/support` | No body | `{"available":true,"code":""}` or `{"available":false,"code":"secret_unavailable"}` |
+| POST (base path) | `{requestId,key,purpose,command?}` | Status |
+| POST `/{ref}/propose` | `{command}` for a ready reference | Status |
+| GET `/{ref}` | Optional `?waitSeconds=0` through `25` | Status |
+
+Support is for this run. The request or proposal checks exact command
+equality. A status wait returns immediately for ready or terminal states.
+Otherwise it returns on the first observed state change or timeout. A
+timeout leaves the state unchanged. Bound the client wait independently.
+A reference is a lookup ID only. No agent inventory, private read, value,
+output, execution ID, child error or approval handle.
+
+Use JSON with exact field names, no extra or duplicate fields, nulls,
+trailing values or content encoding, at most 64 KiB. All UUIDs are
+canonical lowercase nonzero strings. Generate a fresh random UUID for
+`requestId` per new request and reuse it only for identical retries on
+that attempt. No generic replay key. An identical request or identical
+proposal on the same reference returns current status while the snapshot
+exists. The reference itself identifies the single proposal slot. A
+changed retry conflicts. After restart or snapshot expiry use status by
+reference. Reusing a spent request ID cannot open another review.
+
+```json
+{
+  "requestId": "64b5877f-ee17-41e6-bb34-5d94b7d27778",
+  "key": "example",
+  "purpose": "Check the configured account",
+  "command": {"executable": "/opt/consume", "args": ["check"], "dir": "/"}
+}
+```
+
+`key` matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`. Purpose is nonblank
+printable UTF-8 up to 512 bytes. Command requires absolute executable and
+working directory and an explicit ordered string array (empty allowed).
+At most 64 arguments and 8192 printable UTF-8 bytes total. No shell
+parsing, expansion or path normalization. All these fields are public.
+
+Status has exactly `{ref,state,expires}`. Expiry is an RFC 3339 timestamp,
+ten minutes from creation. One open request, 32 total per attempt.
+Combined requests go from `pending_input` to `running` on approval.
+Omit command to request supply only. Approval becomes `ready` with input
+in memory until the same deadline. Proposing the exact command changes
+it to `pending_approval` with a fresh revision and decision. Approval then
+enters `running`. Terminal states are `denied`, `expired`, `succeeded`,
+`failed` and `unknown`. Never redispatch after uncertainty. Cancellation
+can leave effects. A lost acknowledgement can leave `running` until
+recovery. Startup expires open reviews and marks interrupted runs unknown.
+
+## Owner routes
+
+| Method and suffix | Request | 200 response |
+| --- | --- | --- |
+| GET `/reviews` | No body | `{reviews: HostReview[]}` with zero or one actionable item |
+| POST `/{ref}/decision` | `{revision,decision,allow,value?}` | Status |
+
+HostReview contains Status fields plus numeric `taskId`, `attempt`,
+`projectId`, `teamId`, `accountId`, `machineId`, the session
+`{connectionId,externalSessionId}`, target ID `target`, `key`, `purpose`,
+`command` (null for supply alone), and UUIDs `revision` and `decision`.
+Display the exact scope, purpose, expiry and command before accepting a
+human choice. Refresh after every action. A decision applies to this
+snapshot once. Fire a generic review notification only for actionable
+reviews. Never copy the input into notifications or the session.
+
+`allow` is a required boolean. Include `value` only and always when
+allowing `pending_input`. One UTF-8 string of 1 to 4096 bytes, no NUL,
+CR or LF. The service adds LF. Denial and the second approval omit the
+field entirely. Sign-out invalidates held input. A new use requires a
+new decision even after failure. Responses are private and no-store.
+
+## Errors and integration
+
+Standard access, team, origin and content-type errors apply. Hidden,
+unsupported or stale runs, missing or mismatched callers and absent
+receipts get 404 `session_unavailable` (hidden work can return the
+ordinary task 404). A disallowed owner transport gets 403
+`secret_owner_required` or the existing principal or gateway denial.
+400 `secret_invalid` covers body, IDs and wait bounds. 409 codes are
+`secret_unavailable` (target disabled, changed or unavailable),
+`secret_command_unavailable` (not the pinned command), `secret_busy`
+(open request or cap) and `secret_conflict` (changed retry, stale review
+or wrong state). On 503 `secret_uncertain` read status. Do not resend a
+decision.
+
+Go clients can mirror [Request, Command, Status and HostReview](../../server/internal/secretuse/host.go)
+and [the handler bodies](../../server/internal/api/handlers_secrets.go).
+Only the UI implements decision input. For provider integration set
+`serve.Options.SecretTarget` to a `secretuse.Provider` only on explicit
+operator opt-in. It receives `context.Context` and [db.HostRun](../../server/internal/db/host_secrets.go)
+and returns `(secretuse.HostTarget, bool)`. Resolve one trusted local
+machine consumer. Return false on any unsupported placement or doubt.
+Supply a stable public ID (same syntax as key), exact Command and
+`Run(context.Context, io.Reader) secretuse.State`. Change the ID on any
+policy or consumer change. Resolution must be cheap, concurrent and
+side-effect free. Run must revalidate the pin before reading, connect
+only private stdin, honor cancellation, discard both outputs and keep no
+input. Return succeeded, failed or unknown. The server caps execution at
+one minute. No arbitrary runner, remote fallback or privilege elevation.

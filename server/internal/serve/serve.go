@@ -21,6 +21,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/listen"
+	"github.com/flexdinesh/stage/server/internal/secretuse"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 	"github.com/flexdinesh/stage/server/internal/updates"
 )
@@ -32,7 +33,9 @@ const ShutdownTimeout = 100 * time.Second
 
 // Options configure Run.
 type Options struct {
-	Config config.Config
+	// SecretTarget is the explicitly enabled trusted local provider. Nil disables delivery.
+	SecretTarget secretuse.Provider
+	Config       config.Config
 	// BootstrapOutput designates private foreground output. When absent, and
 	// always for managed services and containers, use a separate private file.
 	BootstrapOutput io.Writer
