@@ -146,7 +146,9 @@ Never start a replacement use to recover an uncertain result.
 | Method and suffix | Request | 200 response |
 | --- | --- | --- |
 | GET `/reviews` | No body | `{reviews: HostReview[], available: boolean}` with zero or one actionable item |
-| POST `/{ref}/decision` | `{revision,decision,allow,value?}` | Status |
+| POST `/{ref}/decision` | `{revision,decision,allow,value?,save?,saved?}` | Status |
+| GET `/vault` | No body | VaultList |
+| POST `/vault` | VaultChange | Updated VaultList |
 
 `available` reports whether the session and target support this run. Never prompt
 on false, an empty list, mismatched scope or an expired review.
@@ -159,11 +161,56 @@ human choice. Refresh after every action. A decision applies to this
 snapshot once. Fire a generic review notification only for actionable
 reviews. Never copy the input into notifications or the session.
 
-`allow` is a required boolean. Include `value` only and always when
-allowing `pending_input`. One UTF-8 string of 1 to 4096 bytes, no NUL,
+`allow` is a required boolean. Include `value` only when allowing `pending_input`.
+It is required unless using an exact saved entry. One UTF-8 string of 1 to 4096 bytes, no NUL,
 CR or LF. The service adds LF. Denial and the second approval omit the
 field entirely. Sign-out invalidates held input. A new use requires a
 new decision even after failure. Responses are private and no-store.
+
+## Saved input
+
+Requires [separate operator opt-in](../runtime.md#enable-saved-input).
+Use the current task attempt and the same private owner transport for
+every operation. Management needs an eligible live run, even with no
+pending review. Fetch directly. Never persist metadata or inputs in
+application caches. The [TypeScript client](../../packages/app/src/api/client.ts)
+provides `secretVault`, `changeSecretVault` and `approveVaultUse` alongside
+`decideSecret`. [Types](../../packages/app/src/api/types.ts) mirror these bodies.
+
+- **VaultList** is `{revision,target,entries: SavedEntry[]}`. Check the
+  target against the review. The opaque vault revision changes on mutation,
+  restart or change of run. It is distinct from the review revision.
+  **SavedEntry** is `{id,name,version}` with canonical UUID, public key
+  syntax and positive integer version. No value read or export.
+- **VaultChange** requires the latest vault `revision` and exactly one
+  shape below. Present the operation, target, name and current version
+  where applicable for explicit confirmation. Up to 128 unique names.
+  Creation assigns a new ID and version 1. Replacement keeps the ID and
+  increments the version. Removal retires that ID. Refresh after conflicts.
+
+| Action | Body |
+| --- | --- |
+| Create | `{revision,action:"create",name,value}` |
+| Replace | `{revision,action:"replace",entry: SavedEntry,value}` |
+| Delete | `{revision,action:"delete",entry: SavedEntry}` |
+
+For an allowed **direct** `pending_input` decision, send the review's
+`revision`, `decision`, `allow:true` and exactly one of the following.
+
+| Owner choice | Extra fields |
+| --- | --- |
+| Supply once, including an override | `value` only. Leaves any saved entry untouched. |
+| Save and use once | `value` and `save` equal to the current **vault revision string**. Creates under the reviewed key. Never overwrites. |
+| Use saved once | `saved` equal to the exact SavedEntry with the reviewed name. No value. |
+
+Never auto-select by name. A save failure prevents dispatch. The save may
+persist even if execution fails or the response is lost. Refresh metadata
+and check status before taking further action. A stale selection cannot
+authorize a different version. The receiver permit orders delivery against
+revocation. It cannot recall input already released. Supply without a
+command still takes only one-time input. Denial and second approval
+take none of these fields. Agent support, receipts, CLI and MCP never
+report whether storage or an entry exists.
 
 ## Review in Stage
 
@@ -193,10 +240,10 @@ receipts get 404 `session_unavailable` (hidden work can return the
 ordinary task 404). A disallowed owner transport gets 403
 `secret_owner_required` or the existing principal or gateway denial.
 400 `secret_invalid` covers body, IDs and wait bounds. 409 codes are
-`secret_unavailable` (session or target unavailable or changed),
+`secret_unavailable` (session, target or requested vault unavailable or changed),
 `secret_command_unavailable` (not the pinned command), `secret_busy`
 (open request or cap) and `secret_conflict` (changed retry, stale review
-or wrong state). On 503 `secret_uncertain` read status. Do not resend a
+or wrong state, stale vault revision, duplicate name, full catalog or changed entry). On 503 `secret_uncertain` read status. Do not resend a
 decision.
 
 Go clients can mirror [Request, Command, Status and HostReview](../../server/internal/secretuse/host.go)

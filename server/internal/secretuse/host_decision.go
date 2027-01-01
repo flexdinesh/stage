@@ -34,7 +34,8 @@ func (a Session) CheckDecision(ctx context.Context, ref uuid.UUID) error {
 
 // Decide takes ownership of value. live passively checks the browser
 // session that authorized this step, including while holding deferred input.
-func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, allow bool, value []byte, live func(context.Context) bool) (Status, error) {
+func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, allow bool, in DecisionInput, live func(context.Context) bool) (Status, error) {
+	value := in.Value
 	defer clear(value)
 	if !a.owner || live == nil || !live(ctx) {
 		return Status{}, ErrUnavailable
@@ -49,7 +50,10 @@ func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, 
 		return Status{}, ErrConflict
 	}
 	supply := allow && e.row.State == string(Pending)
-	if supply && !validInput(value) || !supply && value != nil {
+	saved := in.Save != nil || in.Saved != nil
+	if saved && (!supply || e.request.Command == nil) ||
+		in.Saved != nil && (value != nil || in.Save != nil) ||
+		supply && in.Saved == nil && !validInput(value) || !supply && value != nil {
 		rs.Unlock()
 		return Status{}, ErrInvalid
 	}
@@ -57,6 +61,15 @@ func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, 
 		e.invalidate(ctx, a)
 		rs.Unlock()
 		return Status{}, ErrUnavailable
+	}
+	var selected selection
+	if saved {
+		var err error
+		selected, err = a.prepareSaved(ctx, e, in, live)
+		if err != nil {
+			rs.Unlock()
+			return Status{}, err
+		}
 	}
 	row, err := a.receipts.Decide(ctx, ref, revision, decision, allow)
 	if err != nil {
@@ -67,11 +80,13 @@ func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, 
 	}
 	a.s.dismiss(e)
 	e.row = row
-	if supply {
+	if supply && !saved {
 		e.line = make([]byte, len(value)+1)
 		copy(e.line, value)
 		e.line[len(value)] = '\n'
 		clear(value)
+	}
+	if supply {
 		e.live = live
 	}
 	if row.State != string(Running) {
@@ -87,7 +102,7 @@ func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, 
 	rs.Unlock()
 	defer clear(line)
 
-	state := a.dispatch(ctx, pin, line, func(ctx context.Context) bool { return first != nil && first(ctx) && live(ctx) })
+	state := a.dispatch(ctx, pin, line, selected, func(ctx context.Context) bool { return first != nil && first(ctx) && live(ctx) })
 	// A disconnected client cannot turn a spent permit into a retry.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -106,7 +121,7 @@ func earlierDeadline(expires time.Time) time.Time {
 	return limit
 }
 
-func (a Session) dispatch(parent context.Context, e hostEntry, line []byte, live func(context.Context) bool) (out State) {
+func (a Session) dispatch(parent context.Context, e hostEntry, line []byte, selected selection, live func(context.Context) bool) (out State) {
 	// A provider panic must not expose its diagnostics through net/http.
 	defer func() {
 		if recover() != nil {
@@ -117,7 +132,6 @@ func (a Session) dispatch(parent context.Context, e hostEntry, line []byte, live
 	defer cancel()
 	stop := context.AfterFunc(a.s.ctx, cancel)
 	defer stop()
-	row := e.row
 	target, ok := e.current(ctx, a)
 	if !ok || !live(ctx) {
 		return Unknown
@@ -125,8 +139,9 @@ func (a Session) dispatch(parent context.Context, e hostEntry, line []byte, live
 	// Resolve the exact consumer and reauthenticate the approving session(s)
 	// first. The final transaction rechecks the complete run and spends the
 	// receiver permit before any bytes cross the provider boundary.
-	ok, err := a.receipts.Receive(ctx, row.Ref, row.Revision, row.ExecutionID)
-	if err != nil || !ok || ctx.Err() != nil || a.s.ctx.Err() != nil {
+	line, ok = a.receive(ctx, e, selected, line, live)
+	defer clear(line)
+	if !ok || ctx.Err() != nil || a.s.ctx.Err() != nil {
 		return Unknown
 	}
 	go func() {

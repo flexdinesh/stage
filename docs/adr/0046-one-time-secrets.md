@@ -22,7 +22,11 @@ The [one-time request API](../api/secret-requests.md) uses the existing
 [installation trust model](../../SECURITY.md). This decision supersedes
 the product hold below only for that path. The isolated design, enrollment
 requirements and conformance tests still apply to claims of independent
-verification or containment. Saved custody and remote delivery stay disabled.
+verification or containment. Remote delivery stays disabled.
+[Optional saved input](../runtime.md#enable-saved-input) trusts the same
+host account to protect a separate operator key and current snapshot
+pointer. Every saved use requires a fresh direct command approval. The
+host cannot independently detect rollback of both locations.
 
 An ordinary authorized agent can propose public metadata for its current
 Stage attempt. A session hint is untrusted. Storage resolves the canonical
@@ -237,7 +241,7 @@ acknowledgement, discard the binding and recover the receipt as
 This tests ordering and failure handling with synthetic browser facts
 and cancellation signals. It does not prove live sign-out notification,
 independent enrollment, protected custody or any shipped launch channel.
-Saved entries remain a separate isolation test. The trusted-host product path does not use this verifier or claim these guarantees.
+Isolated saved custody remains a separate test. The trusted-host product path does not use this verifier or claim these guarantees.
 
 ## Product gates and surfaces
 
@@ -260,7 +264,7 @@ and how to exercise the isolated checks.
    the Session Requests panel with a generic Review notification. Preserve
    unrelated harness questions. Store only minimal decision metadata and
    durable consumption IDs. Reconcile interrupted dispatch by receipt.
-4. [Saved vault custody](../storage.md#saved-vault-custody) is an isolated
+4. [Isolated vault custody](../storage.md#isolation-proof) is an isolated
    storage proof. `mise run check:secret-use` exercises encrypted reuse in
    the same sandbox with synthetic credentials and a test revision authority.
    Activation still requires independent enrollment, a separated key provider

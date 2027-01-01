@@ -85,3 +85,29 @@ test("simultaneous alerts stay on their own tasks and stale links never follow r
   assert.equal(notificationPath({ ...first, url: other.url }), "/tasks/12/session");
   assert.deepEqual(reconcileToasts([first], [{ ...first, reviewPending: false }]), []);
 });
+
+test("saved actions use the private transport and distinguish new input from versioned approval", async () => {
+  const entry = { id: crypto.randomUUID(), version: 2, name: review.key };
+  const vault = { revision: crypto.randomUUID(), entries: [entry], target: review.target };
+  const paths = [];
+  const { api } = fakeApi((path, init) => {
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.credentials, "same-origin");
+    paths.push([path, init.body && JSON.parse(init.body)]);
+    return Response.json(vault);
+  });
+  const base = "/tasks/12/attempts/3/secret-requests";
+  const decision = base + "/" + review.ref + "/decision";
+  const { revision } = await api.secretVault(12, 3, new AbortController().signal);
+  const change = { action: "delete", revision, entry };
+  await api.changeSecretVault(12, 3, change);
+  await api.approveVaultUse(review, { saved: entry });
+  const value = crypto.randomUUID();
+  await api.approveVaultUse(review, { save: revision, value });
+  const allow = { revision: review.revision, decision: review.decision, allow: true };
+  assert.deepEqual(paths, [
+    [base + "/vault", undefined], [base + "/vault", change],
+    [decision, { ...allow, saved: entry }], [decision, { ...allow, save: revision, value }],
+  ]);
+});

@@ -159,6 +159,8 @@ var convertedRoutes = map[string]bool{
 	"POST " + secretPath:                     true,
 	"GET " + secretPath + "/{ref}":           true,
 	"POST " + secretPath + "/{ref}/propose":  true,
+	"GET " + secretPath + "/vault":           true,
+	"POST " + secretPath + "/vault":          true,
 	"GET " + secretPath + "/reviews":         true,
 	"POST " + secretPath + "/{ref}/decision": true,
 
@@ -452,6 +454,8 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	agent("POST "+secretPath, s.secrets)
 	agent("GET "+secretPath+"/{ref}", s.secrets)
 	agent("POST "+secretPath+"/{ref}/propose", s.secrets)
+	passive("GET "+secretPath+"/vault", s.secrets)
+	h("POST "+secretPath+"/vault", s.secrets)
 	passive("GET "+secretPath+"/reviews", s.secrets)
 	h("POST "+secretPath+"/{ref}/decision", s.secrets)
 

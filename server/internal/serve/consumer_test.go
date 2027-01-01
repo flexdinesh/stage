@@ -95,6 +95,19 @@ func TestSecretConsumer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(config.SecretConsumerEnv, string(raw))
+	keys := filepath.Join(dir, "keys")
+	if err := os.Mkdir(keys, 0700); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	rand.Read(key)
+	if err := os.WriteFile(filepath.Join(keys, "key.1"), key, 0400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keys, "head"), []byte("new\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(config.SecretVaultEnv, fmt.Sprintf(`{"directory":%q,"keyVersion":1}`, keys))
 	t.Setenv("PATH", dir)
 	fake := newT3()
 	i, logs := startSharedOwner(t, serve.Options{
@@ -209,8 +222,48 @@ func TestSecretConsumer(t *testing.T) {
 	}
 	checkCalls(4)
 
-	req["requestId"] = uuid.NewString()
+	// Direct save, ad hoc override and reuse must reach the real private
+	// pipe. The probe fails for the override and succeeds for the saved line.
 	req["command"] = cmd
+	readVault := transportRequest{method: "GET", path: path + "/vault", headers: owner}
+	var vault secretuse.VaultList
+	readVault.send(t, h, base, 200, &vault)
+	direct := func() secretuse.HostReview {
+		req["requestId"] = uuid.NewString()
+		launchMCPCall(t, mcp, "request_secret", req, &receipt)
+		return review()
+	}
+	use := func(r secretuse.HostReview, input map[string]any, code int) {
+		t.Helper()
+		input["revision"], input["decision"], input["allow"] = r.Revision, r.Decision, true
+		body, _ := json.Marshal(input)
+		var result secretuse.Status
+		(transportRequest{method: "POST", path: path + "/" + r.Ref.String() + "/decision", headers: owner, origin: base, body: string(body)}).send(t, h, base, code, &result)
+		if code == 200 && result.State != secretuse.Succeeded {
+			t.Fatal("saved dispatch failed")
+		}
+	}
+	use(direct(), map[string]any{"value": line, "save": vault.Revision}, 200)
+	readVault.send(t, h, base, 200, &vault)
+	if len(vault.Entries) != 1 {
+		t.Fatal("missing saved metadata")
+	}
+	decide(direct(), true, "f"+canary, "failed")
+	use(direct(), map[string]any{"saved": vault.Entries[0]}, 200)
+	checkCalls(7)
+	if strings.Contains(logs.String(), canary) {
+		t.Fatal("private input reached logs")
+	}
+	req["key"] = "another"
+	pending := direct()
+	if err := os.Remove(filepath.Join(keys, "key.1")); err != nil {
+		t.Fatal(err)
+	}
+	use(pending, map[string]any{"value": line, "save": vault.Revision}, 409)
+	checkCalls(7)
+	decide(pending, false, "", "denied")
+
+	req["requestId"] = uuid.NewString()
 	launchMCPCall(t, mcp, "request_secret", req, &receipt)
 	stale := review()
 	if err := os.Rename(cmd.Executable, cmd.Executable+".old"); err != nil {
@@ -225,5 +278,5 @@ func TestSecretConsumer(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"revision":%q,"decision":%q,"allow":true,"value":%q}`, stale.Revision, stale.Decision, canary)
 	(transportRequest{method: "POST", path: path + "/" + stale.Ref.String() + "/decision", origin: base, headers: owner, body: body}).send(t, h, base, 409, nil)
-	checkCalls(4)
+	checkCalls(7)
 }

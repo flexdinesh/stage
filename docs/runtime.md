@@ -538,6 +538,63 @@ controlled native program. It checks noisy output, denial, replay, failure,
 timeout, descendant cleanup and executable replacement. The separate
 `mise run check:secret-use` isolation proof uses Docker.
 
+### Enable saved input
+
+Optional, off by default. First enable the [local consumer](#enable-a-local-consumer).
+The same transport, listener, deployment and account restrictions apply.
+One catalog belongs to that installation and exact policy. The owner
+[API](api/secret-requests.md#saved-input) and typed client support saved
+input. The one-time form continues to supply a value for one use only.
+
+1. On a trusted local filesystem provision a separate **0700** directory
+   owned by the Stage OS account, outside workspaces and the data directory.
+   Use a canonical absolute path, with the same ancestor restrictions as
+   the program. Keep it out of data backups, sync tools and agent inputs.
+   Linux and macOS use the same files. No user keychain changes.
+2. In that directory provision `key.1` as exactly 32 fresh random binary
+   bytes, mode **0400**. Use the operator's secure randomness or credential
+   provisioning tool with direct file output. Never paste a key or put it
+   in environment variables, argv, logs or a repository. For a **new**
+   catalog only, create `head` containing the ASCII word `new` followed by
+   one LF, mode **0600**. Both must be regular files owned by the Stage
+   account with no links. Leave room for Stage to lock and update the head.
+3. Set this public policy alongside `STAGE_SECRET_CONSUMER` in the server
+   environment or [service.env](service.md#serviceenv), then restart.
+
+```text
+STAGE_SECRET_VAULT={"directory":"/var/lib/example-keys","keyVersion":1}
+```
+
+Use an eligible current task to check the owner metadata list. Test with
+synthetic input first. An unsafe configuration disables saved operations.
+A missing or invalid catalog never falls back to an ad hoc submission.
+Ordinary one-time approval remains a separate explicit choice. Removing
+the vault setting and restarting disables all saved operations.
+
+### Rotate or recover saved input
+
+- **Replace or remove one value** with its latest owner metadata. This
+  invalidates that version for future dispatch. Revoke compromised values
+  at their issuer too. Neither deletion nor rotation erases old backups.
+- **Rotate the wrapping key** by provisioning a fresh `key.2` alongside
+  `key.1` with the same protections and increasing `keyVersion` to 2.
+  Restart. The first authorized vault access re-encrypts the entire catalog
+  and advances every entry version. Verify the new head and metadata,
+  back up the new ciphertext, then retire the old key. Repeat with higher
+  versions. Never reuse keys. Rotate well before 2^32 seals per key,
+  including retries, values and indexes.
+- **Back up** the current [encrypted snapshot](storage.md#trusted-host)
+  while stopped. Protect the latest operator head and matching key
+  separately. To recover, stop Stage and restore only the exact snapshot
+  named by the current head under the same installation and consumer
+  policy. Restart and verify metadata. Never reset the head to `new`,
+  select an older snapshot, or overwrite a missing key. If the latest
+  head, key, scope or snapshot cannot be established, disable reuse,
+  revoke affected credentials, set aside the old files and start with a
+  fresh directory, empty snapshot location, fresh key and new values.
+  Restart also invalidates pending reviews. Check receipts before deciding
+  whether an interrupted command took effect.
+
 ## Team request scope
 
 Teams v1 ([ADR 0033](adr/0033-teams-v1.md), #892, #911). Every shared

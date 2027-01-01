@@ -71,6 +71,7 @@ func isolate(t *testing.T) string {
 	t.Setenv("NOTIFY_SOCKET", "")
 	t.Setenv("T3_FAKE", "")
 	t.Setenv(config.SecretConsumerEnv, "")
+	t.Setenv(config.SecretVaultEnv, "")
 	return short
 }
 

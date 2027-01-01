@@ -65,7 +65,7 @@ func TestLoadManaged(t *testing.T) {
 	home := t.TempDir()
 	inherited := map[string]string{
 		"HOME": home, "STAGE_DATA_DIR": "/elsewhere", "STAGE_ENV": "dev", "STAGE_LISTEN": "127.0.0.1:1",
-		SecretConsumerEnv: "inherited", "HARNESS_BIN": "/inherited", "HARNESS_FAKE": "1", "STAGE_ALLOWED_ORIGINS": "bogus",
+		SecretConsumerEnv: "inherited", SecretVaultEnv: "inherited", "HARNESS_BIN": "/inherited", "HARNESS_FAKE": "1", "STAGE_ALLOWED_ORIGINS": "bogus",
 		"STAGE_DATABASE_URL": "postgres://u:p@h/db", "STAGE_MULTI_USER": "1",
 	}
 	getenv := func(k string) string { return inherited[k] }
@@ -77,7 +77,7 @@ func TestLoadManaged(t *testing.T) {
 	if cfg.DataDir != def {
 		t.Fatalf("data dir %s, want default %s", cfg.DataDir, def)
 	}
-	if cfg.Getenv(SecretConsumerEnv) != "" || cfg.Getenv("HARNESS_BIN") != "/file" || cfg.Getenv("HARNESS_FAKE") != "" || len(cfg.AllowedOrigins) != 0 || cfg.Getenv("STAGE_ENV") != "" {
+	if cfg.Getenv(SecretConsumerEnv) != "" || cfg.Getenv(SecretVaultEnv) != "" || cfg.Getenv("HARNESS_BIN") != "/file" || cfg.Getenv("HARNESS_FAKE") != "" || len(cfg.AllowedOrigins) != 0 || cfg.Getenv("STAGE_ENV") != "" {
 		t.Fatalf("inherited values leaked: %+v", cfg)
 	}
 	if cfg.Database.Engine() != EngineSQLite {

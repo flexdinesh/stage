@@ -387,6 +387,8 @@ func TestRouteTeamClassification(t *testing.T) {
 			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests",
 			"GET /api/tasks/{id}/attempts/{attempt}/secret-requests/{ref}",
 			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests/{ref}/propose",
+			"GET /api/tasks/{id}/attempts/{attempt}/secret-requests/vault",
+			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests/vault",
 			"GET /api/tasks/{id}/attempts/{attempt}/secret-requests/reviews",
 			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests/{ref}/decision",
 			"DELETE /api/schedules/{id}", "DELETE /api/tasks/{id}", "DELETE /api/trees/{id}", "DELETE /api/trees/{id}/tasks/{taskId}",
