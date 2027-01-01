@@ -16,15 +16,16 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   }
 });
 
-/** The sanitized HTML of markdown rendered by `html`. */
-function useSafeHtml(html: string): string {
+/** The sanitized HTML of markdown rendered by `html`; without `links` a link is its text. */
+function useSafeHtml(html: string, links = true): string {
   const { descriptors } = useHarnesses();
   const schemes = useMemo(() => linkSchemes(descriptors), [descriptors]);
   const schemeKey = schemes.join(",");
   return useMemo(() => DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
+    FORBID_TAGS: links ? [] : ["a"],
     ALLOWED_URI_REGEXP: allowedUri(schemeKey === "" ? [] : schemeKey.split(",")),
-  }), [html, schemeKey]);
+  }), [html, schemeKey, links]);
 }
 
 /** Sanitized markdown body of a reply (lazy-loaded with marked + DOMPurify). `refs` renders stage links as chips. */
@@ -69,8 +70,8 @@ export function NoteMarkdown({ body, items, onTick }: { body: string; items: rea
   );
 }
 
-/** One line of a note's markdown (a checklist item's text). */
-export function InlineMarkdown({ text }: { text: string }) {
-  const html = useSafeHtml(useMemo(() => inlineMarkdownToHtml(text), [text]));
+/** One line of a note's markdown (a checklist item's text). `links` false shows a link as its text, inside a row that is one target. */
+export function InlineMarkdown({ text, links = true }: { text: string; links?: boolean }) {
+  const html = useSafeHtml(useMemo(() => inlineMarkdownToHtml(text), [text]), links);
   return <span className="prose-line" dangerouslySetInnerHTML={{ __html: html }} />;
 }

@@ -1,13 +1,13 @@
 // Notes (ADR 0043): rows on the Notes and project pages, one note's text with tickable steps, its editor, and the open
 // steps on a task and the Dashboard.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Suspense, lazy, useCallback, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link, useBlocker, useNavigate } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { keys, useNote, useNoteWrite, useProjects, useTasks, useTickNote } from "../api/queries.ts";
 import type { Note, NoteSummary, Visibility } from "../api/types.ts";
-import { allTicked, continueList, makeChecklistItem, noteMarkdown, noteProgress, type TextEdit } from "../lib/notes.ts";
+import { allTicked, continueList, firstLine, makeChecklistItem, nextStep, noteMarkdown, noteProgress, type TextEdit } from "../lib/notes.ts";
 import { paletteHits } from "../lib/palette.ts";
 import { PRIVATE_TITLE, VISIBILITY_LABELS, createVisibility, privateWord, visibilityHint } from "../lib/visibility.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
@@ -18,9 +18,9 @@ import { ProjectCombobox } from "./ProjectSelect.tsx";
 import { CopyLinkItem, subjectLinks } from "./StageLinks.tsx";
 import { TaskFormModal } from "./TaskForm.tsx";
 import {
-  Alert, Button, Checkbox, Chip, Combobox, ConfirmDialog, EmptyState, ErrorText, Field, FieldGroup, IconButton, Input, Menu, MenuItem, MenuSeparator, Panel,
+  Alert, Button, Checkbox, Chip, Combobox, ConfirmDialog, DisclosureButton, EmptyState, ErrorText, Field, FieldGroup, IconButton, Input, Menu, MenuItem, MenuSeparator, Panel,
   PhoneActionBar, PhoneMenuItem, PhonePageMenu, RelTime, RowList, Segmented, Skeleton, SkeletonBar, TextLink, Textarea, activeRowClass, copyStatusText, cx,
-  rowRuleClass, useCopy, useMenu, type ComboboxOption,
+  rowHoverClass, rowRuleClass, rowTargetClass, useCopy, useMenu, type ComboboxOption,
 } from "./ui.tsx";
 
 const markdown = () => import("./ReplyMarkdown.tsx");
@@ -421,44 +421,104 @@ export function NoteEditor({ note, start, onDone }: { note?: Note; start?: { pro
 
 // ---- On a task and the Dashboard ----
 
-/** A task's note in full, under its title. */
-function TaskNote({ summary }: { summary: NoteSummary }) {
-  const note = useNote(summary.id);
+/** Which of a panel's notes are open. Every note starts folded, and folds again once the page is left. */
+function useNoteFolds(notes: readonly NoteSummary[]) {
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const allOpen = notes.every((n) => open.has(n.id));
+  return {
+    isOpen: (id: number) => open.has(id),
+    toggle: (id: number) => setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    }),
+    foldAll: notes.length < 2 ? null : (
+      <Button variant="ghost" small onClick={() => setOpen(new Set(allOpen ? [] : notes.map((n) => n.id)))}>{allOpen ? "Collapse all" : "Expand all"}</Button>
+    ),
+  };
+}
+
+/** A note that opens in place. Folded: its title, what is left and one line of `preview`. The body stays mounted, so a tick on its way survives a fold. */
+function NoteFold({ note, open, onToggle, preview, children }: { note: NoteSummary; open: boolean; onToggle: () => void; preview: ReactNode; children: ReactNode }) {
+  const bodyId = useId();
   return (
-    <li className={cx(rowRuleClass, "px-3 py-3")}>
-      <div className="mb-1.5 flex items-baseline gap-3">
-        <h3 className="min-w-0 flex-1 text-title font-semibold wrap-anywhere"><TextLink to={`/notes/${summary.id}`}>{summary.title}</TextLink></h3>
-        {noteProgress(summary) === null ? null : <span className="shrink-0 font-mono text-meta text-muted tabular">{noteProgress(summary)}</span>}
+    <li className={rowRuleClass}>
+      <div className={cx("relative px-3 py-row text-body", rowHoverClass)}>
+        <div className="flex items-start gap-3">
+          <h3 className="min-w-0 flex-1 font-medium">
+            <DisclosureButton
+              open={open}
+              aria-controls={bodyId}
+              onClick={onToggle}
+              data-row-target=""
+              className={cx(rowTargetClass, "max-w-full items-start! text-left *:first:h-lh *:first:items-center")}
+            >
+              <span className="min-w-0 wrap-anywhere">{note.title}</span>
+            </DisclosureButton>
+          </h3>
+          {noteProgress(note) === null ? null : <span className="flex h-lh shrink-0 items-center font-mono text-muted tabular"><span className="text-meta">{noteProgress(note)}</span></span>}
+        </div>
+        {open || preview === null ? null : <div className="flex min-w-0 items-baseline gap-1.5 pl-4.5 text-small text-muted">{preview}</div>}
       </div>
-      {note.data === undefined ? note.error === null ? <Skeleton label="Loading note"><SkeletonBar className="h-3 w-2/3" /></Skeleton> : <ErrorText error={note.error} /> : note.data.body === "" ? null : <NoteText note={note.data} />}
+      <div id={bodyId} hidden={!open} className="pr-3 pb-2.5 pl-7.5">
+        {children}
+        <TextLink to={`/notes/${note.id}`} variant="rest" className="hit-y mt-1 inline-block text-small text-muted hover:text-fg">Open note</TextLink>
+      </div>
     </li>
+  );
+}
+
+/** The one line a folded note shows: its next step, or the start of its text. */
+function PreviewLine({ text, next = false }: { text: string; next?: boolean }) {
+  return <span className="min-w-0 truncate">{next ? "Next: " : null}<Suspense fallback={text}><InlineMarkdown text={text} links={false} /></Suspense></span>;
+}
+
+/** A task's note; opened, it shows in full. */
+function TaskNote({ summary, open, onToggle }: { summary: NoteSummary; open: boolean; onToggle: () => void }) {
+  const note = useNote(summary.id);
+  const step = nextStep(summary);
+  const line = summary.items.length > 0 || note.data === undefined ? null : firstLine(note.data.body);
+  return (
+    <NoteFold note={summary} open={open} onToggle={onToggle} preview={step !== null ? <PreviewLine next text={step} /> : line === null ? null : <PreviewLine text={line} />}>
+      {note.data === undefined ? note.error === null ? <Skeleton label="Loading note"><SkeletonBar className="h-3 w-2/3" /></Skeleton> : <ErrorText error={note.error} /> : note.data.body === "" ? null : <NoteText note={note.data} />}
+    </NoteFold>
   );
 }
 
 /** The open notes linked to a task. */
 export function TaskNotesPanel({ notes, action }: { notes: readonly NoteSummary[]; action: ReactNode }) {
+  const folds = useNoteFolds(notes);
   if (notes.length === 0) return null;
   return (
-    <Panel title="Notes" meta={<span className="tabular">{notes.length}</span>} actions={action} flush>
-      <RowList label="Notes on this task">{notes.map((n) => <TaskNote key={n.id} summary={n} />)}</RowList>
+    <Panel title="Notes" meta={<span className="tabular">{notes.length}</span>} actions={<>{folds.foldAll}{action}</>} flush>
+      <RowList label="Notes on this task">{notes.map((n) => <TaskNote key={n.id} summary={n} open={folds.isOpen(n.id)} onToggle={() => folds.toggle(n.id)} />)}</RowList>
     </Panel>
   );
 }
 
 const stepKey = (note: NoteSummary, text: string) => `${note.id}:${text}`;
 
-function StepsRow({ note, ticked, onTicked }: { note: NoteSummary; ticked: ReadonlySet<string>; onTicked: (note: NoteSummary, text: string) => void }) {
+function StepsRow({ note, open, onToggle, ticked, onTicked }: { note: NoteSummary; open: boolean; onToggle: () => void; ticked: ReadonlySet<string>; onTicked: (note: NoteSummary, text: string) => void }) {
   const tick = useTickNote(note.id);
   const steps = note.items.filter((it) => !it.done || ticked.has(stepKey(note, it.text)));
+  const project = note.projectId === null || note.projectTitle === null ? null : [{ id: note.projectId, title: note.projectTitle }];
+  const step = nextStep(note);
   return (
-    <li className={cx(rowRuleClass, "px-3 py-row")}>
+    <NoteFold
+      note={note}
+      open={open}
+      onToggle={onToggle}
+      preview={project === null && step === null ? null : (
+        <>
+          {project === null ? null : <span className="max-w-1/2 shrink-0 font-mono text-meta"><ProjectLabel projects={project} link={false} /></span>}
+          {project === null || step === null ? null : dot}
+          {step === null ? null : <PreviewLine next text={step} />}
+        </>
+      )}
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-meta text-muted">
-        {note.projectId === null || note.projectTitle === null ? null : <span className="min-w-0"><ProjectLabel projects={[{ id: note.projectId, title: note.projectTitle }]} /></span>}
+        {project === null ? null : <span className="min-w-0"><ProjectLabel projects={project} /></span>}
         {note.taskId === null ? null : <TaskTag id={note.taskId} title={note.taskTitle} />}
-      </div>
-      <div className="mt-1 flex items-baseline gap-3">
-        <span className="min-w-0 flex-1 text-body font-medium wrap-anywhere"><TextLink to={`/notes/${note.id}`}>{note.title}</TextLink></span>
-        <span className="shrink-0 font-mono text-meta text-muted tabular">{noteProgress(note)}</span>
       </div>
       <ul aria-label={`Steps of ${note.title}`} className="mt-0.5">
         {steps.map((it) => (
@@ -480,7 +540,7 @@ function StepsRow({ note, ticked, onTicked }: { note: NoteSummary; ticked: Reado
         ))}
       </ul>
       <TickError error={tick.error} />
-    </li>
+    </NoteFold>
   );
 }
 
@@ -493,15 +553,18 @@ export function StepsForYou({ notes }: { notes: readonly NoteSummary[] }) {
   const latest = notes.filter((n) => kept.some((k) => k.id === n.id));
   if (latest.some((n) => kept.find((k) => k.id === n.id) !== n)) setKept(kept.map((k) => latest.find((n) => n.id === k.id) ?? k));
   const shown = [...notes, ...finished];
+  const folds = useNoteFolds(shown);
   if (shown.length === 0) return null;
   const left = notes.reduce((sum, n) => sum + n.unticked, 0);
   return (
-    <Panel title="Steps for you" meta={<span className="tabular">{left}</span>} flush>
+    <Panel title="Steps for you" meta={<span className="tabular">{left}</span>} actions={folds.foldAll ?? undefined} flush>
       <RowList label="Steps for you">
         {shown.map((n) => (
           <StepsRow
             key={n.id}
             note={n}
+            open={folds.isOpen(n.id)}
+            onToggle={() => folds.toggle(n.id)}
             ticked={ticked}
             onTicked={(note, text) => {
               setTicked((was) => new Set(was).add(stepKey(note, text)));

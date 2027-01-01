@@ -19,6 +19,18 @@ export const noteProgress = (n: Ticks): string | null => (n.items.length === 0 ?
 
 export const allTicked = (n: Ticks): boolean => n.items.length > 0 && n.unticked === 0;
 
+/** The first open step's text, or null. */
+export const nextStep = (n: Pick<NoteSummary, "items">): string | null => n.items.find((it) => !it.done)?.text ?? null;
+
+/** The first line of a note's text without its block markers, or null. */
+export function firstLine(body: string): string | null {
+  for (const line of body.split("\n")) {
+    const text = line.replace(/^\s*(?:(?:#{1,6}|[-*+]|\d{1,9}[.)])\s+|>\s*)+/, "").trim();
+    if (text !== "" && !/^(?:`{3}|~{3}|[-*_]{3,}$)/.test(text)) return text;
+  }
+  return null;
+}
+
 /** What "Copy markdown" copies. */
 export const noteMarkdown = (n: Pick<Note, "title" | "body">): string => (n.body === "" ? `# ${n.title}\n` : `# ${n.title}\n\n${n.body}\n`);
 
