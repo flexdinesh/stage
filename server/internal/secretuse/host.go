@@ -12,6 +12,9 @@ import (
 	"github.com/google/uuid"
 )
 
+// Valid requires an explicit argv, including for a zero-argument consumer.
+func (c Command) Valid() bool { return c.Args != nil && validCommand(c) }
+
 // Provider resolves the operator's local pin. No caller-supplied command,
 // key or purpose reaches the resolver. A nil provider disables the feature.
 // Change ID on ANY change of consumer, environment or policy. Run must
@@ -78,7 +81,7 @@ func (a Session) target(ctx context.Context) (HostTarget, bool) {
 		return HostTarget{}, false
 	}
 	t, ok := a.s.provider(ctx, a.run)
-	if !ok || !identifier.MatchString(t.ID) || t.Run == nil || t.Command.Args == nil || !validCommand(t.Command) {
+	if !ok || !identifier.MatchString(t.ID) || t.Run == nil || !t.Command.Valid() {
 		return HostTarget{}, false
 	}
 	t.Command = *clone(&t.Command)
@@ -209,7 +212,7 @@ func (a Session) Request(ctx context.Context, in Request) (Status, error) {
 	id, err := uuid.Parse(in.RequestID)
 	if err != nil || id == uuid.Nil || id.String() != in.RequestID || !identifier.MatchString(in.Key) ||
 		len(in.Purpose) > 512 || strings.TrimSpace(in.Purpose) == "" || !visible(in.Purpose) ||
-		in.Command != nil && (in.Command.Args == nil || !validCommand(*in.Command)) {
+		in.Command != nil && !in.Command.Valid() {
 		return Status{}, ErrInvalid
 	}
 	target, ok := a.target(ctx)
@@ -245,7 +248,7 @@ func (a Session) Request(ctx context.Context, in Request) (Status, error) {
 var ErrCommand = errors.New("command not enabled")
 
 func (a Session) Propose(ctx context.Context, ref uuid.UUID, cmd Command) (Status, error) {
-	if cmd.Args == nil || !validCommand(cmd) {
+	if !cmd.Valid() {
 		return Status{}, ErrInvalid
 	}
 	rs := a.lock(false)

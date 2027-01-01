@@ -20,8 +20,11 @@ import (
 // ServiceConfigDir (docs/service.md).
 const ServiceEnvFile = "service.env"
 
+// SecretConsumerEnv contains public policy only, never a private value.
+const SecretConsumerEnv = "STAGE_SECRET_CONSUMER"
+
 func serviceEnvKeys(env harness.EnvOptions) []string {
-	return append([]string{"STAGE_LISTEN", "STAGE_PUBLIC_URL", "STAGE_ALLOWED_ORIGINS", "STAGE_MULTI_USER", ClaimStaleAfterEnv}, env.Keys...)
+	return append([]string{"STAGE_LISTEN", "STAGE_PUBLIC_URL", "STAGE_ALLOWED_ORIGINS", "STAGE_MULTI_USER", ClaimStaleAfterEnv, SecretConsumerEnv}, env.Keys...)
 }
 
 // managedFixedKeys are ignored when inherited in managed mode and refused in
@@ -107,6 +110,8 @@ STAGE_LISTEN=unix
 # STAGE_MULTI_USER=1
 # Agent claims with no note or report this long read stale (default 2h).
 # STAGE_CLAIM_STALE_AFTER=2h
+# Optional public one-time input policy (docs/runtime.md, One-time input).
+# STAGE_SECRET_CONSUMER=
 # Harness connections are set up in Machines.
 `
 

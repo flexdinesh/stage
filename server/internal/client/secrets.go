@@ -70,15 +70,23 @@ func (c Client) secretCall(ctx context.Context, id int64, attempt int, caller *c
 	return errSecretUncertain
 }
 
-// SecretSupported is advisory. Older servers and failed checks leave it off.
-func (c *Client) SecretSupported(ctx context.Context, id int64, attempt int, caller *contract.SessionRef) bool {
+// SecretSupport is advisory. Return only fixed guidance, never upstream diagnostics.
+func (c *Client) SecretSupport(ctx context.Context, id int64, attempt int, caller *contract.SessionRef) (bool, string) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var out struct {
 		Available bool   `json:"available"`
 		Code      string `json:"code"`
 	}
-	return c.secretCall(ctx, id, attempt, caller, "/support", nil, &out) == nil && out.Available && out.Code == ""
+	if err := c.secretCall(ctx, id, attempt, caller, "/support", nil, &out); err == nil {
+		if out.Available && out.Code == "" {
+			return true, ""
+		}
+		if !out.Available && out.Code == "secret_unavailable" {
+			return false, "No trusted target for this run. Ask the operator to check the local consumer configuration and startup log."
+		}
+	}
+	return false, "Support unconfirmed. Check the server version, current local launch and caller access."
 }
 
 func (c *Client) secretStatus(ctx context.Context, id int64, attempt int, caller *contract.SessionRef, suffix, ref string, body any) (SecretStatus, error) {

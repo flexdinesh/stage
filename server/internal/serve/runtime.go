@@ -12,6 +12,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/distro"
 	"github.com/flexdinesh/stage/server/internal/engine"
@@ -21,6 +22,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/jobs"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/consumer"
 	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/machineload"
 	"github.com/flexdinesh/stage/server/internal/notify"
@@ -76,12 +78,20 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 		rt.local.close()
 	})
 	provider := o.SecretTarget
+	if raw := h.cfg.Getenv(config.SecretConsumerEnv); raw != "" && provider == nil {
+		var err error
+		provider, err = consumer.New(rt.local.Local, a.api != nil, raw)
+		if err != nil {
+			h.logger.Warn("one-time input disabled", "reason", err)
+		}
+	}
 	// Personal access has no authentication. A public bind or group socket
 	// would give other accounts the same control as the local operator.
 	if a.api == nil {
 		for _, l := range h.listeners {
 			addr, tcp := l.Addr().(*net.TCPAddr)
-			if !l.Spec.Private && (!tcp || !addr.IP.IsLoopback()) {
+			if provider != nil && !l.Spec.Private && (!tcp || !addr.IP.IsLoopback()) {
+				h.logger.Warn("one-time input disabled: personal access requires private Unix or loopback listeners")
 				provider = nil
 			}
 		}

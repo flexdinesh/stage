@@ -269,6 +269,7 @@ type ContextOut struct {
 	CallerTaskID            *int64  `json:"callerTaskId"`
 	LaunchAttempt           int     `json:"launchAttempt,omitempty"`
 	SecretRequestsAvailable bool    `json:"secretRequestsAvailable"`
+	SecretRequestsReason    string  `json:"secretRequestsReason,omitempty"`
 	BindingID               *int64  `json:"bindingId"`
 	WorkspaceID             string  `json:"workspaceId,omitempty"`
 	TreeID                  *int64  `json:"treeId"`
@@ -340,7 +341,7 @@ func (o *Ops) Context(ctx context.Context, a CallerArgs) (ContextOut, error) {
 		out.CallerTaskID = &d.Task.ID
 		out.LaunchAttempt = d.Task.LaunchAttempt
 		if out.LaunchAttempt > 0 {
-			out.SecretRequestsAvailable = o.Client.SecretSupported(ctx, d.Task.ID, out.LaunchAttempt, c.Session)
+			out.SecretRequestsAvailable, out.SecretRequestsReason = o.Client.SecretSupport(ctx, d.Task.ID, out.LaunchAttempt, c.Session)
 		}
 		out.BindingID = d.Task.BindingID
 		out.WorkspaceID = d.Task.WorkspaceID

@@ -156,7 +156,9 @@ template (`STAGE_LISTEN=unix`) and never overwrites it. Apply edits with
 
 - `service.env` accepts `STAGE_LISTEN`, `STAGE_MULTI_USER`, `STAGE_PUBLIC_URL`, `STAGE_ALLOWED_ORIGINS`,
   `STAGE_CLAIM_STALE_AFTER` (when an agent claim reads stale, a Go duration, default `2h`;
-  [ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)) and options declared by the built-in harnesses (`T3_FAKE`, `T3_FAKE_SEED`,
+  [ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)),
+  `STAGE_SECRET_CONSUMER` ([opt-in local consumer](runtime.md#enable-a-local-consumer), public policy only)
+  and options declared by the built-in harnesses (`T3_FAKE`, `T3_FAKE_SEED`,
   `T3_BIN`). `T3_BIN` sets the CLI that auto-pair runs. Unknown keys, `STAGE_DATA_DIR`,
   `STAGE_ENV` and `STAGE_DATABASE_URL` are errors (the service is SQLite
   only, in its data dir: [storage.md](storage.md#engines-and-selection)). So are the removed harness keys (`T3_URL`,

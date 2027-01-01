@@ -33,7 +33,7 @@ const ShutdownTimeout = 100 * time.Second
 
 // Options configure Run.
 type Options struct {
-	// SecretTarget is the explicitly enabled trusted local provider. Nil disables delivery.
+	// SecretTarget overrides the configured provider for embedding and tests.
 	SecretTarget secretuse.Provider
 	Config       config.Config
 	// BootstrapOutput designates private foreground output. When absent, and
