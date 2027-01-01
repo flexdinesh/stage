@@ -18,8 +18,7 @@ import (
 type Style string
 
 const (
-	// StyleDefault is the stock icon: the ink tile, or Lemon with a DEV
-	// badge on a development server.
+	// StyleDefault is the stock icon: the ink tile.
 	StyleDefault Style = "default"
 	// StyleTile recolors the tile.
 	StyleTile Style = "tile"
@@ -43,9 +42,6 @@ type Swatch struct {
 	StepOpacity float64 `json:"stepOpacity"`
 }
 
-// light reports a light tile, where the needs-input yellow does not read.
-func (s Swatch) light() bool { return s.ID == "lemon" || s.ID == "paper" }
-
 // Palette is the fixed set of tile colors, Ink first (the default).
 var Palette = []Swatch{
 	{ID: "ink", Name: "Ink", Tile: "#0b0d14", Fg: "#ffffff", Step: "#e3c341", StepOpacity: 1},
@@ -60,6 +56,13 @@ var Palette = []Swatch{
 	{ID: "slate", Name: "Slate", Tile: "#475569", Fg: "#ffffff", Step: "#ffffff", StepOpacity: 0.44},
 }
 
+// DevSwatch is the tile of every development server, over an ink DEV band.
+// It is not in Palette, so a stable server cannot pick it.
+var DevSwatch = Swatch{ID: "dev", Name: "Orange", Tile: "#ff7a1a", Fg: "#0b0d14", Step: "#0b0d14", StepOpacity: 1}
+
+// needYellow marks anything needing input (the tab icon's dot).
+const needYellow = "#e3c341"
+
 func swatch(id string) (Swatch, bool) {
 	i := slices.IndexFunc(Palette, func(s Swatch) bool { return s.ID == id })
 	if i < 0 {
@@ -71,7 +74,7 @@ func swatch(id string) (Swatch, bool) {
 // MaxInitials caps the badge initials.
 const MaxInitials = 3
 
-// devInitials badge a development server's default icon.
+// devInitials are the text of a development server's band.
 const devInitials = "DEV"
 
 // Settings is the stored choice. Initials "" derives them from the label.
@@ -130,22 +133,23 @@ type Icon struct {
 	Swatch Swatch
 	// Initials are drawn on the badge (badge styles only).
 	Initials string
+	// Dev is a development server's fixed icon and name.
+	Dev bool
 	// Customized is a stored style other than the default.
 	Customized bool
 	// Suffix is the app name's optional suffix (NormalizeSuffix); "" names
-	// the app plain "Stage".
+	// the app plain "Stage" ("Stage Dev" on a development server).
 	Suffix string
 }
 
 // Resolve turns the stored choice into what is drawn. label is the local
-// machine's label; dev marks a development server, whose default is Lemon
-// with a DEV badge.
+// machine's label; dev marks a development server, which always draws the
+// orange DEV icon whatever is stored, so it never looks like a stable one.
 func Resolve(s Settings, label string, dev bool) Icon {
+	if dev {
+		return Icon{Style: StyleTileBadge, Swatch: DevSwatch, Initials: devInitials, Dev: true}
+	}
 	if s.Style == StyleDefault || s.Style == "" {
-		if dev {
-			lemon, _ := swatch("lemon")
-			return Icon{Style: StyleTileBadge, Swatch: lemon, Initials: devInitials}
-		}
 		return Icon{Style: StyleTile, Swatch: Palette[0]}
 	}
 	sw, ok := swatch(s.Color)
@@ -165,8 +169,12 @@ func Resolve(s Settings, label string, dev bool) Icon {
 
 func (ic Icon) badged() bool { return ic.Style == StyleBadge || ic.Style == StyleTileBadge }
 
+// plated reports a server's own badge: the plate under the bars. A
+// development server draws the DEV band instead.
+func (ic Icon) plated() bool { return ic.badged() && !ic.Dev }
+
 // renderRevision changes when the drawing changes, so clients refetch.
-const renderRevision = "2"
+const renderRevision = "3"
 
 // Version identifies what the icon draws and names; it changes whenever an
 // icon file or the manifest would.
@@ -181,13 +189,20 @@ func (ic Icon) Version() string {
 // and the desktop window read it, followed by the server's suffix when set.
 const AppName = "Stage"
 
-// Name is the app name: "Stage", or "Stage · <suffix>" when a suffix is set.
-// The icon's style never changes it.
+// DevAppName is AppName on a development server.
+const DevAppName = "Stage Dev"
+
+// Name is the app name: "Stage" ("Stage Dev" on a development server), then
+// " · <suffix>" when a suffix is set. The icon's style never changes it.
 func (ic Icon) Name() string {
-	if ic.Suffix != "" {
-		return AppName + " · " + ic.Suffix
+	name := AppName
+	if ic.Dev {
+		name = DevAppName
 	}
-	return AppName
+	if ic.Suffix != "" {
+		name += " · " + ic.Suffix
+	}
+	return name
 }
 
 // MaxSuffix caps the app name suffix, in characters.
@@ -229,37 +244,55 @@ func (ic Icon) tile() Swatch {
 	return ic.Swatch
 }
 
-// FaviconSVG is the 16-unit tab icon. need marks anything needing input:
-// the top step turns Waiting Yellow, and a light tile gives way to ink so
-// the yellow reads.
+// FaviconSVG is the 16-unit tab icon: a rounded tile with the app icon's
+// colors. need marks anything needing input with a dot in the top right
+// corner, ringed in ink so it reads on every tile. DEV does not fit at this
+// size: a development server's tile is plain orange.
 func (ic Icon) FaviconSVG(need bool) []byte {
 	t := ic.tile()
-	if need && t.light() {
-		t = Palette[0]
-	}
-	step, stepOpacity := t.Fg, 0.44
-	if need {
-		step, stepOpacity = "#e3c341", 1
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="%s"/>`, t.Tile)
-	// A badge lifts the steps 2 units for a plate row under them.
-	lift := 0
-	if ic.badged() {
-		lift = 2
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><clipPath id="t"><rect width="16" height="16" rx="3.5"/></clipPath><g clip-path="url(#t)">`)
+	fmt.Fprintf(&b, `<rect width="16" height="16" fill="%s"/>`, t.Tile)
+	for _, r := range ic.faviconRects() {
+		fmt.Fprintf(&b, `<rect x="%g" y="%g" width="%g" height="%g" fill="%s"%s/>`, r.x, r.y, r.w, r.h, r.fill, opacityAttr(r.opacity))
 	}
-	fmt.Fprintf(&b, `<rect x="2" y="%d" width="12" height="2" fill="%s"/>`, 11-lift, t.Fg)
-	fmt.Fprintf(&b, `<rect x="4" y="%d" width="8" height="2" fill="%s" opacity=".72"/>`, 7-lift, t.Fg)
-	fmt.Fprintf(&b, `<rect x="6" y="%d" width="4" height="2" fill="%s"%s/>`, 3-lift, step, opacityAttr(stepOpacity))
-	if ic.badged() {
-		fill, _ := ic.badgeColors()
-		if need && ic.tile().light() {
-			fill = "#ffffff"
-		}
-		fmt.Fprintf(&b, `<rect x="4" y="13" width="8" height="2" fill="%s"/>`, fill)
+	if need {
+		fmt.Fprintf(&b, `<circle cx="13" cy="3" r="3.9" fill="%s"/><circle cx="13" cy="3" r="2.9" fill="%s"/>`, Palette[0].Tile, needYellow)
+	}
+	b.WriteString(`</g>`)
+	if t.ID == Palette[0].ID {
+		// Ink on a dark tab strip: a faint edge keeps the tile's shape.
+		b.WriteString(`<rect x=".25" y=".25" width="15.5" height="15.5" rx="3.25" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width=".5"/>`)
 	}
 	b.WriteString(`</svg>`)
 	return []byte(b.String())
+}
+
+// rect is a filled rectangle of a drawing, in its own units.
+type rect struct {
+	x, y, w, h float64
+	fill       string
+	opacity    float64
+}
+
+// faviconRects are the tab icon's bars, on the 16-unit grid, and the plate
+// row of a badge, which closes them up to one-unit gaps.
+func (ic Icon) faviconRects() []rect {
+	t := ic.tile()
+	bottom, pitch := 11.0, 4.0
+	if ic.plated() {
+		bottom, pitch = 8, 3
+	}
+	out := []rect{
+		{2, bottom, 12, 2, t.Fg, 1},
+		{4, bottom - pitch, 8, 2, t.Fg, 0.72},
+		{6, bottom - 2*pitch, 4, 2, t.Step, t.StepOpacity},
+	}
+	if ic.plated() {
+		fill, _ := ic.badgeColors()
+		out = append(out, rect{4, 12, 8, 2, fill, 1})
+	}
+	return out
 }
 
 func opacityAttr(o float64) string {

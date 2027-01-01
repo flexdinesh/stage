@@ -34,7 +34,7 @@ export default defineConfig(({ mode }) => ({
   server: {
     // The server also draws the app icon files and the manifest (server/internal/appicon).
     proxy: Object.fromEntries(
-      ["/api", "/manifest.webmanifest", "/favicon.svg", "/favicon-need.svg", "/icons/"].map((path) => [
+      ["/api", "/manifest.webmanifest", "/favicon.ico", "/favicon.svg", "/favicon-need.svg", "/icons/"].map((path) => [
         path,
         apiProxy(loadEnv(mode, ".", "").STAGE_LISTEN || "127.0.0.1:7390"),
       ]),

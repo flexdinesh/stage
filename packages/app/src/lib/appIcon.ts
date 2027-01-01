@@ -7,6 +7,8 @@ export interface DrawnIcon {
   style: Exclude<AppIconStyle, "default">;
   /** The tile's swatch (Ink under the `badge` style). */
   tile: AppIconSwatch;
+  /** A development server's icon: the DEV band across the bottom, no badge. */
+  dev: boolean;
   /** Badge fill and text; null without a badge. */
   badge: { fill: string; text: string; initials: string } | null;
 }
@@ -22,6 +24,8 @@ export const MAX_INITIALS = 3;
 
 /** The app's own name; a server's optional suffix follows it ("Stage · work"). */
 export const APP_NAME = "Stage";
+/** The same on a development server. */
+export const DEV_APP_NAME = "Stage Dev";
 /** The server caps the suffix at this many characters. */
 export const MAX_NAME_SUFFIX = 32;
 
@@ -30,10 +34,10 @@ export function normalizeSuffix(input: string): string {
   return input.split(/\s+/).filter((w) => w !== "").join(" ");
 }
 
-/** The app name for a suffix: "Stage", or "Stage · work". */
-export function appName(suffix: string): string {
+/** The app name for a suffix: "Stage", or "Stage · work"; `base` is the server's own name. */
+export function appName(suffix: string, base: string = APP_NAME): string {
   const s = normalizeSuffix(suffix);
-  return s === "" ? APP_NAME : `${APP_NAME} · ${s}`;
+  return s === "" ? base : `${base} · ${s}`;
 }
 
 /** Initials as typed: uppercase A-Z and 0-9 only, at most three. */
@@ -52,8 +56,12 @@ function swatchOf(palette: readonly AppIconSwatch[], id: string): AppIconSwatch 
   return palette.find((s) => s.id === id) ?? palette[0];
 }
 
-/** Resolves `choice` the way the server does: the default draws `icon.defaultDrawn`; "" initials derive from the label. */
-export function drawIcon(icon: Pick<AppIcon, "palette" | "defaultDrawn" | "autoInitials">, choice: AppIconSettings): DrawnIcon | null {
+/**
+ * Resolves `choice` the way the server does: a development server draws its own icon; the default draws
+ * `icon.defaultDrawn`; "" initials derive from the label.
+ */
+export function drawIcon(icon: Pick<AppIcon, "palette" | "defaultDrawn" | "autoInitials" | "devSwatch">, choice: AppIconSettings): DrawnIcon | null {
+  if (icon.devSwatch) return { style: "tile", tile: icon.devSwatch, dev: true, badge: null };
   const drawn =
     choice.style === "default"
       ? icon.defaultDrawn
@@ -70,11 +78,8 @@ export function drawIcon(icon: Pick<AppIcon, "palette" | "defaultDrawn" | "autoI
     const on = swatch.id === ink.id && paper !== undefined ? paper : swatch;
     badge = { fill: on.tile, text: on.fg, initials: drawn.initials };
   }
-  return { style, tile, badge };
+  return { style, tile, dev: false, badge };
 }
-
-/** Light tiles, where the needs-input yellow does not read: the tab icon gives way to Ink while anything waits. */
-export const isLightTile = (s: AppIconSwatch): boolean => s.id === "lemon" || s.id === "paper";
 
 /** Badge text size in icon units: the server fits the widest initials to 74% of the 240-unit plate, at most 78. */
 export function badgeFontSize(initials: string): number {

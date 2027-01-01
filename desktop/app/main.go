@@ -92,10 +92,11 @@ func main() {
 		setIcon: setDockIcon,
 		setTitle: func(title string) {
 			if w := h.win.Load(); w != nil {
-				w.SetTitle(windowTitle(title))
+				w.SetTitle(windowTitle(appName, appIdentity, title))
 			}
 		},
-		logf: log.Printf,
+		keepIcon: appIdentity == devIdentity,
+		logf:     log.Printf,
 	}
 	mygo.Bind(&Desktop{h: h})
 

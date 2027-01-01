@@ -1,7 +1,7 @@
 // Settings > General > App identity: this server's app name and icon in the dock, tab strip and desktop app (DESIGN.md
 // "Brand mark"). Picks apply at once; the preview draws them before the server answers, with the server's own geometry.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { keys, useAppIcon, useSetAppIcon, useSetAppName } from "../api/queries.ts";
 import type { AppIcon, AppIconSettings, AppIconStyle } from "../api/types.ts";
 import {
@@ -9,9 +9,9 @@ import {
   appName,
   badgeFontSize,
   cleanInitials,
+  DEV_APP_NAME,
   drawIcon,
   hasBadge,
-  isLightTile,
   MAX_INITIALS,
   MAX_NAME_SUFFIX,
   normalizeSuffix,
@@ -27,51 +27,92 @@ const NEED = "#e3c341";
 /** Initials typed apply after this pause (or on blur). */
 const INITIALS_DELAY_MS = 450;
 
-/** The app icon at `size` px: the tile, the three steps and the optional initials plate (512-unit geometry). */
-export function AppIconArt({ drawn, size }: { drawn: DrawnIcon; size: number }) {
-  const { tile, badge } = drawn;
-  // A badge is a plate under the steps; the steps lift to keep the glyph centered.
+/** The bars, bottom up: [y, height] of each. A plate or the DEV band under them lifts them. */
+function bars({ dev, badge }: DrawnIcon): readonly (readonly [number, number])[] {
+  if (dev) return [[248, 48], [180, 48], [112, 48]];
   const lift = badge === null ? 0 : 56;
+  return [[308 - lift, 56], [228 - lift, 56], [148 - lift, 56]];
+}
+
+/** The app icon at `size` px as a launcher shows it: a rounded tile, the three steps, the optional plate or DEV band. */
+export function AppIconArt({ drawn, size }: { drawn: DrawnIcon; size: number }) {
+  const { tile, badge, dev } = drawn;
+  const clip = useId();
+  const [bottom, middle, top] = bars(drawn);
   return (
-    <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden className="block shrink-0">
-      <rect width="512" height="512" fill={tile.tile} />
-      <rect x="96" y={308 - lift} width="320" height="56" fill={tile.fg} />
-      <rect x="146" y={228 - lift} width="220" height="56" fill={tile.fg} opacity={0.72} />
-      <rect x="196" y={148 - lift} width="120" height="56" fill={tile.step} opacity={tile.stepOpacity} />
-      {badge === null ? null : (
-        <>
-          <rect x="136" y="332" width="240" height="88" fill={badge.fill} />
-          <text
-            x="256"
-            y="376"
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill={badge.text}
-            fontWeight={800}
-            fontSize={badgeFontSize(badge.initials)}
-            style={{ fontFamily: "var(--font-sans)" }}
-          >
-            {badge.initials}
-          </text>
-        </>
-      )}
+    <svg width={size} height={size} viewBox="24 24 464 464" aria-hidden className="block shrink-0">
+      <clipPath id={clip}>
+        <rect x="24" y="24" width="464" height="464" rx="104" />
+      </clipPath>
+      <g clipPath={`url(#${clip})`}>
+        <g transform="translate(24 24) scale(0.90625)">
+          <rect width="512" height="512" fill={tile.tile} />
+          {bottom === undefined ? null : <rect x="96" y={bottom[0]} width="320" height={bottom[1]} fill={tile.fg} />}
+          {middle === undefined ? null : <rect x="146" y={middle[0]} width="220" height={middle[1]} fill={tile.fg} opacity={0.72} />}
+          {top === undefined ? null : <rect x="196" y={top[0]} width="120" height={top[1]} fill={tile.step} opacity={tile.stepOpacity} />}
+          {dev ? (
+            <>
+              <rect y="340" width="512" height="172" fill={tile.fg} />
+              <PlateText y={399} fill={tile.tile} size={90} text="DEV" />
+            </>
+          ) : null}
+          {badge === null ? null : (
+            <>
+              <rect x="136" y="332" width="240" height="88" fill={badge.fill} />
+              <PlateText y={376} fill={badge.text} size={badgeFontSize(badge.initials)} text={badge.initials} />
+            </>
+          )}
+        </g>
+      </g>
+      <rect x="26.5" y="26.5" width="459" height="459" rx="101.5" fill="none" stroke="#ffffff" strokeOpacity={0.16} strokeWidth={5} />
     </svg>
   );
 }
 
-/** The 16-unit tab icon; `need` turns the top step yellow (a light tile gives way to Ink so it reads). */
+function PlateText({ y, fill, size, text }: { y: number; fill: string; size: number; text: string }) {
+  return (
+    <text
+      x="256"
+      y={y}
+      textAnchor="middle"
+      dominantBaseline="central"
+      fill={fill}
+      fontWeight={800}
+      fontSize={size}
+      style={{ fontFamily: "var(--font-sans)" }}
+    >
+      {text}
+    </text>
+  );
+}
+
+/** The 16-unit tab icon; `need` adds the yellow corner dot, ringed in ink. */
 export function FaviconArt({ drawn, ink, need, size }: { drawn: DrawnIcon; ink: DrawnIcon["tile"]; need: boolean; size: number }) {
-  const tile = need && isLightTile(drawn.tile) ? ink : drawn.tile;
-  const badgeFill = drawn.badge === null ? null : need && isLightTile(drawn.tile) ? "#ffffff" : drawn.badge.fill;
-  // A badge lifts the steps 2 units for a plate row under them.
-  const lift = badgeFill === null ? 0 : 2;
+  const { tile, badge } = drawn;
+  const clip = useId();
+  // A badge closes the steps up to one-unit gaps for a plate row under them.
+  const [bottom, middle, top] = badge === null ? [11, 7, 3] : [8, 5, 2];
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden className="block shrink-0">
-      <rect width="16" height="16" fill={tile.tile} />
-      <rect x="2" y={11 - lift} width="12" height="2" fill={tile.fg} />
-      <rect x="4" y={7 - lift} width="8" height="2" fill={tile.fg} opacity={0.72} />
-      <rect x="6" y={3 - lift} width="4" height="2" fill={need ? NEED : tile.fg} opacity={need ? 1 : 0.44} />
-      {badgeFill === null ? null : <rect x="4" y="13" width="8" height="2" fill={badgeFill} />}
+      <clipPath id={clip}>
+        <rect width="16" height="16" rx="3.5" />
+      </clipPath>
+      <g clipPath={`url(#${clip})`}>
+        <rect width="16" height="16" fill={tile.tile} />
+        <rect x="2" y={bottom} width="12" height="2" fill={tile.fg} />
+        <rect x="4" y={middle} width="8" height="2" fill={tile.fg} opacity={0.72} />
+        <rect x="6" y={top} width="4" height="2" fill={tile.step} opacity={tile.stepOpacity} />
+        {badge === null ? null : <rect x="4" y="12" width="8" height="2" fill={badge.fill} />}
+        {need ? (
+          <>
+            <circle cx="13" cy="3" r="3.9" fill={ink.tile} />
+            <circle cx="13" cy="3" r="2.9" fill={NEED} />
+          </>
+        ) : null}
+      </g>
+      {tile.id === ink.id ? (
+        <rect x="0.25" y="0.25" width="15.5" height="15.5" rx="3.25" fill="none" stroke="#ffffff" strokeOpacity={0.22} strokeWidth={0.5} />
+      ) : null}
     </svg>
   );
 }
@@ -105,14 +146,15 @@ function Preview({ icon, choice }: { icon: AppIcon; choice: AppIconSettings }) {
 }
 
 function previewLabel(d: DrawnIcon): string {
+  if (d.dev) return `${d.tile.name} tile with a DEV band`;
   const badge = d.badge === null ? "" : ` with a ${d.badge.initials} badge`;
   return `${d.tile.name} tile${badge}`;
 }
 
-function styleHint(style: AppIconStyle, icon: AppIcon): string {
+function styleHint(style: AppIconStyle): string {
   switch (style) {
     case "default":
-      return icon.defaultDrawn.style === "tile_badge" ? "This development server's Lemon tile with a DEV badge." : "The ink tile.";
+      return "The ink tile.";
     case "tile":
       return "Colors the tile.";
     case "badge":
@@ -123,7 +165,7 @@ function styleHint(style: AppIconStyle, icon: AppIcon): string {
 }
 
 /**
- * The app name: a fixed "Stage ·" then the optional suffix, which the installed app, the desktop window and tabs read.
+ * The app name: a fixed "Stage ·" ("Stage Dev ·" on a development server) then the optional suffix, which the installed app, the desktop window and tabs read.
  * Typing saves after a pause (or on blur or Enter); a later save wins over an earlier one still on its way. While blank,
  * a button offers the machine label when it fits (no placeholder: a grayed label would read as the name).
  */
@@ -135,6 +177,7 @@ function AppNameField({ icon, editable }: { icon: AppIcon; editable: boolean }) 
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const value = draft ?? icon.nameSuffix;
+  const base = icon.devSwatch ? DEV_APP_NAME : APP_NAME;
   const save = (next: string) => {
     clearTimeout(timer.current);
     timer.current = undefined;
@@ -163,11 +206,11 @@ function AppNameField({ icon, editable }: { icon: AppIcon; editable: boolean }) 
         hint={
           named ? (
             <>
-              The installed app, desktop window and tabs read <span className="whitespace-nowrap font-mono text-fg">{appName(value)}</span>.
+              The installed app, desktop window and tabs read <span className="whitespace-nowrap font-mono text-fg">{appName(value, base)}</span>.
             </>
           ) : (
             <>
-              Blank reads <span className="font-mono text-fg">{APP_NAME}</span>. Add a word to tell this server's installed
+              Blank reads <span className="font-mono text-fg">{base}</span>. Add a word to tell this server's installed
               app and desktop window apart from another's.
             </>
           )
@@ -180,7 +223,7 @@ function AppNameField({ icon, editable }: { icon: AppIcon; editable: boolean }) 
                 aria-hidden
                 className="flex h-control shrink-0 items-center rounded-l-control border border-r-0 border-line-strong bg-panel px-2.5 font-mono text-input text-muted"
               >
-                {APP_NAME} ·
+                {base} ·
               </span>
               <Input
                 id={id}
@@ -285,56 +328,62 @@ export function AppIconCard() {
             <AppNameField icon={icon} editable={editable} />
             <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
               <Preview icon={icon} choice={choice} />
-              <div className="flex min-w-0 flex-1 basis-64 flex-col gap-3.5">
-                <FieldGroup label="Style" start disabled={!editable} hint={styleHint(choice.style, icon)}>
-                  <Segmented
-                    label="Icon style"
-                    options={STYLE_OPTIONS}
-                    value={choice.style}
-                    onChange={(style) => apply(withStyle(choice, style, icon.palette))}
-                  />
-                </FieldGroup>
-                {choice.style === "default" ? null : (
-                  <FieldGroup label={choice.style === "badge" ? "Badge color" : "Tile color"} disabled={!editable}>
-                    <SwatchPicker
-                      label={choice.style === "badge" ? "Badge color" : "Tile color"}
-                      value={choice.color}
-                      disabled={!editable}
-                      onChange={(color) => apply({ ...choice, color })}
-                      options={icon.palette.map((s, i) => ({
-                        value: s.id,
-                        name: s.name,
-                        fill: s.tile,
-                        fg: s.fg,
-                        // A badge on the ink tile needs a color of its own.
-                        disabled: choice.style === "badge" && i === 0,
-                      }))}
+              {icon.devSwatch ? (
+                <div className="min-w-0 flex-1 basis-64">
+                  <Hint>A development server always shows the orange DEV icon, so it never looks like a stable one.</Hint>
+                </div>
+              ) : (
+                <div className="flex min-w-0 flex-1 basis-64 flex-col gap-3.5">
+                  <FieldGroup label="Style" start disabled={!editable} hint={styleHint(choice.style)}>
+                    <Segmented
+                      label="Icon style"
+                      options={STYLE_OPTIONS}
+                      value={choice.style}
+                      onChange={(style) => apply(withStyle(choice, style, icon.palette))}
                     />
                   </FieldGroup>
-                )}
-                {hasBadge(choice.style) ? (
-                  <Field label="Initials" hint={`Blank uses ${icon.autoInitials} from ${icon.label || "the machine name"}.`}>
-                    {(id) => (
-                      <div className="w-24">
-                        <Input
-                          id={id}
-                          className="font-mono uppercase"
-                          value={choice.initials}
-                          placeholder={icon.autoInitials}
-                          maxLength={MAX_INITIALS}
-                          autoComplete="off"
-                          spellCheck={false}
-                          disabled={!editable}
-                          onChange={(e) => typeInitials({ ...choice, initials: cleanInitials(e.target.value) })}
-                          onBlur={() => {
-                            if (timer.current !== undefined && draft !== null) apply(draft);
-                          }}
-                        />
-                      </div>
-                    )}
-                  </Field>
-                ) : null}
-              </div>
+                  {choice.style === "default" ? null : (
+                    <FieldGroup label={choice.style === "badge" ? "Badge color" : "Tile color"} disabled={!editable}>
+                      <SwatchPicker
+                        label={choice.style === "badge" ? "Badge color" : "Tile color"}
+                        value={choice.color}
+                        disabled={!editable}
+                        onChange={(color) => apply({ ...choice, color })}
+                        options={icon.palette.map((s, i) => ({
+                          value: s.id,
+                          name: s.name,
+                          fill: s.tile,
+                          fg: s.fg,
+                          // A badge on the ink tile needs a color of its own.
+                          disabled: choice.style === "badge" && i === 0,
+                        }))}
+                      />
+                    </FieldGroup>
+                  )}
+                  {hasBadge(choice.style) ? (
+                    <Field label="Initials" hint={`Blank uses ${icon.autoInitials} from ${icon.label || "the machine name"}.`}>
+                      {(id) => (
+                        <div className="w-24">
+                          <Input
+                            id={id}
+                            className="font-mono uppercase"
+                            value={choice.initials}
+                            placeholder={icon.autoInitials}
+                            maxLength={MAX_INITIALS}
+                            autoComplete="off"
+                            spellCheck={false}
+                            disabled={!editable}
+                            onChange={(e) => typeInitials({ ...choice, initials: cleanInitials(e.target.value) })}
+                            onBlur={() => {
+                              if (timer.current !== undefined && draft !== null) apply(draft);
+                            }}
+                          />
+                        </div>
+                      )}
+                    </Field>
+                  ) : null}
+                </div>
+              )}
             </div>
             <Hint>
               Changes apply to this server on every device. Installed web apps may keep their old name and icon.
