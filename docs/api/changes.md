@@ -159,6 +159,8 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 
 - Workspace add (additive, no version bump; [ADR 0012](../adr/0012-harness-workspace-add.md)): `POST /api/connections/:connectionId/workspaces`, capabilities `workspaceSources` and operation `workspaceAdd`, field kind `path`, MCP `list_workspace_sources` and `add_workspace`, CLI `stage workspaces sources|add`. Project events add type `workspace_added` and `actor`, `cause` and `sourceMachineId`. Workers relay `adapter.workspaceAdd` behind the `workspaceAdder` trait without a protocol change.
 
+- Agent skill (additive, no version bump; [ADR 0047](../adr/0047-agent-skill.md)): `Machine.skill` and `POST /api/machines/{id}/skill`. Stage installs its skill itself. `stage skill` and `stage guide TOPIC|--all` are new, and `GET /api/agent-setup` `snippet` no longer names commands.
+
 - Worker update recovery (additive, no version bump; [ADR 0045](../adr/0045-worker-update-recovery.md)): `Machine.update` adds `problem` and `retry`, `update.last` adds `fix`; event `update_blocked`, group `machine:<id>`, tag `machine-<id>`. New machines default to the `auto` policy. `POST /api/machines/{id}/update` asks a worker that said it cannot update itself again, instead of refusing at once. Migration 0106.
 
 Task detail and MCP `get_task` omit the former `batch` field. To list tasks created by a session, use `originConnectionId` and `originSessionId` on `GET /api/tasks` or `list_tasks {originSession}` in MCP.

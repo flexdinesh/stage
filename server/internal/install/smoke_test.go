@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/service"
 )
 
@@ -99,6 +100,24 @@ func TestInstallSmoke(t *testing.T) {
 	}
 	if r := s.result(link, "update", "--from", a2, "--json"); !r.OK || r.Changed {
 		t.Fatalf("reinstall: %+v", r)
+	}
+
+	t.Log("the skill follows an install and stays removed")
+	skill := filepath.Join(s.home, ".claude", "skills", smokeID, "SKILL.md")
+	if err := os.MkdirAll(filepath.Join(s.home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.result(link, "update", "--from", a2, "--json"); !r.OK || r.Skill == nil || r.Skill.Status != agentskill.StatusCurrent {
+		t.Fatalf("no skill after an update: %+v", r)
+	}
+	if b, err := os.ReadFile(skill); err != nil || string(b) != agentskill.File(smokeID) {
+		t.Fatalf("skill: %v\n%s", err, b)
+	}
+	if code, out := s.run(link, "skill", "remove"); code != 0 {
+		t.Fatalf("skill remove: %d %s", code, out)
+	}
+	if r := s.result(link, "update", "--from", a2, "--json"); r.Skill == nil || r.Skill.Status != agentskill.StatusRemoved {
+		t.Fatalf("an update brought the removed skill back: %+v", r.Skill)
 	}
 
 	t.Log("a failed restart (socket dir made unsafe) rolls back to 1.1.0")
@@ -289,6 +308,9 @@ func TestInstallSmokeDist(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	stubs := t.TempDir()
 	if err := os.WriteFile(filepath.Join(stubs, "systemctl"), []byte("#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -335,6 +357,16 @@ func TestInstallSmokeDist(t *testing.T) {
 		t.Fatalf("install %s: %d %+v", mode, code, r)
 	}
 	link := filepath.Join(home, ".local", "bin", m.Identity)
+	// The installed CLI manages the skill by itself, and takes it away again.
+	skill := filepath.Join(home, ".claude", "skills", m.Identity, "SKILL.md")
+	if b, err := os.ReadFile(skill); err != nil || string(b) != agentskill.File(m.Identity) {
+		t.Fatalf("skill: %v\n%s", err, b)
+	}
+	status := exec.Command(link, "skill", "--json")
+	status.Env = env
+	if out, err := status.CombinedOutput(); err != nil || !strings.Contains(string(out), `"status": "current"`) {
+		t.Fatalf("the installed CLI does not manage the skill: %v\n%s", err, out)
+	}
 	if target, _ := os.Readlink(link); target != r.CLI {
 		t.Fatalf("link -> %s, want %s", target, r.CLI)
 	}
@@ -356,6 +388,9 @@ func TestInstallSmokeDist(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(home, ".local", "lib", m.Identity)); err == nil {
 		t.Fatal("install root kept")
 	}
+	if _, err := os.Lstat(filepath.Dir(skill)); err == nil {
+		t.Fatal("skill kept")
+	}
 	t.Log("install and uninstall the independent worker artifact")
 	base = fmt.Sprintf("%s-worker-%s-%s-%s", m.Identity, m.Version, runtime.GOOS, runtime.GOARCH)
 	workerBoot := filepath.Join(t.TempDir(), "stage")
@@ -363,7 +398,7 @@ func TestInstallSmokeDist(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, r = run(workerBoot, "install", "--from", dist, "--worker")
-	if code != 0 || !r.OK || r.Mode != ModeWorker || r.WorkerService != "unavailable" || r.Service != "" {
+	if code != 0 || !r.OK || r.Mode != ModeWorker || r.WorkerService != "unavailable" || r.Service != "" || r.Skill == nil || r.Skill.Status != agentskill.StatusCurrent {
 		t.Fatalf("worker install: %d %+v", code, r)
 	}
 	if code, r := run(boot, "install", "--from", dist, "--headless"); code != CodeUnsupported || r.Changed {

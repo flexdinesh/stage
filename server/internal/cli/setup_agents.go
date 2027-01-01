@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -68,10 +69,10 @@ func agentFlags(c *cmd, env Env) func(detectedOnly bool) []agentTarget {
 }
 
 // setupAgents is `stage setup [--claude] [--codex] [--opencode] [--mcp]
-// [--check]`: prints how to set up agents (the Stage skill through npx
-// skills and the instructions snippet; it installs neither), registers the
-// stdio MCP server with the chosen (default: detected) agents with --mcp,
-// then checks. --check only reports (exit 1 on problems).
+// [--check]`: installs or updates the Stage skill, prints the optional parts
+// (the instructions snippet and MCP), registers the stdio MCP server with the
+// chosen (default: detected) agents with --mcp, then checks. --check only
+// reports (exit 1 on problems).
 func setupAgents(ctx context.Context, env Env, args []string) error {
 	c := newCmd(env, "setup")
 	agents := agentFlags(c, env)
@@ -97,8 +98,9 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 	}
 	chosen := agents(true)
 	if !check {
+		skill := env.Skill().Sync()
 		if !c.json {
-			printAgentGuide(env.Output(), env.CLIName(), guideSetup)
+			printAgentSetup(env.Output(), env.CLIName(), skill)
 		}
 		if mcp && len(chosen) == 0 {
 			Warn(env.Output(), "No agents found (Claude Code, Codex, OpenCode); pass --claude, --codex or --opencode")
@@ -348,7 +350,7 @@ func groupTone(lines ...checkLine) Tone {
 // printSetupReport prints the server group, then one group per agent: a
 // heading with the group's worst glyph and a dim-labeled row per item.
 // Paths under home print as ~/; check adds the skill command to the next
-// steps.
+// steps: it writes, so the check leaves it alone.
 func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) {
 	tilde := func(s string) string {
 		if home == "" || home == "/" {
@@ -387,7 +389,7 @@ func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) 
 		Line(w, ToneBad, "%d problem(s)", r.Problems)
 	}
 	if check {
-		steps = append(steps, Step{agenttools.SkillCommand, "the Stage skill (" + cli + " setup prints the instructions snippet)"})
+		steps = append(steps, Step{cli + " skill", "check the Stage skill of these agents"})
 	}
 	if len(r.mcpOptional) > 0 {
 		steps = append(steps, Step{cli + " setup --mcp", "optional: stdio MCP for " + strings.Join(r.mcpOptional, ", ")})
@@ -397,43 +399,24 @@ func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) 
 	}
 }
 
-// guideKind picks printAgentGuide's wording.
-type guideKind int
-
-const (
-	// guideSetup: a fresh install and `stage setup`: how to set agents up.
-	guideSetup guideKind = iota
-	// guideUpdate: an update: make sure agents are set up.
-	guideUpdate
-)
-
-// printAgentGuide prints how to set up agents on this machine: the Stage
-// skill through npx skills and the instructions snippet (both left to the
-// user; Stage installs neither), and stdio MCP. The text is
-// agenttools.NewAgentSetup's, the same Settings shows.
-func printAgentGuide(w io.Writer, cli string, kind guideKind) {
+// printAgentSetup prints what an agent on this machine has and can have: the
+// Stage skill, which Stage installs itself, then the optional parts, left to
+// the user: stdio MCP and the instructions snippet (agenttools.NewAgentSetup's,
+// the same Settings shows).
+func printAgentSetup(w io.Writer, cli string, skill *agentskill.State) {
 	s := agenttools.NewAgentSetup(cli)
 	fmt.Fprintln(w)
-	if kind == guideUpdate {
-		fmt.Fprintf(w, "%s\n", boldStyle.Render("Make sure your agents on this machine are set up:"))
-		fmt.Fprintf(w, "  %s %s   %s\n", Dim("skill:"), CmdText(s.SkillCommand), Dim("(installed: "+s.SkillUpdateCommand+")"))
-		fmt.Fprintf(w, "  %s Run %s and copy the “## Stage (tasks for future sessions)” block.\n", Dim("instructions:"), CmdText(s.CLI+" setup"))
-		fmt.Fprintf(w, "                Paste it into %s (Claude Code)\n", s.InstructionFiles[0])
-		fmt.Fprintf(w, "                or %s (Codex).\n", s.InstructionFiles[1])
-		fmt.Fprintf(w, "  %s %s %s\n", Dim("mcp:"), CmdText(s.MCPCommand), Dim("(optional)"))
-		return
+	if skill == nil {
+		Warn(w, "This build does not install the Stage skill by itself")
+		NextSteps(w, Step{cli + " skill install", "write it once"})
+	} else {
+		printSkill(w, skill, cli)
 	}
-	fmt.Fprintf(w, "%s\n", boldStyle.Render("Set up your agents on this machine:"))
-	fmt.Fprintf(w, "  1. Install the Stage skill: %s\n", CmdText(s.SkillCommand))
-	fmt.Fprintf(w, "     %s\n", Dim("drop -g to install it for one project"))
-	fmt.Fprintf(w, "  2. Add to %s:\n\n", strings.Join(s.InstructionFiles, " or "))
+	fmt.Fprintf(w, "\n%s\n", boldStyle.Render("Optional"))
+	fmt.Fprintf(w, "  Stdio MCP, for agents without a shell: %s %s\n", CmdText(s.MCPCommand), Dim("(Claude Code, Codex)"))
+	fmt.Fprintf(w, "  %s\n", Dim("OpenCode: "+s.OpenCodeMCPCommand))
+	fmt.Fprintf(w, "  A note for %s:\n\n", strings.Join(s.InstructionFiles, " or "))
 	for l := range strings.SplitSeq(strings.TrimRight(s.Snippet, "\n"), "\n") {
-		if l == "" {
-			fmt.Fprintln(w)
-			continue
-		}
-		fmt.Fprintf(w, "     %s\n", l)
+		fmt.Fprintln(w, strings.TrimRight("    "+l, " "))
 	}
-	fmt.Fprintf(w, "\n  3. Optional, stdio MCP: %s %s\n", CmdText(s.MCPCommand), Dim("(Claude Code, Codex)"))
-	fmt.Fprintf(w, "     %s\n", Dim("OpenCode: "+s.OpenCodeMCPCommand))
 }

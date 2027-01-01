@@ -1,10 +1,9 @@
 import type { AgentSetup } from "../api/types.ts";
 
 /**
- * Settings > General > Agents: where each agent setup step belongs. The skill, the instructions snippet and stdio MCP
- * need Stage's CLI, so they go on a machine with Stage (the server's or a worker's), never simply "here": a browser
- * cannot tell whether it runs on one of them. An agent on any other machine reaches the server over HTTP MCP, only in
- * personal mode and only at an http(s) address.
+ * Settings > General > Agents: the optional MCP registration. Stdio MCP needs Stage's CLI, so it goes on a machine with
+ * Stage (the server's or a worker's). An agent on any other machine reaches the server over HTTP MCP, only in personal
+ * mode and only at an http(s) address.
  */
 
 /** HTTP MCP from a machine without Stage. */
@@ -17,14 +16,6 @@ export interface HttpMcp {
 }
 
 export interface AgentSetupView {
-  /** Names the machines with Stage, for "run these on …". */
-  where: string;
-  /** The machine labels `where` names, drawn with their glyph. */
-  machines: string[];
-  /** Short form of `where` for the method list: `server`, `this machine`, plus ` · workers` when any. */
-  hosts: string;
-  /** The device showing Settings is the server's machine (the desktop app on its local server). */
-  thisMachine: boolean;
   /** HTTP MCP for agents elsewhere; null in shared mode or without an http(s) address. */
   http: HttpMcp | null;
   /** Shared mode: agents elsewhere join a worker or use an agent credential. */
@@ -32,12 +23,8 @@ export interface AgentSetupView {
 }
 
 export interface AgentSetupInput {
-  /** Machines not removed, local first (GET /api/machines). */
-  machines: readonly { kind: "local" | "remote"; label: string }[];
   /** The server runs in shared mode. */
   shared: boolean;
-  /** The desktop app on its local server. */
-  desktopLocal: boolean;
   /** The host's copyable link for `/mcp` (`links.stageLink`): an http(s) URL, or a desktop deep link. */
   mcpLink: string;
 }
@@ -47,14 +34,7 @@ const HTTP = /^https?:\/\//i;
 /** Single-quoted for a POSIX shell. */
 const shellArg = (s: string) => (/^[\w./:?=&%-]+$/.test(s) ? s : `'${s.replaceAll("'", `'"'"'`)}'`);
 
-export function agentSetupView({ machines, shared, desktopLocal, mcpLink }: AgentSetupInput): AgentSetupView {
-  const local = machines.find((m) => m.kind === "local");
-  const workers = machines.filter((m) => m.kind === "remote").map((m) => m.label);
-  const server = desktopLocal ? "this machine" : local === undefined ? "the server's machine" : `the server's machine (${local.label})`;
-  const where =
-    workers.length === 0
-      ? server
-      : `${server} or a worker (${workers.join(", ")})`;
+export function agentSetupView({ shared, mcpLink }: AgentSetupInput): AgentSetupView {
   const url = mcpLink.replace(/\/+$/, "");
   const http =
     shared || !HTTP.test(url)
@@ -64,9 +44,7 @@ export function agentSetupView({ machines, shared, desktopLocal, mcpLink }: Agen
           claudeCommand: `claude mcp add --scope user --transport http stage ${shellArg(url)}`,
           codexCommand: `codex mcp add stage --url ${shellArg(url)}`,
         };
-  const named = [...(desktopLocal || local === undefined ? [] : [local.label]), ...workers];
-  const hosts = `${desktopLocal ? "this machine" : "server"}${workers.length === 0 ? "" : " · workers"}`;
-  return { where, hosts, machines: named, thisMachine: desktopLocal, http, shared };
+  return { http, shared };
 }
 
 /** One tab of a tabbed command block: one distinct command, named by who it serves. */

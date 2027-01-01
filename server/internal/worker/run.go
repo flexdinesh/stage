@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/distro"
@@ -76,6 +78,9 @@ type RunOptions struct {
 	// Updater reports the build in ready and serves
 	// workerchan.KindWorkerUpdate (nil: neither).
 	Updater *Updater
+	// Skill keeps the Stage skill of this machine's agents current, reported
+	// in ready and changed by workerchan.KindWorkerSkill (nil: neither).
+	Skill *agentskill.Manager
 	// CLIName is the Stage CLI's name on this machine's PATH
 	// (install.CLIName), reported on the channel so agent instructions for
 	// sessions here name it ("" reports none).
@@ -165,6 +170,9 @@ func Run(ctx context.Context, o RunOptions) error {
 	if o.Updater != nil {
 		w.handlers[workerchan.KindWorkerUpdate] = updateHandler(dir, *o.Updater)
 	}
+	if o.Skill != nil {
+		w.handlers[workerchan.KindWorkerSkill] = skillHandler(o.Skill)
+	}
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var restore func(context.Context) (bool, error)
@@ -176,7 +184,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 	if w.host != nil {
 		for kind, h := range w.host.Handlers() {
-			if kind != workerchan.KindPing && kind != sampling.KindWatch && kind != workerchan.KindWorkerUpdate {
+			if kind != workerchan.KindPing && kind != sampling.KindWatch && kind != workerchan.KindWorkerUpdate && kind != workerchan.KindWorkerSkill {
 				w.handlers[kind] = h
 			}
 		}
@@ -543,6 +551,8 @@ type channel struct {
 	readyMu     sync.Mutex
 	// ability is the abilityStamp last published (under readyMu).
 	ability string
+	// skill is the state last published (under readyMu).
+	skill *agentskill.State
 
 	mu    sync.Mutex
 	calls map[string]context.CancelFunc
@@ -622,6 +632,7 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 	if c.w.observer != nil {
 		c.w.observer.attach(c)
 	}
+	c.w.o.Skill.Sync()
 	if err := c.ready(); err != nil {
 		c.cancel(fmt.Errorf("publish worker capabilities: %w", err))
 		return
@@ -635,7 +646,7 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 	// interrupted) is published in a new ready.
 	var updates <-chan time.Time
 	lastUpdate := c.w.updateStamp()
-	if c.w.o.Updater != nil {
+	if c.w.o.Updater != nil || c.w.o.Skill != nil {
 		t := time.NewTicker(updateWatchEvery)
 		defer t.Stop()
 		updates = t.C
@@ -646,7 +657,7 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 			return
 		case <-updates:
 			tick++
-			if stamp := c.w.updateStamp(); stamp != lastUpdate || tick%buildWatchTicks == 0 && c.abilityChanged() {
+			if stamp := c.w.updateStamp(); stamp != lastUpdate || tick%buildWatchTicks == 0 && c.machineChanged() {
 				lastUpdate = stamp
 				if err := c.ready(); err != nil {
 					c.cancel(fmt.Errorf("update worker capabilities: %w", err))
@@ -662,13 +673,17 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 	}
 }
 
-// abilityChanged reports whether the worker became able or unable to update
-// itself since the last ready.
-func (c *channel) abilityChanged() bool {
-	now := abilityStamp(c.w.o.Updater.Build())
+// machineChanged reports whether the worker became able or unable to update
+// itself, or its agents' skill changed, since the last ready.
+func (c *channel) machineChanged() bool {
+	now := ""
+	if c.w.o.Updater != nil {
+		now = abilityStamp(c.w.o.Updater.Build())
+	}
+	skill := c.w.o.Skill.Sync()
 	c.readyMu.Lock()
 	defer c.readyMu.Unlock()
-	return now != c.ability
+	return now != c.ability || !reflect.DeepEqual(skill, c.skill)
 }
 
 func (c *channel) ready() error {
@@ -696,6 +711,8 @@ func (c *channel) ready() error {
 		}
 		snapshot.Build = &b
 	}
+	c.skill = c.w.o.Skill.State()
+	snapshot.Skill = c.skill
 	snapshot.OS = workerchan.HostOS(runtime.GOOS)
 	snapshot.FormFactor = formfactor.Host()
 	snapshot.Distro = distro.Host()

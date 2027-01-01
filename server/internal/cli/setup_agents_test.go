@@ -7,13 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 )
 
-// stage setup prints how to set up agents (the skill through npx skills and
-// the instructions snippet) and writes neither; it registers MCP only with
-// --mcp; --check prints only the check.
+// stage setup prints the optional parts and writes none of them; this build is
+// not an installed one, so it leaves the skill alone too. It registers MCP only
+// with --mcp; --check prints only the check.
 func TestSetupAgents(t *testing.T) {
 	h := newHarness(t)
 	h.home = t.TempDir()
@@ -30,7 +28,7 @@ func TestSetupAgents(t *testing.T) {
 	if code != 0 || len(h.execs) != 0 {
 		t.Fatalf("setup: %d %v\n%s%s", code, h.execs, stdout, stderr)
 	}
-	for _, w := range []string{"Set up your agents on this machine", agenttools.SkillCommand, "## Stage (tasks for future sessions)", "stage task done ID --summary TEXT", "stage setup --mcp", "opencode mcp add stage -- stage mcp"} {
+	for _, w := range []string{"stage skill install", "## Stage (tasks for future sessions)", "stage setup --mcp", "opencode mcp add stage -- stage mcp"} {
 		if !strings.Contains(stdout, w) {
 			t.Errorf("setup output missing %q:\n%s", w, stdout)
 		}
@@ -103,7 +101,7 @@ func TestSetupReport(t *testing.T) {
 			t.Fatalf("check: warn glyph, unlabeled row or absolute home path %q:\n%s", l, stdout)
 		}
 	}
-	if steps := nextStepCommands(stdout); !slices.Equal(steps, []string{agenttools.SkillCommand, "stage setup --mcp"}) {
+	if steps := nextStepCommands(stdout); !slices.Equal(steps, []string{"stage skill", "stage setup --mcp"}) {
 		t.Fatalf("next steps: %q\n%s", steps, stdout)
 	}
 

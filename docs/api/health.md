@@ -32,7 +32,7 @@ Part of the [REST API reference](../api.md): read its conventions, enums and sha
 - Shared public health limits the body to `status`, `db`, `service`, `version`, `apiVersion`, `sharedAccess`, and `setupPending`. The local service probe on Unix also receives `instanceId`. Active human sessions receive detailed health.
 
 ## `GET /api/agent-setup`
-200 `AgentSetup`: how to set up coding agents on a machine with Stage, naming the server machine's CLI. `stage install`, `stage update` and `stage setup` print the same text, and Settings > General > Agents shows it. Stage installs none of it.
+200 `AgentSetup`: the optional parts of setting up coding agents, naming the server machine's CLI. `stage setup` prints the same text, and Settings > General > Agents shows it. Stage installs its skill by itself ([install.md](../install.md#agent-skill)) and none of this.
 ```json
 {
   "cli": "stage",
@@ -44,5 +44,6 @@ Part of the [REST API reference](../api.md): read its conventions, enums and sha
   "opencodeMcpCommand": "opencode mcp add stage -- stage mcp"
 }
 ```
-- `skillCommand` installs `skills/stage/SKILL.md` from the public repository with `npx skills`, globally; without `-g` it installs for one project. On a CLI named other than `stage` (Stage Dev), `snippet` adds that the skill's `stage` means that CLI.
+- `skillCommand` installs `skills/stage/SKILL.md` from the public repository with `npx skills`, globally; without `-g` it installs for one project. It is for agents and machines where Stage does not install the skill itself.
+- `snippet` names no command, only the skill, which has the CLI's name.
 - Human route.

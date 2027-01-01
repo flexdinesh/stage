@@ -17,6 +17,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
+	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/logfile"
 	"github.com/flexdinesh/stage/server/internal/machine"
@@ -357,6 +358,10 @@ func runWorkerRun(ctx context.Context, env cli.Env, cfgFlag string, managed, loc
 		}
 		opts.ScopedHost = workerHost(profile, harnessEnv, tools, opts.ConfigPath, env.CLIName(), opts.Logger)
 		opts.Updater = workerUpdater(env, tools, opts.ConfigPath, managed)
+		opts.Skill = install.Skill(env.InstallDeps(), env.Executable, func(command string) bool {
+			_, err := tools.LookPath(command)
+			return err == nil
+		})
 		opts.CLIName = env.CLIName()
 		err = worker.Run(ctx, opts)
 	}

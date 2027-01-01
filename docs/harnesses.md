@@ -472,8 +472,9 @@ See the [action and facts API](api/capabilities.md#declared-actions-and-facts).
   The UI boundary test currently derives kind literals from slot directory
   names and display names from Go descriptors. A generic-only kind's
   literal needs coverage without adding a custom slot directory.
-- `stage setup` for registering agent-side MCP (skills and instructions are
-  the user's, through `npx skills` and the printed snippet) still has per-agent CLI wiring and flags in
+- `stage setup` for registering agent-side MCP, and the Stage skill's folders
+  ([ADR 0047](adr/0047-agent-skill.md),
+  [`agentskill/manager.go`](../server/internal/agentskill/manager.go)), still have per-agent wiring and flags in
   [`setup.go`](../server/internal/cli/setup.go) and
   [`setup_agents.go`](../server/internal/cli/setup_agents.go), with the
   printed guidance in [`agenttools/setup.go`](../server/internal/agenttools/setup.go). Those files

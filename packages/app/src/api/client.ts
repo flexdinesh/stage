@@ -2,7 +2,7 @@ import type {
   AccessStatus, Account, AppIcon, AppIconSettings, AccountRole, AgentCredential, AgentSetup, GrantInfo, GrantKind, Invitation, IssuedLink,
   IssuedTeamInvite, TeamInvitation, TeamMember, TeamMembershipChange, TeamRole, TeamSummary,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
-  Machine, MachineColor, MachineIconName, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
+  Machine, MachineSkill, MachineSkillAction, MachineColor, MachineIconName, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
   AccessLoss, Grant, GrantImpact, GrantList, GrantRecipient, GrantResourceKind, GrantSubject, LoadBucket, MachineRun, MinimalConnection, MinimalMachine, OutsideSessions,
   PauseWhen, RevocationDisposition, RunStop,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
@@ -370,6 +370,8 @@ export function createApi(transport: Transport) {
     /** Ask a remote machine's worker to update: to its target, or `to` (a release or a commit of main). 202 once started. */
     updateMachine: (id: number, to = "", check = false) =>
       apiFetch<{target: string}>(`/machines/${id}/update`, post({...(to === "" ? {} : {to}), ...(check ? {check} : {})})),
+    /** Install the Stage skill for its agents (an edited copy is kept beside it), or remove it for good. */
+    changeMachineSkill: (id: number, action: MachineSkillAction) => apiFetch<{skill: MachineSkill}>(`/machines/${id}/skill`, post({action})),
     /** Revokes its token and retires its connections as history (409 `local_machine` for machine 1). */
     removeMachine: (id: number) => apiSend(`/machines/${id}`, del),
     /** Removed machines a pairing code can re-pair, most recently removed first. */

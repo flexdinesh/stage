@@ -1,21 +1,22 @@
 package agenttools
 
-import "strings"
+import "github.com/flexdinesh/stage/server/internal/agentskill"
 
 // SkillRepo is the GitHub repository `npx skills` installs the Stage skill
 // from (skills/stage/SKILL.md).
 const SkillRepo = "flexdinesh/stage"
 
 // SkillCommand installs the Stage skill globally for the agents the user
-// picks; without -g it installs for one project.
+// picks; without -g it installs for one project. Stage installs it by itself
+// for the agents it knows (agentskill); this is for the others.
 const SkillCommand = "npx skills add " + SkillRepo + " -g"
 
 // SkillUpdateCommand refreshes installed skills.
 const SkillUpdateCommand = "npx skills update"
 
 // AgentSetup is how a user sets up their agents on a machine with Stage:
-// what the CLI prints after install, update and `stage setup`, and what
-// Settings shows (GET /api/agent-setup). Stage installs none of it.
+// what `stage setup` prints and Settings shows (GET /api/agent-setup). Stage
+// installs the skill by itself; the rest is optional and left to the user.
 type AgentSetup struct {
 	// CLI is the Stage CLI on this machine's PATH.
 	CLI string `json:"cli"`
@@ -23,7 +24,7 @@ type AgentSetup struct {
 	SkillCommand string `json:"skillCommand"`
 	// SkillUpdateCommand refreshes an installed skill.
 	SkillUpdateCommand string `json:"skillUpdateCommand"`
-	// Snippet is the block to add to a global agent instructions file
+	// Snippet is the optional block for a global agent instructions file
 	// (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md).
 	Snippet string `json:"snippet"`
 	// InstructionFiles are the global instruction files the snippet goes in.
@@ -50,25 +51,11 @@ func NewAgentSetup(cli string) AgentSetup {
 	}
 }
 
-// instructionSnippet is the instruction block: a pointer to the skill and the guide,
-// when to use Stage, then the core commands, naming cli.
+// instructionSnippet is the optional block for the user's own instructions:
+// when to use Stage. It names no command, so it never goes stale; the skill
+// and the guide hold those.
 func instructionSnippet(cli string) string {
-	var b strings.Builder
-	b.WriteString("## Stage (tasks for future sessions)\n\n")
-	b.WriteString("Stage holds tasks for future work: saved prompts that run later as their own agent sessions. Use `" + cli + "` only when I ask you to create or manage Stage tasks, or to work one. Create tasks on your own only when I have told you to. Do not check Stage for other requests: it is not this session's todo list, backlog or decision log.\n\n")
-	b.WriteString("Load the `stage` skill for the workflow; `" + cli + " guide` and `" + cli + " help` cover the rest.")
-	if cli != "stage" {
-		b.WriteString(" The skill says `stage`; on this machine the CLI is `" + cli + "`.")
-	}
-	b.WriteString("\n\n")
-	for _, l := range []string{
-		"`" + cli + " task add --title TITLE --prompt PROMPT`: save a task to the backlog for a future session",
-		"`" + cli + " next --claim`: when asked to work Stage tasks, take the next ready one and print its brief",
-		"`" + cli + " context`: while working a Stage task, your session, project, owning task and tree",
-		"`" + cli + " task journal ID add --text TEXT`: record a finding or decision on the Stage task you are working",
-		"`" + cli + " task done ID --summary TEXT`: report that task finished",
-	} {
-		b.WriteString("- " + l + "\n")
-	}
-	return b.String()
+	return "## Stage (tasks for future sessions)\n\n" +
+		"Stage holds tasks for future work: saved prompts that run later as their own agent sessions. Use it only when I ask you to create or manage Stage tasks, or to work one. Create tasks on your own only when I have told you to. Do not check Stage for other requests: it is not this session's todo list, backlog or decision log.\n\n" +
+		"Before using Stage, load the `" + agentskill.Name(cli) + "` skill.\n"
 }

@@ -152,7 +152,7 @@ and `capabilities` and `resolve` ([starts](shared-work.md#starts), #898):
 - `GET /api/machines/removed` lists only the caller's own machines.
 - Requirements:
   - Owner: `PATCH` and `DELETE /api/machines/{id}`, `POST
-    /api/machines/{id}/update`, `DELETE /api/connections/{id}` (forget or
+    /api/machines/{id}/update` and `/skill`, `DELETE /api/connections/{id}` (forget or
     retire), and, under the setup lock, disconnect, destructive setup
     actions and any settings change or setup action while the machine has a
     configured active connection of that kind (`403 owner_required` for a

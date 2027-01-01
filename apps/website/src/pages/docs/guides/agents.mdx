@@ -10,23 +10,38 @@ Your agent can plan work into Stage, start it, and take tasks itself.
 
 ## Set it up
 
-Do this once on each machine where your agents run. Pick one.
+There is nothing to set up for Claude Code, Codex and OpenCode. Stage adds its skill to them on every machine you add, and updates it with Stage. The skill is small: it tells the agent when to use Stage and to read `stage guide`, which always matches your version.
 
-**CLI and skill.** For agents that can run shell commands. The skill teaches the whole workflow. `stage setup` prints a short note for your agent's global instructions.
+Open a new session and ask it to list your Stage projects. If it can't, run `stage setup --check`.
+
+### See or change the skill
+
+**Settings > Agents** shows how the skill stands on each machine. Open a machine to remove it, or to replace a copy you edited. From a terminal:
 
 ```sh
-npx skills add flexdinesh/stage -g
-stage setup
+stage skill
+stage skill remove
+stage skill install
 ```
 
-**MCP.** For named tools in any MCP client. [Other clients](/docs/reference/mcp#connect-a-client)
+Stage never overwrites a skill you edited. If you remove it, it stays away until you install it again. The files are in `~/.claude/skills/stage` and `~/.agents/skills/stage`.
+
+### Another agent, or one project
+
+```sh
+npx skills add flexdinesh/stage
+```
+
+Add `-g` for every project. Use this where Stage runs in a container too.
+
+### MCP
+
+For agents without a shell, or if you prefer named tools. [Other clients](/docs/reference/mcp#connect-a-client)
 
 ```sh
 stage setup mcp --claude
 stage setup mcp --codex
 ```
-
-Open a new session and ask it to list your Stage projects. If it can't, run `stage setup --check`.
 
 ## Ask it to plan
 
