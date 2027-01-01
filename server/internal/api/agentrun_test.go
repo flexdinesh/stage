@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
@@ -41,7 +42,10 @@ func TestAgentClaimBriefAndReport(t *testing.T) {
 	if run := claim.Task.AgentRun; run == nil || !run.Active || run.Session == nil || run.Session.ExternalSessionID != "agent-desktop" {
 		t.Fatalf("agentRun %+v", run)
 	}
-	for _, want := range []string{"Build the importer.", "<stage-agent-run task=", fmt.Sprintf("task complete %d --summary", tk.ID)} {
+	for _, want := range []string{
+		"Build the importer.", "<stage-agent-run task=", contract.QuestionGuidance,
+		fmt.Sprintf("task ask %d --question", tk.ID), fmt.Sprintf("task complete %d --summary", tk.ID),
+	} {
 		if !strings.Contains(claim.Brief, want) {
 			t.Fatalf("brief lacks %q:\n%s", want, claim.Brief)
 		}
@@ -482,7 +486,7 @@ func TestPickupBriefInterfaces(t *testing.T) {
 		"<stage-interfaces>", "never install one", "mcp --profile runner", "Stage-Caller-Session",
 		"Write the parser.",
 		fmt.Sprintf("<stage-pickup task=\"%d\">", tk.ID), fmt.Sprintf("claim_task {taskId: %d}", tk.ID), fmt.Sprintf("HTTP POST /api/tasks/%d/claim", tk.ID),
-		fmt.Sprintf("Once you claim task #%d:", tk.ID), fmt.Sprintf("task complete %d --summary", tk.ID), fmt.Sprintf("POST /api/tasks/%d/report", tk.ID),
+		contract.QuestionGuidance, fmt.Sprintf("Once you claim task #%d:", tk.ID), fmt.Sprintf("task complete %d --summary", tk.ID), fmt.Sprintf("POST /api/tasks/%d/report", tk.ID),
 		fmt.Sprintf("POST /api/tasks/%d/release", tk.ID),
 	} {
 		if !strings.Contains(out.Brief, want) {

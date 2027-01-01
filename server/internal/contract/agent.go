@@ -115,6 +115,11 @@ func (t *Task) MarkClaimStale(after time.Duration, now time.Time) {
 	t.AgentRun.MarkStale(after, now)
 }
 
+// QuestionGuidance accompanies ordinary questions in task briefs and agent instructions.
+const QuestionGuidance = "Questions and replies can be recorded. Never ask for or share passwords, tokens or other private values in Stage prompts, task ask, harness chat, journals, task notes or command arguments. " +
+	"Use the harness's own protected request only if available and documented to deliver privately to the intended consumer, keeping plaintext out of the model, session, tool history, shell history and logs. " +
+	"Otherwise ask the user to perform the step outside the transcript and resume with status only."
+
 // AgentQuestion is an agent_questions row, and Task detail JSON's
 // agentInbox.questions entry.
 type AgentQuestion struct {

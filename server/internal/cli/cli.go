@@ -390,8 +390,9 @@ const agentUsage = `  stage status [--wait DUR]          the server this CLI rea
                                       (dependents stay blocked; a person's review holds an agent's close)
   stage task fail ID --reason TEXT|- [details] [reporter] [--request-id KEY]   report a claimed, running or done task failed
   stage task ask ID --question TEXT|- [--option O]... [--wait [--timeout 1h]] [reporter] [--request-id KEY]
-                                      ask the user on a claimed task: it needs input until answered;
-                                      prints the question id, or with --wait the answer (exit 3 timeout)
+                                      ask the user on a claimed task: it needs input until answered.
+                                      Stage records questions and answers. Never ask for secrets.
+                                      Prints the question id, or with --wait the answer (exit 3 timeout)
   stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)

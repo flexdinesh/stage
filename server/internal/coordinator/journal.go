@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
@@ -83,6 +84,7 @@ func journalInstructions(task db.Task, attribution harness.Attribution, api, cli
 	return fmt.Sprintf(`<stage-journal>
 Stage taskId: %d. TreeId at launch: %s. ConnectionId: %d.
 User present: follow instructions and skills; ask questions here.
+`+contract.QuestionGuidance+`
 Awaiting answers or approval? End your turn without reporting. A plan suffices only when requested alone.
 Delegating? Tell subagents to return results to you and leave this task's status to you. While required work is pending, log progress in the journal and resume when results arrive. Do not report completion or failure just to end a turn.
 Report completion only after all requested work, including follow-ups. Check the results and prepare the final deliverable first.

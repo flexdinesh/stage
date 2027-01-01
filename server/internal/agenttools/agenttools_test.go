@@ -20,6 +20,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/engine"
@@ -242,7 +243,8 @@ func TestToolList(t *testing.T) {
 		}
 	}
 	init := cs.InitializeResult()
-	if init == nil || !strings.Contains(init.Instructions, "claim=true") || !strings.Contains(init.Instructions, "read_ref") ||
+	if init == nil || !strings.Contains(init.Instructions, contract.QuestionGuidance) ||
+		!strings.Contains(init.Instructions, "claim=true") || !strings.Contains(init.Instructions, "read_ref") ||
 		!strings.Contains(init.Instructions, "trees are the only way to express dependencies") || strings.Contains(init.Instructions, "adopt") ||
 		strings.Contains(init.Instructions, "afterMe") {
 		t.Fatalf("instructions missing: %+v", init)
