@@ -10,7 +10,7 @@ export function silentSessions(tab: InboxFilter, page: NotificationGroupPage | u
 
 export type InboxRow = { group: NotificationGroup; unread: boolean };
 
-const waiting = (n: NotificationGroup) => Number(n.currentState === "needs_input");
+const waiting = (n: NotificationGroup) => Number(n.reviewPending || n.currentState === "needs_input");
 
 /** Server order: groups needing input first, then newest event first. */
 export const inboxOrder = (a: NotificationGroup, b: NotificationGroup) => waiting(b) - waiting(a) || b.id - a.id;
@@ -49,8 +49,8 @@ export function inboxRows(
  * session's details out of a row for anyone but the run's initiator: no session ID, no request read. An agent run's
  * questions follow the task (any member who sees it).
  */
-export function notificationRequestsTask(n: Pick<Notification, "taskId" | "externalSessionId" | "agentRun">, teams: boolean): number | null {
-  if (n.taskId === null) return null;
+export function notificationRequestsTask(n: Pick<Notification, "taskId" | "externalSessionId" | "agentRun" | "reviewPending">, teams: boolean): number | null {
+  if (n.taskId === null || n.reviewPending) return null;
   if (!teams || n.agentRun) return n.taskId;
   return n.externalSessionId === null || n.externalSessionId === "" ? null : n.taskId;
 }

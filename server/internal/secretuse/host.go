@@ -31,6 +31,9 @@ type Service struct {
 	provider Provider
 	mu       sync.Mutex
 	runs     map[uuid.UUID]*reviews
+	pending  map[int64]reviewHint
+	// Notify receives only public routing information, once per new review.
+	Notify func(context.Context, int64, int, string)
 }
 
 // NewService runs once under the database ownership lock, before serving.
@@ -39,7 +42,10 @@ func NewService(ctx context.Context, store *db.Store, access db.StartAccess, pro
 	if err := store.RecoverSecretUses(ctx); err != nil {
 		return nil, err
 	}
-	return &Service{ctx: ctx, store: store, access: access, provider: provider, runs: make(map[uuid.UUID]*reviews)}, nil
+	return &Service{
+		ctx: ctx, store: store, access: access, provider: provider,
+		runs: make(map[uuid.UUID]*reviews), pending: make(map[int64]reviewHint),
+	}, nil
 }
 
 // Session is scoped to one authorized HTTP operation, never cached.
@@ -102,6 +108,7 @@ func status(r db.SecretReceipt, err error) (Status, error) {
 }
 
 type HostReview struct {
+	ReviewID string `json:"reviewId"`
 	Status
 	TaskID    int64         `json:"taskId"`
 	Attempt   int           `json:"attempt"`
@@ -126,6 +133,7 @@ type reviews struct {
 }
 
 type hostEntry struct {
+	reviewID string
 	run      db.HostRun
 	target   string
 	pin      Command
@@ -143,6 +151,7 @@ func (e *hostEntry) forget() {
 }
 
 func (e *hostEntry) invalidate(ctx context.Context, a Session) {
+	a.s.dismiss(e)
 	e.forget()
 	e.row.Decision = uuid.Nil
 	// Lost authority can also block this cleanup. The local tombstone
@@ -228,6 +237,7 @@ func (a Session) Request(ctx context.Context, in Request) (Status, error) {
 	in.Command = clone(in.Command)
 	e := &hostEntry{run: a.run, target: target.ID, pin: target.Command, request: in, row: row}
 	rs.entries[row.Ref] = e
+	a.s.announce(ctx, e)
 	go a.s.watch(rs, e)
 	return status(row, nil)
 }
@@ -265,6 +275,7 @@ func (a Session) Propose(ctx context.Context, ref uuid.UUID, cmd Command) (Statu
 		return Status{}, err
 	}
 	e.row, e.proposed = row, clone(&cmd)
+	a.s.announce(ctx, e)
 	return status(row, nil)
 }
 
@@ -303,7 +314,7 @@ func (a Session) Reviews(ctx context.Context) ([]HostReview, error) {
 		}
 		r := a.run
 		out = append(out, HostReview{
-			Status: Status{row.Ref, State(row.State), row.Expires}, TaskID: r.TaskID, Attempt: r.Attempt, ProjectID: r.ProjectID,
+			ReviewID: e.reviewID, Status: Status{row.Ref, State(row.State), row.Expires}, TaskID: r.TaskID, Attempt: r.Attempt, ProjectID: r.ProjectID,
 			TeamID: r.Owner.TeamID, AccountID: r.Owner.InitiatorUserID, MachineID: r.MachineID, Session: r.Session,
 			Target: e.target, Key: e.request.Key, Purpose: e.request.Purpose, Command: clone(cmd), Revision: row.Revision, Decision: row.Decision,
 		})

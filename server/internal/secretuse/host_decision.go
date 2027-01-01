@@ -42,6 +42,7 @@ func (a Session) Decide(ctx context.Context, ref, revision, decision uuid.UUID, 
 		rs.Unlock()
 		return Status{}, err
 	}
+	a.s.dismiss(e)
 	e.row = row
 	if supply {
 		e.line = make([]byte, len(value)+1)
@@ -159,6 +160,7 @@ func (s *Service) watch(rs *reviews, e *hostEntry) {
 			case Pending, Ready, Approval:
 				a, err := s.Open(ctx, run.TaskID, run.Attempt, nil)
 				if err != nil || a.run != run {
+					s.dismiss(e)
 					e.forget()
 					e.row.Decision = uuid.Nil
 					tick.Stop()
@@ -174,6 +176,7 @@ func (s *Service) watch(rs *reviews, e *hostEntry) {
 		}
 		rs.Lock()
 		e.forget()
+		s.dismiss(e)
 		delete(rs.entries, ref)
 		s.unlock(run.Binding, rs)
 		return

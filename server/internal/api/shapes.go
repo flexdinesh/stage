@@ -12,7 +12,8 @@ import (
 )
 
 type taskJSON struct {
-	Links execution.Links `json:"links"`
+	ReviewID string          `json:"reviewId,omitempty"`
+	Links    execution.Links `json:"links"`
 	db.Task
 	// StageLink opens the task in Stage (docs/api.md "Stage links"); omitted
 	// in task lists.
@@ -207,6 +208,17 @@ func (s *server) workDetails(ctx context.Context, ts []db.Task) map[int64]*db.Wo
 	return out
 }
 
+// Only the owner sees the navigation hint. The separate owner API
+// rechecks transport, permissions, run and target before showing any detail.
+func (s *server) reviewID(ctx context.Context, t db.Task, access *liveAccessJSON) string {
+	v, ok := db.WorkViewerFrom(ctx)
+	if !ok || v.Agent || v.System || access != nil && !access.Interact || t.Session == nil ||
+		t.Pause != nil || t.ArchivedAt != nil || t.State != db.StateRunning && t.State != db.StateNeedsInput {
+		return ""
+	}
+	return s.Secrets.ReviewID(t.ID, t.LaunchAttempt)
+}
+
 func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjection) taskJSON {
 	s.loadTaskAttempt(ctx, &t)
 	access := liveAccess(ctx, t, view)
@@ -216,7 +228,7 @@ func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjecti
 		t.WorkspaceID = db.WorkspaceID(t.Connection(), t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
 	}
 	t.MarkClaimStale(s.claimStaleAfter(), time.Now())
-	out := taskJSON{Task: t, LiveAccess: access}
+	out := taskJSON{Task: t, LiveAccess: access, ReviewID: s.reviewID(ctx, t, access)}
 	if t.Session != nil {
 		out.Links = s.sessionLinks(ctx, t.Session.ConnectionID, &t.Session.ExternalSessionID)
 	}

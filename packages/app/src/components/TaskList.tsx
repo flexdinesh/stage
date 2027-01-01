@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useHarnesses, useSessionRequests } from "../api/queries.ts";
 import { autoStartProblem, lastErrorText, launchProblem, waitsForMachine } from "../lib/launch.ts";
 import { rowSessionAction } from "../lib/harnesses.ts";
@@ -14,12 +15,12 @@ import { useCompletionLinger, useQuickComplete, useUndoComplete } from "./QuickC
 import { LastWordLine } from "./LastWord.tsx";
 import { useActiveTeam } from "./access/SessionContext.ts";
 import { canInteractLive, canReadLive, rowPreview } from "../lib/liveAccess.ts";
-import { taskPath, taskSessionPath } from "../lib/taskSession.ts";
+import { reviewPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { autoCompletedMeta } from "../lib/completion.ts";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { StateLead, useNodeState } from "./trees/TreeNode.tsx";
-import { Button, EmptyState, ErrorText, Hint, InlineError, Meta, Row, RowList, TextLink, cx, rowLiftClass, rowTipClass, type ChipTone } from "./ui.tsx";
+import { Button, EmptyState, ErrorText, Hint, InlineError, Meta, Row, RowList, TextLink, buttonClass, cx, rowLiftClass, rowTipClass, type ChipTone } from "./ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
 import { AnswerElsewhere, ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
@@ -123,6 +124,7 @@ export function TaskRow({
   const showStart = !hideStart && !paused && canStart(task) && !isWaiting(task);
   // A finished tree's label (`closedItem`) already links it.
   const treeLink = showTree && task.treeId !== null && taskClosedLabel(task) === null ? task.treeId : null;
+  const privateReview = canInteractLive(task, teams) ? task.reviewId : undefined;
   const needsInput = task.state === "needs_input";
   const destination = useSessionDestination()(task);
   // Teams v1 (#908): only the run's initiator reads or answers its session from a row; an agent run's questions follow the task.
@@ -155,7 +157,7 @@ export function TaskRow({
   const elsewhere = needsInput && ready && answer.action === null && session === null && !justCompleted && !agentRun && live && !sessionUnfollowed(task);
   // Phone keeps the row's primary action only: a secondary Open in {harness} waits on task detail.
   const phoneOpen = open !== null && open.primary;
-  const phoneActions = justCompleted || review || showStart || resumable || agentRun || phoneOpen || answer.action !== null;
+  const phoneActions = !!privateReview || justCompleted || review || showStart || resumable || agentRun || phoneOpen || answer.action !== null;
   // An agent-run row previews its latest note (its progress) in place of a session reply.
   const notes = task.agentRun !== null;
   const preview = notes ? agentNotePreview(task) : rowPreview(task, teams);
@@ -245,6 +247,8 @@ export function TaskRow({
     <Button small variant="primary" busy={quick.busy} onClick={quick.start} className={slotClass}>
       Complete
     </Button>
+  ) : privateReview ? (
+    <Link to={reviewPath(task.id, privateReview)} className={cx(buttonClass("primary", true), slotClass)}>Review</Link>
   ) : answer.action !== null ? (
     <RowRequestControls action={answer.action} taskId={task.id} busy={answer.busy} onRespond={answer.onRespond} slotClass={slotClass} />
   ) : openLeads ? (
@@ -263,13 +267,13 @@ export function TaskRow({
     <WorkRow
       kind="task"
       id={task.id}
-      need={needsInput}
+      need={needsInput || !!privateReview}
       place={place}
       age={justCompleted ? null : age(at)}
       ageTitle={dateTime(at)}
       title={
         <TextLink
-          to={needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
+          to={privateReview ? reviewPath(task.id, privateReview) : needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
           variant="row"
           className={cx("text-body font-medium break-words", task.status === "closed" && "text-muted")}
         >

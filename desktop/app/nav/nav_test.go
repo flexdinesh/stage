@@ -260,6 +260,8 @@ func TestAlertPath(t *testing.T) {
 	}{
 		{"/tasks/12", true},
 		{"/tasks/12#answer", false},
+		{"/tasks/12/session#review-c02544c9-43af-4d51-8749-381d03673762", true},
+		{"/tasks/12/session#review-c02544c9-43af-4d51-8749-381d03673762/other", false},
 		{"/tasks/0", false},
 		{"/tasks/12#other", false},
 		{"/tasks/12?x=1", false},

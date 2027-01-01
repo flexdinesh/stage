@@ -28,7 +28,7 @@ import type {
   TreeTargetRequest,
   TreeTargetResponse,
   Attachment,
-  SessionRef,
+  HostReview, SecretStatus, SessionRef,
   Badge,
   CreateProjectRequest,
   CreateTaskRequest,
@@ -207,6 +207,17 @@ export type HarnessApi = ReturnType<typeof harnessCalls>;
 export type Api = ReturnType<typeof createApi>;
 
 export function createApi(transport: Transport) {
+  // Never queue, retry or retain owner traffic in a query/mutation cache.
+  async function ownerRequest<T>(path: string, init: RequestInit): Promise<T> {
+    const response = await transport.request(path, {
+      ...init, credentials: "same-origin", redirect: "error", cache: "no-store",
+    });
+    if (!response.ok) {
+      throw new ApiError(response.status, "Private request unavailable.", errorCode(await response.json().catch(() => null)));
+    }
+    return response.json();
+  }
+
   async function request(path: string, init: RequestOptions): Promise<Response> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (init.actionConfirmed) headers["Stage-Action-Confirmed"] = "1";
@@ -483,6 +494,14 @@ export function createApi(transport: Transport) {
     runTaskAction: (id: number, actionId: string, input: Record<string, unknown>, confirmed: boolean) =>
       apiFetch<ActionResult>(`/tasks/${id}/actions/${encodeURIComponent(actionId)}`, actionPost(input, confirmed)),
     /** What the task's session waits on (409 `operation_unavailable` when its harness can't answer from Stage). */
+    secretReviews: (id: number, attempt: number, signal: AbortSignal) =>
+      ownerRequest<{ reviews: HostReview[]; available?: boolean }>(`/tasks/${id}/attempts/${attempt}/secret-requests/reviews`, { method: "GET", signal }),
+    decideSecret: (review: HostReview, allow: boolean, value?: string) =>
+      ownerRequest<SecretStatus>(`/tasks/${review.taskId}/attempts/${review.attempt}/secret-requests/${encodeURIComponent(review.ref)}/decision`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision: review.revision, decision: review.decision, allow,
+          ...(allow && review.state === "pending_input" ? { value } : {}) }),
+      }),
     taskRequests: (id: number) => apiFetch<{requests: SessionRequest[]}>(`/tasks/${id}/requests`),
     getActivity: (id: number, q: {attempt?: number; limit?: number} = {}) =>
       apiFetch<{activity: Activity}>(`/tasks/${id}/activity${toQuery(q)}`),

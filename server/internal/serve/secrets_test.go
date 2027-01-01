@@ -59,6 +59,12 @@ func TestSecretDesktopTransport(t *testing.T) {
 		t.Fatal("missing desktop review")
 	}
 	r := list.Reviews[0]
+	var detail struct{ ReviewID string }
+	taskPath := fmt.Sprintf("/api/tasks/%d", task.ID)
+	(transportRequest{method: "GET", path: taskPath, host: read.host, headers: read.headers}).send(t, h, base, 200, &detail)
+	if detail.ReviewID == "" || detail.ReviewID != r.ReviewID {
+		t.Fatal("missing owner review indicator")
+	}
 	write := transportRequest{method: "POST", path: path + "/" + r.Ref.String() + "/decision", host: read.host, headers: read.headers,
 		body: fmt.Sprintf(`{"decision":%q,"revision":%q,"allow":true,"value":%q}`, r.Decision, r.Revision, canary)}
 	write.send(t, h, base, 200, &status)

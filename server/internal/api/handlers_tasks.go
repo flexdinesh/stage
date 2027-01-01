@@ -373,7 +373,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	hidden := redactLive(&task, view)
 	task.ExecutionConfig = configForClient(task.ExecutionConfig)
 	task.MarkClaimStale(s.claimStaleAfter(), time.Now())
-	out := taskDetailJSON{taskJSON: taskJSON{Task: task, LiveAccess: access, StageLink: s.stageLink(ctx, "/tasks/", id)}, Events: redactEvents(events, view, map[int64]int{id: task.LaunchAttempt}), CurrentHandoffs: handoffs}
+	out := taskDetailJSON{taskJSON: taskJSON{Task: task, LiveAccess: access, ReviewID: s.reviewID(ctx, task, access), StageLink: s.stageLink(ctx, "/tasks/", id)}, Events: redactEvents(events, view, map[int64]int{id: task.LaunchAttempt}), CurrentHandoffs: handoffs}
 	out.Sessions = make([]taskSessionJSON, 0, len(sessions))
 	for _, session := range sessions {
 		state := taskSessionState(session)

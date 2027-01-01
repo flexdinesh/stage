@@ -93,10 +93,12 @@ recovery. Startup expires open reviews and marks interrupted runs unknown.
 
 | Method and suffix | Request | 200 response |
 | --- | --- | --- |
-| GET `/reviews` | No body | `{reviews: HostReview[]}` with zero or one actionable item |
+| GET `/reviews` | No body | `{reviews: HostReview[], available: boolean}` with zero or one actionable item |
 | POST `/{ref}/decision` | `{revision,decision,allow,value?}` | Status |
 
-HostReview contains Status fields plus numeric `taskId`, `attempt`,
+`available` reports whether the run has a trusted target. Never prompt
+on false, an empty list, mismatched scope or an expired review.
+HostReview contains Status fields plus public navigation UUID `reviewId`, numeric `taskId`, `attempt`,
 `projectId`, `teamId`, `accountId`, `machineId`, the session
 `{connectionId,externalSessionId}`, target ID `target`, `key`, `purpose`,
 `command` (null for supply alone), and UUIDs `revision` and `decision`.
@@ -110,6 +112,26 @@ allowing `pending_input`. One UTF-8 string of 1 to 4096 bytes, no NUL,
 CR or LF. The service adds LF. Denial and the second approval omit the
 field entirely. Sign-out invalidates held input. A new use requires a
 new decision even after failure. Responses are private and no-store.
+
+## Review in Stage
+
+The task row and Session tab mark a pending private request. **Review**
+opens the current Session above the normal questions. Compare the task,
+run, machine and target. Treat the key and reason as agent claims. Check
+each quoted argument, including empty strings, and the working directory.
+Only use the masked field. **Allow once** approves this exact command.
+**Provide once** supplies a value without running anything. A later command
+has its own notification and needs a fresh **Allow once**. **Deny** sends
+no value. Each decision clears the field. Leaving the view also clears it.
+Receipts show status only. If delivery is uncertain, do not repeat it.
+
+The public marker is independent of the reference and decision fields.
+It rotates on proposal and cannot authorize a read or a decision. A
+[review link](notifications.md) for another marker never selects the
+current request. Task polling and notification delivery update the hint.
+Private reads bypass query caches and decisions bypass mutation queues.
+The host, account and chosen consumer must be trusted. Browser extensions,
+password managers and other same-user processes are outside this guarantee.
 
 ## Errors and integration
 

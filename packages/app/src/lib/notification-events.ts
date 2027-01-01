@@ -2,7 +2,7 @@
 // opens, and the account filter's groups. Each label names its subject; "done" never stands alone.
 import type { Notification, NotificationEvent } from "../api/types.ts";
 import type { ChipTone } from "../components/ui/tone.tsx";
-import { taskPath, taskSessionPath } from "./taskSession.ts";
+import { REVIEW_PREFIX, reviewIdPattern, taskPath, taskSessionPath } from "./taskSession.ts";
 
 /** What a notification is about. An identity-less row reads as a session's. */
 export type NotificationSubject = "task" | "tree" | "schedule" | "machine" | "session";
@@ -51,8 +51,15 @@ export const notificationEventTone = (event: NotificationEvent): ChipTone => TON
 /** Where a row with no page of its own (a session no task owns, a deleted task) leads: the inbox itself. */
 export const INBOX_PATH = "/?inbox";
 
+export function isReview(n: Pick<Notification, "taskId" | "event" | "url">) {
+  if (n.taskId === null || n.event !== "needs_input") return false;
+  const prefix = taskSessionPath(n.taskId) + REVIEW_PREFIX;
+  return n.url?.startsWith(prefix) && reviewIdPattern.test(n.url.slice(prefix.length));
+}
+
 /** Where a row opens: its task, tree or schedule (a deleted tree or schedule keeps its stored page), its machine's settings, else the inbox. */
 export function notificationPath(n: Pick<Notification, "event" | "taskId" | "treeId" | "scheduleId" | "url">): string {
+  if (isReview(n)) return n.url;
   if (n.taskId !== null) return n.event === "needs_input" ? taskSessionPath(n.taskId) : taskPath(n.taskId);
   if (n.treeId !== null) return `/trees/${n.treeId}`;
   if (n.scheduleId !== null) return `/schedules/${n.scheduleId}`;

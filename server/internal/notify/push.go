@@ -275,6 +275,9 @@ func (n *Notifier) deliverable(ctx context.Context, sub db.PushSubscription, id 
 // applies: the state the event reports still holds. Other events report
 // things that stay true.
 func (n *Notifier) applies(ctx context.Context, row db.Notification) (bool, error) {
+	if IsReview(row) {
+		return n.ReviewPending(row), nil
+	}
 	if row.CurrentState == nil {
 		return true, nil
 	}

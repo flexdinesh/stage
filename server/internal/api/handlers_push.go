@@ -231,7 +231,8 @@ func (s *server) badge(w http.ResponseWriter, r *http.Request) error {
 // ---- notifications inbox ----
 
 type notificationJSON struct {
-	Links execution.Links `json:"links"`
+	ReviewPending bool            `json:"reviewPending,omitempty"`
+	Links         execution.Links `json:"links"`
 	db.Notification
 }
 
@@ -276,7 +277,7 @@ func (s *server) listNotifications(w http.ResponseWriter, r *http.Request) error
 	out := make([]notificationJSON, len(rows))
 	for i, n := range rows {
 		links := s.notificationLinks(r.Context(), &n, view)
-		out[i] = notificationJSON{Notification: n, Links: links}
+		out[i] = notificationJSON{Notification: n, Links: links, ReviewPending: s.Push.ReviewPending(n)}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"notifications": out, "unread": unread, "nextBefore": nextBefore})
 	return nil
@@ -294,6 +295,11 @@ func notificationSession(n db.Notification) *db.SessionRef {
 // session they are empty, n names no session and its URL no session page
 // (#900, #903: unverifiable legacy session details stay hidden).
 func (s *server) notificationLinks(ctx context.Context, n *db.Notification, view *db.LiveProjection) execution.Links {
+	if notify.IsReview(*n) {
+		// Task rows join the current session, which may already have changed.
+		n.ConnectionID, n.ExternalSessionID, n.ProjectID = 0, nil, nil
+		return execution.Links{}
+	}
 	if ref := notificationSession(*n); view.Restricted() && (ref == nil || !view.Ref(ref)) {
 		n.ConnectionID, n.ExternalSessionID = 0, nil
 		n.URL = strings.TrimSuffix(n.URL, "/session")
@@ -314,7 +320,8 @@ func notificationLimit(r *http.Request) (int, error) {
 }
 
 type notificationGroupJSON struct {
-	Links execution.Links `json:"links"`
+	ReviewPending bool            `json:"reviewPending,omitempty"`
+	Links         execution.Links `json:"links"`
 	db.NotificationGroup
 }
 
@@ -376,7 +383,7 @@ func (s *server) listNotificationGroups(w http.ResponseWriter, r *http.Request) 
 	out := make([]notificationGroupJSON, len(rows))
 	for i, g := range rows {
 		links := s.notificationLinks(r.Context(), &g.Notification, view)
-		out[i] = notificationGroupJSON{NotificationGroup: g, Links: links}
+		out[i] = notificationGroupJSON{NotificationGroup: g, Links: links, ReviewPending: s.Push.ReviewPending(g.Notification)}
 	}
 	waiting, err := s.Store.WaitingWithoutNotifications(r.Context(), latestID)
 	if err != nil {

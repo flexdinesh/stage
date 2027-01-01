@@ -1,3 +1,4 @@
+import { isReview } from "./notification-events.ts";
 import type { Notification } from "../api/types.ts";
 
 /** New events toast oldest first. Muted events are already read in shared mode. */
@@ -26,6 +27,7 @@ export function reconcileToasts(queued: Notification[], latest: Notification[]):
 
   return queued.flatMap((n) => {
     const current = live.get(entityKey(n));
+    if (isReview(n)) return current?.id === n.id && current.reviewPending ? [current] : [];
     const refreshed = current === undefined ||
       current.currentState === n.currentState
       ? n

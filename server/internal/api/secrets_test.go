@@ -18,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/guard"
+	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
 	"github.com/google/uuid"
 )
@@ -161,6 +162,10 @@ func TestSecretSharedApproval(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		le.push.SharedAccess = true
+		d.Secrets.Notify = le.push.Review
+		le.push.ReviewID = d.Secrets.ReviewID
+		le.h = api.NewRouter(d)
 		f.serve(d)
 	}
 	start(nil)
@@ -188,6 +193,35 @@ func TestSecretSharedApproval(t *testing.T) {
 	if r.Command != nil || r.AccountID != le.bobID || r.TaskID != id || r.Session.ExternalSessionID != thread || receipt["ref"] != r.Ref.String() {
 		t.Fatal("review scope")
 	}
+	checkNotice := func(review secretuse.HostReview, count int) {
+		t.Helper()
+		var inbox struct{ Notifications []db.Notification }
+		le.do(t, call{method: "GET", path: "/api/notifications", cookie: le.bob}, 200, &inbox)
+		if len(inbox.Notifications) != count {
+			t.Fatalf("got %d notices, want %d", len(inbox.Notifications), count)
+		}
+		detail := fmt.Sprintf("/api/tasks/%d", id)
+		if le.do(t, call{method: "GET", path: detail, cookie: le.bob}, 200, nil)["reviewId"] != review.ReviewID ||
+			le.do(t, call{method: "GET", path: detail, cookie: le.alice}, 200, nil)["reviewId"] != nil {
+			t.Fatal("review marker not scoped to initiator")
+		}
+		row := inbox.Notifications[0]
+		p := notify.PayloadFor(row, 1, "ignored")
+		if !le.push.ReviewPending(row) || p.URL != fmt.Sprintf("/tasks/%d/session#review-%s", id, review.ReviewID) ||
+			p.Title != "Private request" || p.Body != "Needs input · Review in Stage" || p.ProjectID != 0 ||
+			row.ExternalSessionID != nil || row.ProjectTitle != nil || row.Title != p.Title {
+			t.Fatal("unsafe review notice")
+		}
+		for _, cookie := range []string{le.alice, le.owner} {
+			var hidden struct{ Notifications []db.Notification }
+			le.do(t, call{method: "GET", path: "/api/notifications", cookie: cookie}, 200, &hidden)
+			if len(hidden.Notifications) != 0 {
+				t.Fatal("private notification reached another account")
+			}
+		}
+	}
+	f.expect("agent", "", body, 200)
+	checkNotice(r, 1)
 	path := "/" + r.Ref.String()
 	supply := decisionJSON(r, true, f.canary)
 	f.expect("agent", path+"/decision", supply, 403)
@@ -201,7 +235,8 @@ func TestSecretSharedApproval(t *testing.T) {
 	f.expect("agent", path+"/propose", prop, 200)
 	f.expect("agent", path+"/propose", prop, 200)
 	approval := f.review()
-	if approval.Decision == r.Decision || approval.Revision == r.Revision || approval.Command == nil || !approval.Expires.Equal(r.Expires) {
+	checkNotice(approval, 2)
+	if approval.ReviewID == r.ReviewID || approval.Decision == r.Decision || approval.Revision == r.Revision || approval.Command == nil || !approval.Expires.Equal(r.Expires) {
 		t.Fatal("missing immutable proposal")
 	}
 	f.expect("owner", path+"/decision", supply, 409)

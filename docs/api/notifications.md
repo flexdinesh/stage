@@ -31,6 +31,16 @@ Shared access records each workspace notification event once, including when no 
 
 Task notifications open `/tasks/<id>` or, for `needs_input`, `/tasks/<id>/session`. Both use the same task group key. Tree and schedule notifications open `/trees/<id>` and `/schedules/<id>`, machine ones `/machines/<id>/settings`. External notifications open `/?inbox`, with the harness destination in the inbox when available. Historical stored URLs are preserved. Emitted destinations derive from the subject and event.
 
+A [private review](secret-requests.md) also uses `needs_input`. Only the
+attempt owner receives it. Its generic title and push body omit the key,
+reason, command and project. The URL `/tasks/<id>/session#review-<uuid>`
+carries a public navigation marker. Lists and groups include
+`reviewPending: true` while that marker is actionable. The task can still
+be running. Normal needs-input preferences and task grouping apply.
+Replayed spent alerts are marked read on the stream to suppress native
+alerts, without changing inbox receipts. Push checks the marker again
+at delivery. History alone never opens a replacement request.
+
 ### `GET /api/notifications`
 Query: `limit` (default 50, max 200), `before` (id; only older entries), `group` (optional group key from the grouped inbox; restricts history to that task or session). 200 `{ "notifications": Notification[], "unread": number, "nextBefore": number | null }` newest first; `nextBefore` = the `before` for the next (older) page, null when none. `readAt` and `unread` apply to the authenticated recipient; `unread` counts groups with unread events. 400 bad `limit` / `before`.
 
