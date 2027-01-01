@@ -10,6 +10,7 @@ import (
 // Paths are the public files Handler serves, ahead of the embedded UI.
 var Paths = []string{
 	"/manifest.webmanifest",
+	"/favicon.ico",
 	"/favicon.svg",
 	"/favicon-need.svg",
 	"/icons/icon-192.png",
@@ -22,13 +23,13 @@ var Paths = []string{
 // BadgePath is the monochrome notification badge (BadgePNG).
 const BadgePath = "/icons/badge-96.png"
 
-// pngs are the PNG sizes by path. The maskable icon draws the same art:
-// every style keeps it inside the maskable safe zone.
-var pngs = map[string]int{
-	"/icons/icon-192.png":          192,
-	"/icons/icon-512.png":          512,
-	"/icons/icon-maskable-512.png": 512,
-	"/icons/apple-touch-icon.png":  180,
+// pngs draw the PNG icons by path: rounded where the system shows the icon
+// as it is, full-bleed where the system cuts its own shape.
+var pngs = map[string]func(Icon) ([]byte, error){
+	"/icons/icon-192.png":          func(ic Icon) ([]byte, error) { return ic.RoundedPNG(192) },
+	"/icons/icon-512.png":          func(ic Icon) ([]byte, error) { return ic.RoundedPNG(512) },
+	"/icons/icon-maskable-512.png": func(ic Icon) ([]byte, error) { return ic.PNG(512) },
+	"/icons/apple-touch-icon.png":  func(ic Icon) ([]byte, error) { return ic.PNG(180) },
 }
 
 // Handler serves Paths from the icon load resolves now. They are public
@@ -79,16 +80,19 @@ func Handler(load func(context.Context) (Icon, error)) http.Handler {
 		case BadgePath:
 			body, err = cached(v, path, func() ([]byte, error) { return BadgePNG(96) })
 			contentType = "image/png"
+		case "/favicon.ico":
+			body, err = cached(v, path, ic.FaviconICO)
+			contentType = "image/x-icon"
 		case "/favicon.svg", "/favicon-need.svg":
 			body = ic.FaviconSVG(path == "/favicon-need.svg")
 			contentType = "image/svg+xml"
 		default:
-			size, ok := pngs[path]
+			render, ok := pngs[path]
 			if !ok {
 				http.NotFound(w, r)
 				return
 			}
-			body, err = cached(v, path, func() ([]byte, error) { return ic.PNG(size) })
+			body, err = cached(v, path, func() ([]byte, error) { return render(ic) })
 			contentType = "image/png"
 		}
 		if err != nil {
@@ -142,7 +146,7 @@ func (ic Icon) Manifest() ([]byte, error) {
 	}{
 		ID: "/", Name: name, ShortName: name, Description: "Plan, launch and review coding agent tasks.",
 		StartURL: "/", Scope: "/", Display: "standalone",
-		LaunchHandler: launchHandler{ClientMode: []string{"navigate-existing", "auto"}},
+		LaunchHandler:   launchHandler{ClientMode: []string{"navigate-existing", "auto"}},
 		BackgroundColor: "#ffffff", ThemeColor: "#ffffff",
 		Icons: []manifestIcon{
 			{Src: "/icons/icon-192.png" + q, Sizes: "192x192", Type: "image/png", Purpose: "any"},

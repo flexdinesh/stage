@@ -5,15 +5,26 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/flexdinesh/stage/desktop/app/target"
 )
 
-// appIconPath is the active server's generated 512px app icon (public,
-// no session).
-const appIconPath = "/icons/icon-512.png"
+// devIdentity is the developer app's build identity (appIdentity).
+const devIdentity = "stage-dev"
+
+// appIconPath is the active server's generated 512px app icon (public, no
+// session): full-bleed on macOS, where setDockIcon cuts the tile, else
+// rounded.
+func appIconPath() string {
+	if runtime.GOOS == "darwin" {
+		return "/icons/icon-maskable-512.png"
+	}
+	return "/icons/icon-512.png"
+}
 
 // identityShell is where the app identity shows: the Dock icon (macOS;
 // the GTK default window icon on Linux) and the main window's title.
@@ -22,6 +33,9 @@ type identityShell struct {
 	fetch    func(context.Context, target.Target) ([]byte, error)
 	setIcon  func([]byte) error
 	setTitle func(string)
+	// keepIcon keeps the packaged icon whatever the server draws: Stage Dev
+	// must never look like a stable install.
+	keepIcon bool
 	logf     func(string, ...any)
 
 	mu      sync.Mutex
@@ -46,7 +60,7 @@ func (s *identityShell) set(ctx context.Context, iconVersion, name string) {
 	same := s.version != "" && s.version == iconVersion && s.shown.Same(t)
 	s.mu.Unlock()
 	s.setTitle(name)
-	if same || t.IsZero() {
+	if s.keepIcon || same || t.IsZero() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -94,7 +108,7 @@ func fetchAppIcon(ctx context.Context, t target.Target) ([]byte, error) {
 	tr := t.Transport()
 	tr.DisableKeepAlives = true
 	defer tr.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.BaseURL()+appIconPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.BaseURL()+appIconPath(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -105,18 +119,25 @@ func fetchAppIcon(ctx context.Context, t target.Target) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", appIconPath, res.Status)
+		return nil, fmt.Errorf("GET %s: %s", appIconPath(), res.Status)
 	}
 	return io.ReadAll(io.LimitReader(res.Body, 4<<20))
 }
 
-// windowTitle is the main window's title for a server's app name: the
-// app's own name ("Stage", "Stage Dev") while the server sets no suffix (its
-// name is the bare "Stage", or "stage" from an older server), else the
-// server's name ("Stage · work").
-func windowTitle(name string) string {
+// windowTitle is the main window's title for a server's app name. A bare
+// name ("Stage", or "stage" from an older server) gives the app's own. Else
+// the stable app takes the server's name ("Stage · work", "Stage Dev" on a
+// development server), and Stage Dev keeps its own name before the server's
+// suffix ("Stage Dev · work").
+func windowTitle(app, identity, name string) string {
 	if name == "" || name == "Stage" || name == "stage" {
-		return appName
+		return app
 	}
-	return name
+	if identity != devIdentity {
+		return name
+	}
+	if _, suffix, ok := strings.Cut(name, " · "); ok {
+		return app + " · " + suffix
+	}
+	return app
 }

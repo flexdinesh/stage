@@ -1,8 +1,10 @@
-"""Regenerate the desktop PNGs and macOS icon sets.
+"""Regenerate the desktop icons and the website's favicon.ico.
 
-Stage: the shared mark (apps/web/public/logo.svg) through rsvg-convert.
-Stage Dev: the server's own renderer (server/internal/appicon), so the
-packaged icon matches a development server's default (Lemon tile, DEV badge).
+Every icon is drawn by the server's own renderer (server/internal/appicon),
+so the packaged icons match what a server serves: Stage's ink tile, and the
+orange DEV tile of a development server. The PNGs (Linux) are rounded tiles.
+The ICNS sets are cut to the macOS tile here (desktop/app/icontile): macOS 26
+leaves that shape as it is, and older versions draw an icon unmasked.
 """
 
 import struct
@@ -13,8 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-LOGO = ROOT / "apps/web/public/logo.svg"
-SERVER = ROOT / "server"
+WEBSITE_ICO = ROOT / "apps/website/public/favicon.ico"
 ENTRIES = (
     ("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic13", 256),
     ("ic08", 256), ("ic14", 512), ("ic09", 512), ("ic10", 1024),
@@ -25,24 +26,31 @@ def chunk(kind, data):
     return struct.pack(">4sI", kind.encode("ascii"), len(data) + 8) + data
 
 
-def generate(name, render):
+def write_icns(name, render):
     images = {}
     entries = []
     for kind, size in ENTRIES:
         if size not in images:
             images[size] = render(size)
         entries.append(chunk(kind, images[size]))
-    (HERE / f"{name}.png").write_bytes(images[1024])
     (HERE / f"{name}.icns").write_bytes(chunk("icns", b"".join(entries)))
 
 
-def logo(size):
-    return subprocess.check_output(["rsvg-convert", "-w", str(size), "-h", str(size), LOGO])
+def output(tool, *args, **kwargs):
+    return subprocess.check_output([tool, *map(str, args)], **kwargs)
 
 
 if __name__ == "__main__":
-    generate("icon", logo)
     with tempfile.TemporaryDirectory() as tmp:
-        tool = Path(tmp) / "appicon-png"
-        subprocess.check_call(["go", "build", "-o", tool, "./internal/appicon/cmd/appicon-png"], cwd=SERVER)
-        generate("dev", lambda size: subprocess.check_output([tool, "-size", str(size), "-dev"]))
+        draw, tile = Path(tmp) / "appicon-png", Path(tmp) / "icontile"
+        subprocess.check_call(["go", "build", "-o", draw, "./internal/appicon/cmd/appicon-png"], cwd=ROOT / "server")
+        subprocess.check_call(["go", "build", "-o", tile, "./icontile/cmd/icontile"], cwd=ROOT / "desktop/app")
+
+        def macos(size, *flags):
+            side = int(output(tile, "-size", size, "-side"))
+            return output(tile, "-size", size, input=output(draw, "-size", side, *flags))
+
+        for name, flags in (("icon", ()), ("dev", ("-dev",))):
+            (HERE / f"{name}.png").write_bytes(output(draw, "-size", 1024, "-shape", "rounded", *flags))
+            write_icns(name, lambda size: macos(size, *flags))
+        WEBSITE_ICO.write_bytes(output(draw, "-shape", "ico"))

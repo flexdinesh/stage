@@ -7,7 +7,7 @@ function iconHref(path: string, version?: string): string {
   return version === undefined || version === "" ? path : `${path}?v=${encodeURIComponent(version)}`;
 }
 
-/** Show the yellow step while anything needs input. Keep it off while the count is unknown. */
+/** Show the corner dot while anything needs input. Keep it off while the count is unknown. */
 export function faviconHref(needsInput: number | undefined, version?: string): string {
   return iconHref(needsInput !== undefined && needsInput > 0 ? FAVICON_NEED : FAVICON_IDLE, version);
 }
@@ -20,7 +20,7 @@ export interface AttentionDeps {
 }
 
 function setFavicon(href: string): void {
-  const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  const link = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
   if (link !== null && link.getAttribute("href") !== href) link.href = href;
 }
 
@@ -42,14 +42,15 @@ const badgingApi = (): AttentionDeps["badge"] =>
   "setAppBadge" in navigator ? { set: (n) => navigator.setAppBadge(n), clear: () => navigator.clearAppBadge() } : null;
 
 /**
- * Tab favicon swaps to its yellow-step variant, and the installed app icon shows the count. As the app identity it
+ * Tab favicon swaps to its dotted variant, and the installed app icon shows the count. As the app identity it
  * follows the server's icon version. The tab title carries the name already (the app sets it).
  */
 export function browserAttention(deps: AttentionDeps = { setFavicon, setInstallIdentity, badge: badgingApi() }): Attention & AppIdentity {
   let count: number | undefined;
   let version: string | undefined;
   return {
-    iconDownloadUrl: (v) => iconHref("/icons/icon-512.png", v),
+    // Full-bleed: macOS cuts the tile itself.
+    iconDownloadUrl: (v) => iconHref("/icons/icon-maskable-512.png", v),
     setNeedsInput(next) {
       count = next;
       deps.setFavicon(faviconHref(count, version));

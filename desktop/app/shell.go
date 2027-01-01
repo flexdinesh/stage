@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"io"
 	"log"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"github.com/flexdinesh/stage/desktop/app/icontile"
 	"github.com/egoist/mygo/transfer"
 
 	"github.com/flexdinesh/stage/desktop/app/alerts"
@@ -535,10 +538,12 @@ func (h *host) openLog() {
 // startTray adds a tray icon with Show and Quit where the desktop has a
 // tray (AppIndicator on Linux); without one the app still runs.
 func (h *host) startTray() {
+	icon, template := trayIcon(appIdentity)
 	tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID:      "stage",
-		Icon:    trayIcon(),
-		ToolTip: appName,
+		ID:             "stage",
+		Icon:           icon,
+		IconIsTemplate: template,
+		ToolTip:        appName,
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "Show " + appName, Click: func(*mygo.MenuItem, *mygo.Window) { h.show() }},
 			mygo.Separator(),
@@ -552,24 +557,32 @@ func (h *host) startTray() {
 	tray.OnClick(h.show)
 }
 
-// trayIcon is a 32x32 ink square with a light bar, generated so the app
-// carries no binary asset.
-func trayIcon() []byte {
+// trayIcon is the mark at 32x32 (16 points), drawn here so the app carries
+// no binary asset. Stage: the bare bars in black, a template the system tints
+// to its panel. Stage Dev: ink bars on an orange tile (the development
+// server's tab icon), so the two are told apart at a glance.
+func trayIcon(identity string) (icon []byte, template bool) {
 	img := image.NewNRGBA(image.Rect(0, 0, 32, 32))
-	ink := color.NRGBA{R: 0x1f, G: 0x23, B: 0x28, A: 0xff}
-	paper := color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
-	for y := 4; y < 28; y++ {
-		for x := 4; x < 28; x++ {
-			c := ink
-			if y >= 14 && y < 18 && x >= 9 && x < 23 {
-				c = paper
-			}
-			img.Set(x, y, c)
-		}
+	bar := func(x, y, w, h int, alpha uint8) {
+		ink := image.NewUniform(color.NRGBA{R: 0x0b, G: 0x0d, B: 0x14, A: alpha})
+		draw.Draw(img, image.Rect(x, y, x+w, y+h), ink, image.Point{}, draw.Over)
+	}
+	var out image.Image = img
+	template = identity != devIdentity
+	if template {
+		bar(2, 22, 28, 6, 255)
+		bar(6, 14, 20, 6, 184)
+		bar(10, 6, 12, 6, 112)
+	} else {
+		draw.Draw(img, img.Bounds(), image.NewUniform(color.NRGBA{R: 0xff, G: 0x7a, B: 0x1a, A: 0xff}), image.Point{}, draw.Src)
+		bar(4, 22, 24, 4, 255)
+		bar(8, 14, 16, 4, 184)
+		bar(12, 6, 8, 4, 255)
+		out = icontile.ShapeImage(img, 0)
 	}
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
+	if err := png.Encode(&buf, out); err != nil {
 		log.Printf("stage desktop: tray icon: %v", err)
 	}
-	return buf.Bytes()
+	return buf.Bytes(), template
 }

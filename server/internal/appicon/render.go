@@ -3,6 +3,7 @@ package appicon
 import (
 	"bytes"
 	_ "embed"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
@@ -44,59 +45,174 @@ const (
 	plateH     = 88.0
 	plateText  = 0.74 // widest initials fill this share of the plate
 	plateFontS = 78.0 // largest initials size
+
+	// A development server's band fills the tile from bandY down, under
+	// tighter bars. Its text sits above the band's center, inside the safe
+	// zone.
+	bandY     = 340.0
+	bandTextY = 399.0
+	bandTextW = 196.0
+	bandFontS = 90.0
+
+	// The rounded icon insets the tile and rounds its corners.
+	roundMargin = 24.0
+	roundRadius = 104.0
+	roundEdge   = 5.0
 )
 
-// PNG draws the icon at size×size. The art sits inside the maskable safe
-// zone, so the same drawing serves as the maskable icon.
+// PNG draws the icon at size×size: an opaque, full-bleed square for the
+// systems that cut their own shape (the maskable and Apple touch icons, the
+// macOS Dock). The art sits inside the maskable safe zone.
 func (ic Icon) PNG(size int) ([]byte, error) {
-	if size < 16 || size > 2048 {
-		return nil, fmt.Errorf("icon size %d out of range", size)
+	if err := checkSize(size); err != nil {
+		return nil, err
 	}
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	if err := ic.draw(canvas{img: img, scale: float32(size) / unit}); err != nil {
+		return nil, err
+	}
+	return encodePNG(img)
+}
+
+// RoundedPNG draws the icon at size×size as a rounded tile on a transparent
+// square, for the systems that show an icon as it is (Windows, Linux). A
+// faint light edge keeps its shape on a dark panel.
+func (ic Icon) RoundedPNG(size int) ([]byte, error) {
+	if err := checkSize(size); err != nil {
+		return nil, err
+	}
+	scale := float32(size) / unit
+	art := image.NewRGBA(image.Rect(0, 0, size, size))
+	const shrink = (unit - 2*roundMargin) / unit
+	if err := ic.draw(canvas{img: art, scale: scale * shrink, origin: roundMargin * scale}); err != nil {
+		return nil, err
+	}
+	tile := roundedMask(size, scale, roundMargin, roundRadius)
+	dst := image.NewRGBA(art.Bounds())
+	draw.DrawMask(dst, dst.Bounds(), art, image.Point{}, tile, image.Point{}, draw.Src)
+	edge := roundedMask(size, scale, roundMargin+roundEdge, roundRadius-roundEdge)
+	for i, a := range tile.Pix {
+		edge.Pix[i] = uint8(float64(a-min(a, edge.Pix[i]))*0.16 + 0.5)
+	}
+	draw.DrawMask(dst, dst.Bounds(), image.White, image.Point{}, edge, image.Point{}, draw.Over)
+	return encodePNG(dst)
+}
+
+// FaviconPNG draws the idle tab icon (FaviconSVG) at size×size.
+func (ic Icon) FaviconPNG(size int) ([]byte, error) {
+	if err := checkSize(size); err != nil {
+		return nil, err
+	}
+	scale := float32(size) / 16
+	art := image.NewRGBA(image.Rect(0, 0, size, size))
+	tile, err := parseHex(ic.tile().Tile)
+	if err != nil {
+		return nil, err
+	}
+	draw.Draw(art, art.Bounds(), &image.Uniform{tile}, image.Point{}, draw.Src)
+	if err := (canvas{img: art, scale: scale}).rects(ic.faviconRects()); err != nil {
+		return nil, err
+	}
+	dst := image.NewRGBA(art.Bounds())
+	draw.DrawMask(dst, dst.Bounds(), art, image.Point{}, roundedMask(size, scale, 0, 3.5), image.Point{}, draw.Src)
+	return encodePNG(dst)
+}
+
+// faviconSizes are the images in FaviconICO.
+var faviconSizes = []int{16, 32, 48}
+
+// FaviconICO is the idle tab icon for what asks for /favicon.ico: older
+// browsers, bookmarks, feed readers.
+func (ic Icon) FaviconICO() ([]byte, error) {
+	var dir, images bytes.Buffer
+	le := binary.LittleEndian
+	dir.Write(le.AppendUint16(le.AppendUint16([]byte{0, 0}, 1), uint16(len(faviconSizes))))
+	offset := 6 + 16*len(faviconSizes)
+	for _, size := range faviconSizes {
+		b, err := ic.FaviconPNG(size)
+		if err != nil {
+			return nil, err
+		}
+		entry := []byte{byte(size), byte(size), 0, 0, 1, 0, 32, 0}
+		entry = le.AppendUint32(entry, uint32(len(b)))
+		dir.Write(le.AppendUint32(entry, uint32(offset+images.Len())))
+		images.Write(b)
+	}
+	return append(dir.Bytes(), images.Bytes()...), nil
+}
+
+// draw draws the full-bleed icon over c.
+func (ic Icon) draw(c canvas) error {
 	t := ic.tile()
 	tile, err := parseHex(t.Tile)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	draw.Draw(img, img.Bounds(), &image.Uniform{tile}, image.Point{}, draw.Src)
-
-	c := canvas{img: img, scale: float32(size) / unit}
-	fg, err := parseHex(t.Fg)
+	draw.Draw(c.img, c.img.Bounds(), &image.Uniform{tile}, image.Point{}, draw.Src)
+	fillHex, textHex := ic.badgeColors()
+	text, err := parseHex(textHex)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	step, err := parseHex(t.Step)
-	if err != nil {
-		return nil, err
+	bars := func(bottom, pitch, h float64) []rect {
+		return []rect{
+			{96, bottom, 320, h, t.Fg, 1},
+			{146, bottom - pitch, 220, h, t.Fg, 0.72},
+			{196, bottom - 2*pitch, 120, h, t.Step, t.StepOpacity},
+		}
 	}
-	lift := 0.0
-	if ic.badged() {
-		lift = plateLift
+	switch {
+	case ic.Dev:
+		// The band runs past the tile, so a rounded cut never shows a seam.
+		if err := c.rects(append(bars(248, 68, 48), rect{-unit, bandY, 3 * unit, unit, t.Fg, 1})); err != nil {
+			return err
+		}
+		return c.text(ic.Initials, unit/2, bandTextY, bandTextW, bandFontS, text)
+	case ic.plated():
+		if err := c.rects(append(bars(308-plateLift, 80, 56), rect{plateX, plateY, plateW, plateH, fillHex, 1})); err != nil {
+			return err
+		}
+		return c.text(ic.Initials, plateX+plateW/2, plateY+plateH/2, plateW*plateText, plateFontS, text)
+	default:
+		return c.rects(bars(308, 80, 56))
 	}
-	c.rect(96, 308-lift, 320, 56, fg, 1)
-	c.rect(146, 228-lift, 220, 56, fg, 0.72)
-	c.rect(196, 148-lift, 120, 56, step, t.StepOpacity)
+}
 
-	if ic.badged() {
-		fillHex, textHex := ic.badgeColors()
-		fill, err := parseHex(fillHex)
-		if err != nil {
-			return nil, err
-		}
-		text, err := parseHex(textHex)
-		if err != nil {
-			return nil, err
-		}
-		c.rect(plateX, plateY, plateW, plateH, fill, 1)
-		if err := c.text(ic.Initials, plateX+plateW/2, plateY+plateH/2, plateW*plateText, plateFontS, text); err != nil {
-			return nil, err
-		}
+func checkSize(size int) error {
+	if size < 16 || size > 2048 {
+		return fmt.Errorf("icon size %d out of range", size)
 	}
+	return nil
+}
+
+func encodePNG(img image.Image) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// roundedMask is an anti-aliased rounded square filling size×size but for
+// margin, with corners of radius, both in units of scale pixels.
+func roundedMask(size int, scale float32, margin, radius float64) *image.Alpha {
+	lo, hi := float32(margin)*scale, float32(size)-float32(margin)*scale
+	q := float32(radius) * scale
+	k := q * (1 - 0.5522847) // a circle's cubic control point
+	r := vector.NewRasterizer(size, size)
+	r.MoveTo(lo+q, lo)
+	r.LineTo(hi-q, lo)
+	r.CubeTo(hi-k, lo, hi, lo+k, hi, lo+q)
+	r.LineTo(hi, hi-q)
+	r.CubeTo(hi, hi-k, hi-k, hi, hi-q, hi)
+	r.LineTo(lo+q, hi)
+	r.CubeTo(lo+k, hi, lo, hi-k, lo, hi-q)
+	r.LineTo(lo, lo+q)
+	r.CubeTo(lo, lo+k, lo+k, lo, lo+q, lo)
+	r.ClosePath()
+	mask := image.NewAlpha(image.Rect(0, 0, size, size))
+	r.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
+	return mask
 }
 
 // BadgePNG draws the notification badge at size×size: the three bars in
@@ -173,12 +289,25 @@ func initialsFont(s string) (*opentype.Font, error) {
 	return nil, fmt.Errorf("no glyphs for %q", s)
 }
 
+// canvas draws in units of scale pixels from origin (pixels, both axes).
 type canvas struct {
-	img   *image.RGBA
-	scale float32
+	img    *image.RGBA
+	scale  float32
+	origin float32
 }
 
-func (c canvas) px(v float64) float32 { return float32(v) * c.scale }
+func (c canvas) px(v float64) float32 { return float32(v)*c.scale + c.origin }
+
+func (c canvas) rects(rs []rect) error {
+	for _, r := range rs {
+		fill, err := parseHex(r.fill)
+		if err != nil {
+			return err
+		}
+		c.rect(r.x, r.y, r.w, r.h, fill, r.opacity)
+	}
+	return nil
+}
 
 // rect fills an anti-aliased rectangle given in icon units.
 func (c canvas) rect(x, y, w, h float64, col color.RGBA, opacity float64) {

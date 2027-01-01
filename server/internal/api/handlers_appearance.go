@@ -12,7 +12,7 @@ import (
 )
 
 // DevServer reports a development server: the stage-dev build or
-// STAGE_ENV=dev. Its default app icon is Lemon with a DEV badge.
+// STAGE_ENV=dev. It always shows the orange DEV app icon.
 func DevServer(cfg config.Config) bool {
 	return buildinfo.Identity == "stage-dev" || cfg.Getenv("STAGE_ENV") == "dev"
 }
@@ -54,16 +54,20 @@ type appIconJSON struct {
 	AutoInitials string `json:"autoInitials"`
 	// Drawn is what the icon draws now (the default resolved).
 	Drawn drawnJSON `json:"drawn"`
-	// DefaultDrawn is what the default style draws on this server (Lemon
-	// with a DEV badge on a development server), for previews.
+	// DefaultDrawn is what the default style draws on this server, for
+	// previews.
 	DefaultDrawn drawnJSON `json:"defaultDrawn"`
-	Customized   bool      `json:"customized"`
+	// DevSwatch is the tile a development server always draws, whatever is
+	// stored; null on a stable server.
+	DevSwatch  *appicon.Swatch `json:"devSwatch"`
+	Customized bool            `json:"customized"`
 	// Label is the local machine's label: what blank initials derive from,
 	// and the suggested app name suffix.
 	Label string `json:"label"`
 	// NameSuffix is the optional app name suffix ("" when unset).
 	NameSuffix string `json:"nameSuffix"`
-	// Name is the app name: "Stage", or "Stage · <suffix>".
+	// Name is the app name: "Stage" ("Stage Dev" on a development server),
+	// then " · <suffix>" when set.
 	Name    string           `json:"name"`
 	Version string           `json:"version"`
 	CanEdit bool             `json:"canEdit"`
@@ -92,6 +96,9 @@ func (s *server) appIconResponse(w http.ResponseWriter, r *http.Request) error {
 		Customized: icon.Customized, Label: label, NameSuffix: icon.Suffix, Name: icon.Name(), Version: icon.Version(),
 		CanEdit: s.canEditAppIcon(r), Styles: appicon.Styles, Palette: appicon.Palette,
 		Drawn: drawn(icon), DefaultDrawn: drawn(appicon.Resolve(appicon.Settings{Style: appicon.StyleDefault}, label, dev)),
+	}
+	if dev {
+		out.DevSwatch = &appicon.DevSwatch
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil

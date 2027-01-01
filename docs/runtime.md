@@ -403,7 +403,7 @@ Go's embedded VCS info when it is available. The Docker image reports `dev`.
 
 `/api/` and `/mcp` pass through `guard.Policy`. Static UI routes do not,
 nor do the app icon files the server draws (`/manifest.webmanifest`,
-`/favicon.svg`, `/favicon-need.svg`, `/icons/*.png`; `internal/appicon`):
+`/favicon.ico`, `/favicon.svg`, `/favicon-need.svg`, `/icons/*.png`; `internal/appicon`):
 browsers fetch them without credentials, so they are public on every
 listener, shared ones included, and name the local machine while its icon
 is customized ([DESIGN.md](../DESIGN.md) "Brand mark").
