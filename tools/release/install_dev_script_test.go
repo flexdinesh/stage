@@ -756,8 +756,8 @@ func TestInstallDevWorker(t *testing.T) {
 }
 
 // TestInstallDevHidesActivatedMiseTools: tool dirs an activated mise left on
-// PATH do not reach the build, where they would keep a system Go ahead of the
-// pinned one.
+// PATH, and its shims, do not reach the build: mise puts the pinned Go in their
+// place, behind a system Go that comes first.
 func TestInstallDevHidesActivatedMiseTools(t *testing.T) {
 	f := newDevFixture(t)
 	data := filepath.Join(f.home, "mise data")
@@ -770,10 +770,10 @@ func TestInstallDevHidesActivatedMiseTools(t *testing.T) {
 		t.Fatalf("exit %d, recorded %q\n%s", r.code, r.recorded, r.out)
 	}
 	got := strings.Split(strings.Join(lines(log), ""), ":")
-	if slices.Contains(got, tool) {
-		t.Fatalf("mise tool dir reached the build: %v", got)
+	if slices.Contains(got, tool) || slices.Contains(got, shims) {
+		t.Fatalf("a mise dir reached the build: %v", got)
 	}
-	if !slices.Contains(got, f.bin) || !slices.Contains(got, shims) {
+	if !slices.Contains(got, f.bin) {
 		t.Fatalf("lost other PATH entries: %v", got)
 	}
 }
