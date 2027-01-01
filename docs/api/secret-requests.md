@@ -156,7 +156,13 @@ on false, an empty list, mismatched scope or an expired review.
 HostReview contains Status fields plus public navigation UUID `reviewId`, numeric `taskId`, `attempt`,
 `projectId`, `teamId`, `accountId`, `machineId`, the session
 `{connectionId,externalSessionId}`, target ID `target`, `key`, `purpose`,
-`command` (null for supply alone), and UUIDs `revision` and `decision`.
+`command` (null for supply alone), UUIDs `revision` and `decision`, and
+owner-only booleans `worker` and `vaultEnabled`. A worker receives one-time
+input only. Fetch the catalog for a review only on explicit `worker:false`
+and `vaultEnabled:true` with a direct command in `pending_input`. Older
+servers can omit the flags. Neither flag authorizes use or guarantees an
+unlocked catalog. Require a fresh matching VaultList before offering save
+or reuse.
 Display the exact scope, purpose, expiry and command before accepting a
 human choice. Refresh after every action. A decision applies to this
 snapshot once. Fire a generic review notification only for actionable

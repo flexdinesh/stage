@@ -23,6 +23,7 @@ Common tasks (`mise tasks` lists them all):
 | `mise run check` | Everything to run before a PR. Run `git fetch origin` first; needs Docker when db code changed ([storage.md](storage.md#checks)) |
 | `mise run check:postgres` | Run the Postgres suites in a temporary native container |
 | `mise run check:secrets` | Scan the tracked files and the branch's commits for secrets ([below](#secret-scan)) |
+| `mise run check:vault` | Race-test [trusted-host delivery](vault.md) as a non-root user with disposable local and HTTPS worker consumers |
 | `mise run check:secret-use` | Race-test the [one-time secret proof](adr/0046-one-time-secrets.md) with disposable input and native Docker |
 | `mise run check:docker` | Build the server and example worker locally and smoke-test their CLIs |
 | `mise run notices` | Regenerate the [third-party notices](release.md#third-party-notices). Run it after changing a dependency or the Go version and commit the result |
@@ -31,6 +32,16 @@ Common tasks (`mise tasks` lists them all):
 | `mise run website:capture` | README cover and `og.png`, captured from the landing. Edit the scene in `apps/website/src/components/scene/` and capture again; never edit the images |
 
 Run one test file with `node --test packages/app/tests/<name>.test.mjs`.
+
+For Vault release regressions, finish `mise run build` before `mise run check`
+and keep the embedded assets stable until the tests finish. Run
+`mise run check:vault` for the focused Go race suite. It checks disposable
+owner sessions, CLI and MCP receipts, native stdin, saved value rotation
+and revocation, and a TLS worker alongside a local Vault. Synthetic
+markers must stay out of the simulated harness, public tool traffic,
+inbox, journal, environment and logs. The fixture checks that no shell
+history is created. It never reads the operator's history. Real providers,
+proxies, push devices and production programs are outside this check.
 
 ### Native validation
 

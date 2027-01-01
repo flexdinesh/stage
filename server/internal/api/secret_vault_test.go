@@ -18,6 +18,20 @@ import (
 	"github.com/flexdinesh/stage/server/internal/testdir"
 )
 
+func testVaultKeys(t *testing.T) (string, []byte) {
+	t.Helper()
+	keys := testdir.Short(t)
+	key := make([]byte, 32)
+	rand.Read(key)
+	if err := os.WriteFile(filepath.Join(keys, "key.1"), key, 0400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keys, "head"), []byte("new\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return keys, key
+}
+
 // Real browser and agent principals, temporary operator keys, filesystem,
 // receipt store and server. No assertion ever prints private input.
 func TestSecretOwnerVault(t *testing.T) {
@@ -25,17 +39,14 @@ func TestSecretOwnerVault(t *testing.T) {
 	id, thread := le.run(t, le.alice, le.bob, "")
 	f := &secretFixture{t: t, canary: rand.Text(), owner: le.bob, other: le.alice, agent: le.bobAgent,
 		caller: fmt.Sprintf("%d:%s", dbtest.T3Connection, thread), path: fmt.Sprintf("/api/tasks/%d/attempts/1/secret-requests", id)}
-	data, keys := testdir.Short(t), testdir.Short(t)
+	data := testdir.Short(t)
+	keys, key := testVaultKeys(t)
 	write := func(path string, b []byte, mode os.FileMode) {
 		t.Helper()
 		if err := os.WriteFile(path, b, mode); err != nil {
 			t.Fatal(err)
 		}
 	}
-	key := make([]byte, 32)
-	rand.Read(key)
-	write(filepath.Join(keys, "key.1"), key, 0400)
-	write(filepath.Join(keys, "head"), []byte("new\n"), 0600)
 	start := func(version int) func() {
 		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
@@ -66,7 +77,11 @@ func TestSecretOwnerVault(t *testing.T) {
 	request := func(direct bool) secretuse.HostReview {
 		t.Helper()
 		f.receipt(f.expect("agent", "", f.request(direct), 200), "pending_input")
-		return f.review()
+		r := f.review()
+		if r.Worker || r.VaultEnabled != direct {
+			t.Fatal("incorrect local approval options")
+		}
+		return r
 	}
 	approve := func(r secretuse.HostReview, extra string, want int) string {
 		t.Helper()

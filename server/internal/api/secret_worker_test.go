@@ -110,10 +110,21 @@ func TestWorkerSecretDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Channels = hub
-	d.Secrets, err = secretuse.NewService(ctx, le.store, le.auth.StartAccess, nil, nil)
+	// Enable a real local catalog for the same owner. Its revision and entry
+	// must be useless on the worker even for the same public key.
+	localTask, _ := le.run(t, le.alice, le.bob, "")
+	main := &secretFixture{t: t, canary: rand.Text(), owner: le.bob,
+		path: fmt.Sprintf("/api/tasks/%d/attempts/1/secret-requests", localTask)}
+	d.Secrets, err = secretuse.NewService(ctx, le.store, le.auth.StartAccess, main.provider, d.Engine.Connections.ProposalSession)
 	if err != nil {
 		t.Fatal(err)
 	}
+	keys, _ := testVaultKeys(t)
+	closeVault, err := d.Secrets.EnableVault(testdir.Short(t), fmt.Sprintf(`{"directory":%q,"keyVersion":1}`, keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeVault)
 	le.h = api.NewRouter(d)
 	dir := testdir.Short(t)
 	self, err := os.Executable()
@@ -128,7 +139,7 @@ func TestWorkerSecretDelivery(t *testing.T) {
 	if err := os.WriteFile(cmd.Executable, image, 0700); err != nil {
 		t.Fatal(err)
 	}
-	canary := rand.Text()
+	canary := main.canary
 	var accepts atomic.Int32
 	var disconnect atomic.Bool
 	var wrongExecution atomic.Bool
@@ -193,6 +204,15 @@ func TestWorkerSecretDelivery(t *testing.T) {
 	if err := d.Secrets.EnableWorker(hub, server.URL, string(raw)); err != nil {
 		t.Fatal(err)
 	}
+	main.serve(d)
+	var vault secretuse.VaultList
+	if json.Unmarshal([]byte(main.expect("owner", "/vault", "", 200)), &vault) != nil {
+		t.Fatal("missing local vault")
+	}
+	create := fmt.Sprintf(`{"action":"create","revision":%q,"name":"sample","value":%q}`, vault.Revision, main.canary)
+	if json.Unmarshal([]byte(main.expect("owner", "/vault", create, 200)), &vault) != nil || len(vault.Entries) != 1 {
+		t.Fatal("missing local entry")
+	}
 	cfg := filepath.Join(dir, "worker", worker.ConfigFile)
 	if err := worker.SaveConfig(cfg, worker.Config{Schema: worker.ConfigSchema, URL: server.URL, MachineID: id, Token: grant.Token}); err != nil {
 		t.Fatal(err)
@@ -247,7 +267,7 @@ func TestWorkerSecretDelivery(t *testing.T) {
 		b, _ := json.Marshal(cmd)
 		f.receipt(f.expect("agent", "", strings.Replace(f.request(true), commandJSON, string(b), 1), 200), "pending_input")
 		r := f.review()
-		if r.MachineID != id || r.Target != program.ID(string(raw)) {
+		if r.MachineID != id || r.Target != program.ID(string(raw)) || !r.Worker || r.VaultEnabled {
 			t.Fatal("wrong review target")
 		}
 		return r
@@ -257,7 +277,14 @@ func TestWorkerSecretDelivery(t *testing.T) {
 	}
 	r := request()
 	f.expect("owner", "/vault", "", 409)
-	f.expect("owner", "/"+r.Ref.String()+"/decision", strings.TrimSuffix(decisionJSON(r, true, "synthetic-"+canary), "}")+`,"save":"wrong"}`, 409)
+	f.expect("owner", "/vault", create, 409)
+	pin, _ := json.Marshal(vault.Entries[0])
+	decision := "/" + r.Ref.String() + "/decision"
+	f.expect("owner", decision, strings.TrimSuffix(decisionJSON(r, true, "synthetic-"+canary), "}")+fmt.Sprintf(`,"save":%q}`, vault.Revision), 409)
+	f.expect("owner", decision, strings.TrimSuffix(decisionJSON(r, true, ""), "}")+`,"saved":`+string(pin)+"}", 409)
+	if accepts.Load() != 0 || main.calls.Load() != 0 {
+		t.Fatal("saved use escaped its local scope")
+	}
 	f.receipt(decide(r, 200), "succeeded")
 	decide(r, 409)
 	if accepts.Load() != 1 {

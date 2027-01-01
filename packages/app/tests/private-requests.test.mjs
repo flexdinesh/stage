@@ -9,7 +9,7 @@ import { reconcileToasts } from "../src/lib/notification-toasts.ts";
 import { fakeApi } from "./fake-transport.mjs";
 
 const review = {
-  taskId: 12, attempt: 3, projectId: 5, teamId: 2, accountId: 8, machineId: 1,
+  taskId: 12, attempt: 3, projectId: 5, teamId: 2, accountId: 8, machineId: 1, worker: false, vaultEnabled: true,
   session: { connectionId: 4, externalSessionId: "run" },
   state: "pending_input", expires: "2099-01-01T00:00:00Z", target: "check", key: "example",
   purpose: "<button>Allow</button>", command: { executable: "/opt/check", args: ["two words", "", "<script>", "x".repeat(700), "last"], dir: "/work" },
@@ -53,9 +53,11 @@ test("the actual review renders literal argv, masks supply and refuses mismatche
     { teamId: 1 }, { machineId: 2 }, { entries: [pin, pin] }, { entries: [{ ...pin, version: 0 }] }]) {
     assert.doesNotMatch(withVault(change), /checkbox|Use saved|in Vault/);
   }
-  for (const change of [{ command: null }, { state: "pending_approval" }]) {
+  for (const change of [{ command: null }, { state: "pending_approval" }, { worker: true },
+    { worker: undefined }, { vaultEnabled: false }, { vaultEnabled: undefined }]) {
     assert.doesNotMatch(withVault({}, { ...review, ...change }), /checkbox|Use saved|in Vault/);
   }
+  assert.match(withVault({}, { ...review, worker: true, vaultEnabled: false }), /type="password"/);
   for (const changes of [{ taskId: 11 }, { attempt: 2 }, { projectId: 7 }, { machineId: 2 }, { teamId: 9 }, { accountId: 9 },
     { session: { ...review.session, externalSessionId: "old" } }, { reviewId: review.ref }, { expires: "2000-01-01" },
     { state: "pending_approval", command: null }, { target: "" }, { command: { args: [] } }]) {

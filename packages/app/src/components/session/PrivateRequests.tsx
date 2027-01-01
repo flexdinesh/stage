@@ -121,6 +121,12 @@ function ReviewSlot({ scope, link }: { scope: Scope; link: string | null }) {
 type Choice = { allow: false; value?: never } | { allow: true; value?: string | undefined } | VaultApproval;
 type Decide = (review: HostReview, choice: Choice) => void;
 
+// Older servers omit the delivery policy. Never infer saved use from a key or a cached machine label.
+function canUseVault(review: HostReview) {
+  return review.worker === false && review.vaultEnabled === true &&
+    review.command !== null && review.state === "pending_input";
+}
+
 function ReadReview({ scope, decide }: { scope: Scope; decide: Decide }) {
   const api = useApi();
   const { id, launchAttempt } = scope.task;
@@ -148,8 +154,8 @@ function ReadReview({ scope, decide }: { scope: Scope; decide: Decide }) {
       window.removeEventListener("pagehide", expire);
     };
   }, [view]);
-  const direct = typeof view !== "string" && matches(view, scope) && view.command !== null && view.state === "pending_input";
-  const { view: vault } = useVault(api, id, launchAttempt, direct);
+  const enabled = typeof view !== "string" && matches(view, scope) && canUseVault(view);
+  const { view: vault } = useVault(api, id, launchAttempt, enabled);
   if (typeof view === "string") return <Notice text={view} />;
   return <ReviewContent scope={scope} review={view} decide={decide} vault={vault} />;
 }
@@ -158,9 +164,8 @@ type ReviewProps = { scope: Scope; review: HostReview; decide: Decide; vault?: V
 
 export function ReviewContent({ scope, review, decide, vault = null }: ReviewProps) {
   if (!matches(review, scope)) return <Notice text={stale} />;
-  const direct = review.command !== null && review.state === "pending_input";
   const checked = vault && typeof vault !== "string" && !matchesVault(vault, review) ? changed : vault;
-  return <ReviewForm scope={scope} review={review} decide={decide} vault={direct ? checked : null} />;
+  return <ReviewForm scope={scope} review={review} decide={decide} vault={canUseVault(review) ? checked : null} />;
 }
 
 // Preserve argument boundaries, empty strings, whitespace and literal escapes.
@@ -204,6 +209,7 @@ function ReviewForm({ scope, review: r, decide, vault }: ReviewProps) {
           <p className="font-mono text-meta text-muted">Connection #{r.session.connectionId} · Session <bdi>{r.session.externalSessionId}</bdi></p>
         </div>
         <p>Machine #{r.machineId} <bdi>{scope.machineName}</bdi> · Target <code className="font-medium">{r.target}</code></p>
+        {r.worker ? <p>Remote worker · One-time input only. Trust the worker account and anyone with its machine credential.</p> : null}
         <div className="border-t border-line pt-2">
           <p className="font-medium">Agent’s reason <span className="text-muted">(untrusted)</span></p>
           <p className="mt-1 whitespace-pre-wrap"><bdi>{r.purpose}</bdi></p>
@@ -234,7 +240,7 @@ function ReviewForm({ scope, review: r, decide, vault }: ReviewProps) {
           <p className="text-muted">
             {cmd === null
               ? "Stage holds this value in memory until expiry. You’ll review the command separately before it can run."
-              : "Only allow a target you trust. Stage sends the value once through standard input and discards the output."}
+              : "Stage sends the value once through standard input and discards output. The program can keep or forward it. Only approve a program and host account you trust."}
           </p>
         </div>
         <div className="flex gap-2">

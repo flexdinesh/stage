@@ -64,6 +64,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **[Task trees](https://stage.hoplabs.dev/docs/guides/trees)**: link tasks so they run in order and pass their results on.
 - **[Multiple machines](https://stage.hoplabs.dev/docs/guides/machines)**: optional. Add a worker on another machine and send it tasks.
 - **[Your agent](https://stage.hoplabs.dev/docs/guides/agents)**: let it plan, run and report tasks over the CLI or MCP.
+- **[Private requests and Vault](docs/vault.md)**: approve one use by a trusted program and optionally save a value on the main machine.
 - <a id="https-and-push-notifications"></a>**[Notifications](https://stage.hoplabs.dev/docs/guides/phone)**: get a push when a task needs you. Other devices need an HTTPS address.
 - **[Schedules](https://stage.hoplabs.dev/docs/guides/schedules)**: create a fresh task every day, or on any cron.
 
