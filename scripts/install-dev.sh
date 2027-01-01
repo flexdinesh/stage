@@ -242,18 +242,18 @@ fi
 PREFIX=stage-dev WORKER_ONLY=0
 if [ "$MODE" = worker ]; then PREFIX=stage-dev-worker WORKER_ONLY=1; fi
 
-# without_mise_tools: PATH less the tool directories of an activated mise.
-# mise leaves those where they are, so a system Go ahead of them would run
-# with the pinned Go's GOROOT and fail to compile; without them mise puts the
-# pinned tools first.
+# without_mise_tools: PATH less mise's own directories: the tools of an
+# activated mise and its shims. mise puts the pinned tools where it finds
+# those, so a system Go ahead of them would run with the pinned Go's GOROOT
+# and fail to compile; without them the pinned tools come first.
 without_mise_tools() {
   (
-    installs="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/installs"
+    data="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
     out='' IFS=:
     set -f
     for dir in $PATH; do
       case "$dir" in
-        "$installs"/*) ;;
+        "$data"/installs/* | "$data"/shims) ;;
         *) out="$out${out:+:}$dir" ;;
       esac
     done
