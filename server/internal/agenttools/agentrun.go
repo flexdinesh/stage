@@ -182,7 +182,7 @@ type ReportTaskArgs struct {
 	Links     []LinkArg `json:"links,omitempty" jsonschema:"up to 20 labelled links (CI run, deploy, doc); with the summary and references they become the accepted result dependents receive"`
 	Complete  *bool     `json:"complete,omitempty" jsonschema:"completed: complete the task and release dependents (default true); false leaves it for review"`
 	RequestID string    `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
-	Question  string    `json:"question,omitempty" jsonschema:"needs_input: required question for the user (up to 16 KiB)"`
+	Question  string    `json:"question,omitempty" jsonschema:"needs_input: required question for the user (up to 16 KiB). No secrets. Stage records the answer."`
 	Options   []string  `json:"options,omitempty" jsonschema:"needs_input: up to 10 suggested answers; the user may also type one"`
 }
 

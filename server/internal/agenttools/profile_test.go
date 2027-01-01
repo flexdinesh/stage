@@ -11,6 +11,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,7 +41,9 @@ func TestRunnerProfile(t *testing.T) {
 		t.Fatalf("runner tools %v, want %v", got, want)
 	}
 	init := runner.InitializeResult()
-	if init == nil || init.Instructions != agenttools.RunnerGuide("stage") || !strings.Contains(init.Instructions, "needs_input") || strings.Contains(init.Instructions, "create_task") {
+	if init == nil || init.Instructions != agenttools.RunnerGuide("stage") ||
+		!strings.Contains(init.Instructions, contract.QuestionGuidance) ||
+		!strings.Contains(init.Instructions, "needs_input") || strings.Contains(init.Instructions, "create_task") {
 		t.Fatalf("runner instructions %+v", init)
 	}
 	full := toolNames(t, connect(t, &agenttools.Ops{Client: off}))
