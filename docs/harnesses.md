@@ -141,6 +141,54 @@ tracked session references and cancels the stream when its watch changes.
 Discovery sessions are excluded. The runner uses this interface on the
 adapter's machine, including on a worker.
 
+### Private secret requests
+
+**Activation BLOCKED.** No shipped adapter authenticates a private request
+from the original root execution outside the model and its shell. This is
+the first gate in [ADR 0046](adr/0046-one-time-secrets.md). The table
+covers the adapters in this repository.
+
+| Adapter | Local support | Launch and dispatch evidence |
+| --- | --- | --- |
+| Codex | Unavailable | [Launch](../server/internal/codex/launch.go) checkpoints the thread, starts a turn on the shared daemon and unsubscribes. The [client](../server/internal/codex/client.go) opens the launch connection without a server request handler. An [approval watch](../server/internal/codex/approval_watch.go) resumes threads on another connection and can receive replayed approvals. Neither a subscription nor an RPC ID proves exclusive dispatch. |
+| T3 | Unavailable | [Launch identity](../server/internal/t3/launch_identity.go) pins an outgoing MCP launch to its environment, scope and expected thread. It supplies no private callback from that thread's root execution. |
+| OpenCode | Unavailable | The [checkpoint](../server/internal/opencode/launch.go) pins process, session, message and prompt admission. Shared server events and session IDs provide no private reverse channel. |
+| Claude Code | Unavailable | The [background launch](../server/internal/claudecode/launch.go) uses prompt correlation. [HTTP hooks](../server/internal/claudecode/hooks.go) share a settings file across launches and wakeups. Their listener credential cannot attest one run. |
+| All adapters over a worker | Unavailable | [Worker forwarding](../server/internal/remote/host.go) authenticates a machine. No private request trait or message crosses it. |
+
+The missing primitive is a harness-owned dispatcher exclusive to one
+fresh launch. It must authenticate each root tool call independently of
+arguments, reject child and unrelated turns, pin the immutable target,
+and signal channel loss before reuse. A shared daemon socket, a caller
+header, a prompt marker, an agent credential or a machine registration
+alone cannot establish this. The upstream [isolated dynamic tools
+experiment](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
+requires an ephemeral reviewer that rejects resume. It does not establish
+these properties for the resumable threads Stage launches.
+
+[ForLaunch](../server/internal/secretuse/launch.go) requires workspace
+launch availability, the local-only `Capabilities.SecretRequests`
+declaration and `execution.As[secretuse.RequestSource]`. No worker
+advertisement or serialized capabilities can enable it. Only a trusted
+launcher may supply the authorization snapshot. Pin the installation,
+human team initiator, project, task attempt, connection, registration
+generation and sandbox before launch. Confirm the external session and
+execution against that same attempt before handing the adapter its
+request endpoint. Keep the owner endpoint with the broker.
+
+On stop, authorization loss, rebinding or end, Stage must cancel the
+attempt lifetime. The adapter must cancel the channel on disconnect or
+run end. Neither lifetime is the launch RPC timeout. A failed recheck
+revokes the grant permanently. Checkpoint replay, correlation, link
+repair, pause/resume and reconnect cannot recover it. There is no
+production dispatcher or lifecycle wiring yet.
+
+Run `mise run check:secret-use` for the test-only dispatcher, local
+Docker pipes, worker refusal and revocation tests. `mise run check:go`
+also exercises the Codex adapter against a temporary daemon socket with
+spoofed tool arguments and a replayed ordinary approval. Neither test
+certifies live support.
+
 ### Session interaction and activity
 
 Follow [ADR 0014](adr/0014-session-surface.md) and the

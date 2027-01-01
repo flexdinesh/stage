@@ -166,6 +166,10 @@ independent enrollment in production nor protection of the review device.
 
 ## Product gates and surfaces
 
+Gate 1 remains **BLOCKED**. The [adapter support matrix and private launch
+contract](../harnesses.md#private-secret-requests) describe what is missing
+and how to exercise the isolated checks.
+
 1. Prove one adapter can keep a launch channel outside shell authority and
    bind the installation, team, owner, project, task attempt, session,
    connection, machine registration and immutable sandbox. Declare support

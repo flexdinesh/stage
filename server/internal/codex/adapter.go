@@ -178,6 +178,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 		return execution.Capabilities{}, err
 	}
 	c := execution.Capabilities{
+		SecretRequests: execution.Availability{Reason: "Codex approval watches can resume independently of launch."},
 		Operations: map[execution.Op]execution.Availability{
 			execution.OpLaunch: available, execution.OpStop: available, execution.OpReply: available, execution.OpAttention: available,
 			execution.OpImages:          available,

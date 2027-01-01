@@ -116,6 +116,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 	}
 	yes := execution.Availability{Available: true}
 	out := execution.Capabilities{Operations: map[execution.Op]execution.Availability{}, Models: []execution.Model{}}
+	out.SecretRequests = execution.Availability{Reason: "T3 pins the launched thread without a private run channel."}
 	for _, op := range []execution.Op{execution.OpLaunch, execution.OpStop, execution.OpReply, execution.OpAttention, execution.OpImages, execution.OpSessionRename} {
 		out.Operations[op] = yes
 	}

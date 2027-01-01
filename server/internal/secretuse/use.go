@@ -32,6 +32,7 @@ var (
 // identifies an immutable execution environment, including its inputs.
 type Scope struct {
 	Installation, Registration, Sandbox string
+	ExecutionID                         string
 	ProjectID, TaskID                   int64
 	Attempt                             int
 	Owner                               db.AttemptIdentity
@@ -91,6 +92,8 @@ type Owner struct{ run *binding }
 
 type binding struct {
 	ctx      context.Context
+	current  func() bool
+	revoke   context.CancelFunc
 	scope    Scope
 	target   Target
 	mu       sync.Mutex
@@ -115,14 +118,23 @@ const (
 // Bind must be called by the trusted launcher once per run, after channel
 // verification. Cancel ctx on any change of identity or execution boundary.
 func Bind(ctx context.Context, scope Scope, target Target) (Agent, Owner, error) {
-	if ctx.Err() != nil || target == nil || scope.Installation == "" || scope.Registration == "" ||
-		scope.Sandbox == "" || target.SandboxID() != scope.Sandbox ||
-		scope.ProjectID <= 0 || scope.TaskID <= 0 || scope.Attempt <= 0 ||
-		scope.Owner.TeamID <= 0 || scope.Owner.InitiatorUserID <= 0 || scope.Owner.Kind != db.InitiatorUser ||
-		scope.Session.ConnectionID <= 0 || scope.Session.ExternalSessionID == "" {
+	return bindRun(ctx, scope, target, nil)
+}
+
+func (s Scope) eligible(target Target) bool {
+	return target != nil && s.Installation != "" && s.Registration != "" &&
+		s.Sandbox != "" && target.SandboxID() == s.Sandbox &&
+		s.ProjectID > 0 && s.TaskID > 0 && s.Attempt > 0 &&
+		s.Owner.TeamID > 0 && s.Owner.InitiatorUserID > 0 && s.Owner.Kind == db.InitiatorUser &&
+		s.Session.ConnectionID > 0
+}
+
+func bindRun(ctx context.Context, scope Scope, target Target, current func() bool) (Agent, Owner, error) {
+	if ctx.Err() != nil || !scope.eligible(target) || scope.Session.ExternalSessionID == "" {
 		return Agent{}, Owner{}, ErrUnavailable
 	}
-	b := &binding{ctx: ctx, scope: scope, target: target, requests: make(map[string]*request)}
+	ctx, revoke := context.WithCancel(ctx)
+	b := &binding{ctx: ctx, current: current, revoke: revoke, scope: scope, target: target, requests: make(map[string]*request)}
 	context.AfterFunc(ctx, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -260,8 +272,17 @@ func (b *binding) lookup(ref string) *request {
 	return nil
 }
 
+// Latch any failed recheck. Restoring access or reconnecting must never
+// revive the old channel, even if all the public identifiers match again.
+func (b *binding) recheck() {
+	if b.ctx.Err() == nil && b.current != nil && (!b.current() || b.target.SandboxID() != b.scope.Sandbox) {
+		b.revoke()
+	}
+}
+
 // The binding lock guards every transition, including timer callbacks.
 func (b *binding) expire() {
+	b.recheck()
 	r := b.active
 	if r != nil && r.State != Running && (b.ctx.Err() != nil || !time.Now().Before(r.Expires) || b.target.SandboxID() != b.scope.Sandbox) {
 		b.finish(r, Expired)
@@ -361,6 +382,7 @@ func (b *binding) decideLocked(decision string, allow bool, value []byte) (*requ
 
 func (b *binding) dispatch(cmd Command, line []byte) State {
 	defer clear(line)
+	b.recheck()
 	ctx, cancel := context.WithTimeout(b.ctx, time.Minute)
 	defer cancel()
 	if ctx.Err() != nil || !b.accepts(cmd) {

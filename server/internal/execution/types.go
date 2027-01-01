@@ -280,7 +280,10 @@ type Model struct {
 	Permissions []Choice `json:"permissions"`
 }
 type Capabilities struct {
-	Permissions []Choice `json:"permissions,omitempty"`
+	// SecretRequests is local launch preflight only (ADR 0046). Never
+	// accept it from a worker or expose it as a product operation.
+	SecretRequests Availability `json:"-"`
+	Permissions    []Choice     `json:"permissions,omitempty"`
 	// Options apply whatever the model (a harness-wide setting); a model's
 	// own options sit beside them. Ids never collide (Valid).
 	Options []Option `json:"options,omitempty"`
