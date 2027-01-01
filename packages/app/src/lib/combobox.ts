@@ -16,14 +16,12 @@ export interface ComboboxOption {
   chip?: string | undefined;
   /** The chip's state tone (e.g. need for a machine offline for days, bad for an overloaded one); plain when unset. */
   chipTone?: "idle" | "need" | "bad" | undefined;
-  /** Decorative art before the label, in the list and the closed trigger (e.g. a connection's harness mark). */
+  /** Decorative art before the label, in the list and the closed trigger (e.g. a harness's mark). */
   icon?: ReactNode;
   /** Muted mono label at the row's end (e.g. a model's provider). */
   tag?: string | undefined;
   /** Span of `tag` to bold. */
   tagMatch?: MatchRange | null | undefined;
-  /** Art before the tag, in the list and a `showTag` trigger (e.g. the machine glyph on a connection's machine). */
-  tagIcon?: ReactNode;
   /** Muted mono text at the row's very end that search ignores (e.g. how long ago a workspace last got a task). */
   aside?: string | undefined;
   /** What `aside` means, for screen readers (e.g. "last task 2h ago"). */
