@@ -19,8 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 )
 
-// Private to the custodian proof. No deployment supplies the independent
-// enrollment, protected head or separated service identity yet.
+// The proof and trusted host supply different registration and key sources.
 type vaultScope struct {
 	Installation, Registration string
 	Team, Owner, Project       int64
@@ -66,6 +65,10 @@ func (c serviceCredentials) aead(s vaultScope, version uint64) (cipher.AEAD, err
 		return nil, ErrUnavailable
 	}
 	defer f.Close()
+	return readKey(f)
+}
+
+func readKey(f fs.File) (cipher.AEAD, error) {
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0400 || info.Size() != 32 {
 		return nil, ErrUnavailable
@@ -82,10 +85,14 @@ func (c serviceCredentials) aead(s vaultScope, version uint64) (cipher.AEAD, err
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
+type keySource interface {
+	aead(vaultScope, uint64) (cipher.AEAD, error)
+}
+
 type vault struct {
 	mu        sync.Mutex
 	scope     vaultScope
-	keys      serviceCredentials
+	keys      keySource
 	files     *os.Root
 	authority vaultAuthority
 }
@@ -95,7 +102,7 @@ type vault struct {
 func (v *vault) lock() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.keys = serviceCredentials{}
+	v.keys = nil
 }
 
 type entry struct {
@@ -145,13 +152,13 @@ func (s vaultScope) valueAAD(version uint64, e entry) []byte {
 func (v *vault) load() (*catalog, error) {
 	c, err := v.readCatalog()
 	if err != nil {
-		v.keys = serviceCredentials{}
+		v.keys = nil
 	}
 	return c, err
 }
 
 func (v *vault) readCatalog() (*catalog, error) {
-	if !v.scope.valid() || v.authority == nil || v.files == nil || v.keys.mount == nil {
+	if !v.scope.valid() || v.authority == nil || v.files == nil || v.keys == nil {
 		return nil, ErrUnavailable
 	}
 	head, err := v.authority.current(v.scope)
@@ -211,7 +218,7 @@ func (v *vault) commit(c *catalog, version uint64) error {
 		return ErrUnavailable
 	}
 	if v.authority.advance(v.scope, c.head, next) != nil {
-		v.keys = serviceCredentials{}
+		v.keys = nil
 		return ErrUnavailable
 	}
 	if c.head.Revision != uuid.Nil {

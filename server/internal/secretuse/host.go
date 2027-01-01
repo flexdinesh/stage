@@ -37,6 +37,7 @@ type Service struct {
 	store    *db.Store
 	access   db.StartAccess
 	provider Provider
+	saved    *hostVault
 	mu       sync.Mutex
 	runs     map[uuid.UUID]*reviews
 	pending  map[int64]reviewHint

@@ -28,7 +28,7 @@ import type {
   TreeTargetRequest,
   TreeTargetResponse,
   Attachment,
-  HostReview, SecretStatus, SessionRef,
+  HostReview, SecretStatus, SessionRef, VaultApproval, VaultChange, VaultList,
   Badge,
   CreateProjectRequest,
   CreateTaskRequest,
@@ -493,7 +493,18 @@ export function createApi(transport: Transport) {
     taskActions: (id: number) => apiFetch<HarnessAction[]>(`/tasks/${id}/actions`),
     runTaskAction: (id: number, actionId: string, input: Record<string, unknown>, confirmed: boolean) =>
       apiFetch<ActionResult>(`/tasks/${id}/actions/${encodeURIComponent(actionId)}`, actionPost(input, confirmed)),
-    /** What the task's session waits on (409 `operation_unavailable` when its harness can't answer from Stage). */
+    secretVault: (id: number, attempt: number, signal: AbortSignal) =>
+      ownerRequest<VaultList>(`/tasks/${id}/attempts/${attempt}/secret-requests/vault`, { method: "GET", signal }),
+    changeSecretVault: (id: number, attempt: number, change: VaultChange) =>
+      ownerRequest<VaultList>(`/tasks/${id}/attempts/${attempt}/secret-requests/vault`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
+      }),
+    approveVaultUse: (review: HostReview, approval: VaultApproval) =>
+      ownerRequest<SecretStatus>(`/tasks/${review.taskId}/attempts/${review.attempt}/secret-requests/${encodeURIComponent(review.ref)}/decision`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision: review.revision, decision: review.decision, allow: true,
+          save: approval.save, saved: approval.saved, value: approval.value }),
+      }),
     secretReviews: (id: number, attempt: number, signal: AbortSignal) =>
       ownerRequest<{ reviews: HostReview[]; available: boolean }>(`/tasks/${id}/attempts/${attempt}/secret-requests/reviews`, { method: "GET", signal }),
     decideSecret: (review: HostReview, allow: boolean, value?: string) =>
@@ -502,6 +513,7 @@ export function createApi(transport: Transport) {
         body: JSON.stringify({ revision: review.revision, decision: review.decision, allow,
           ...(allow && review.state === "pending_input" ? { value } : {}) }),
       }),
+    /** What the task's session waits on (409 `operation_unavailable` when its harness can't answer from Stage). */
     taskRequests: (id: number) => apiFetch<{requests: SessionRequest[]}>(`/tasks/${id}/requests`),
     getActivity: (id: number, q: {attempt?: number; limit?: number} = {}) =>
       apiFetch<{activity: Activity}>(`/tasks/${id}/activity${toQuery(q)}`),

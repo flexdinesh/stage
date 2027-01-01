@@ -116,7 +116,7 @@ func secretResult(w http.ResponseWriter, result any, err error) error {
 	case errors.Is(err, secretuse.ErrConflict), errors.Is(err, db.ErrSecretConflict):
 		accessError(w, 409, "secret_conflict", "The request changed or was already decided.")
 	case errors.Is(err, secretuse.ErrUnavailable):
-		accessError(w, 409, "secret_unavailable", "No trusted target is available for this run.")
+		accessError(w, 409, "secret_unavailable", "The requested private operation is unavailable for this run.")
 	case errors.Is(err, db.ErrNotFound), errors.Is(err, db.ErrStartDenied), errors.Is(err, db.ErrNoTeamScope):
 		accessError(w, 404, "session_unavailable", "This session is not available.")
 	default:
@@ -133,7 +133,8 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 	if err != nil || parseErr != nil || n < 1 || strconv.Itoa(n) != r.PathValue("attempt") {
 		return invalid()
 	}
-	owner := r.Pattern == "GET "+secretPath+"/reviews" || r.Pattern == "POST "+secretPath+"/{ref}/decision"
+	vault := r.Pattern == "GET "+secretPath+"/vault" || r.Pattern == "POST "+secretPath+"/vault"
+	owner := vault || r.Pattern == "GET "+secretPath+"/reviews" || r.Pattern == "POST "+secretPath+"/{ref}/decision"
 	var caller *db.SessionRef
 	var live func(context.Context) bool
 	if owner {
@@ -159,6 +160,20 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 	}
 	if r.URL.RawQuery != "" && r.Pattern != "GET "+secretPath+"/{ref}" || r.Method == "GET" && r.ContentLength != 0 {
 		return invalid()
+	}
+	if vault {
+		var change *secretuse.VaultChange
+		if r.Method == http.MethodPost {
+			if ok, _ := session.Support(ctx); !ok {
+				return secretResult(w, nil, secretuse.ErrUnavailable)
+			}
+			change = new(secretuse.VaultChange)
+			if !secretBody(w, r, change) {
+				return invalid()
+			}
+		}
+		list, err := session.Vault(ctx, change, live)
+		return secretResult(w, list, err)
 	}
 	if r.Pattern == "GET "+secretPath+"/support" {
 		available, code := session.Support(ctx)
@@ -211,10 +226,12 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 			return secretResult(w, nil, err)
 		}
 		var input struct {
-			Revision string  `json:"revision"`
-			Decision string  `json:"decision"`
-			Allow    *bool   `json:"allow"`
-			Value    *string `json:"value"`
+			Revision string                `json:"revision"`
+			Decision string                `json:"decision"`
+			Allow    *bool                 `json:"allow"`
+			Value    *string               `json:"value"`
+			Save     *string               `json:"save"`
+			Saved    *secretuse.SavedEntry `json:"saved"`
 		}
 		if !secretBody(w, r, &input) || input.Allow == nil {
 			return invalid()
@@ -228,7 +245,7 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 		if input.Value != nil {
 			value = []byte(*input.Value)
 		}
-		result, err := session.Decide(ctx, ref, revision, decision, *input.Allow, value, live)
+		result, err := session.Decide(ctx, ref, revision, decision, *input.Allow, secretuse.DecisionInput{Value: value, Save: input.Save, Saved: input.Saved}, live)
 		return secretResult(w, result, err)
 	}
 	return invalid()

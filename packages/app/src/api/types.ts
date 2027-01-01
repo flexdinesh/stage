@@ -92,6 +92,30 @@ export interface SecretStatus {
   expires: string;
 }
 
+/** Owner-only metadata for one live task attempt. Never put this in a query cache. */
+export interface SavedEntry {
+  id: string;
+  name: string;
+  version: number;
+}
+
+export interface VaultList {
+  revision: string;
+  target: string;
+  entries: SavedEntry[];
+}
+
+export type VaultChange = { revision: string } & (
+  | { action: "create"; name: string; value: string }
+  | { action: "replace"; entry: SavedEntry; value: string }
+  | { action: "delete"; entry: SavedEntry }
+);
+
+/** Direct command only. save is the revision of the current VaultList. */
+export type VaultApproval =
+  | { save: string; value: string; saved?: never }
+  | { saved: SavedEntry; save?: never; value?: never };
+
 export interface HostReview extends SecretStatus {
   reviewId: string;
   state: "pending_input" | "pending_approval";

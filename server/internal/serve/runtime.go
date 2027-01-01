@@ -100,6 +100,14 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 	if err != nil {
 		return nil, err
 	}
+	if raw := h.cfg.Getenv(config.SecretVaultEnv); raw != "" && provider != nil {
+		closeVault, err := secrets.EnableVault(h.cfg.DataDir, raw)
+		if err != nil {
+			h.logger.Warn("saved input disabled: check vault configuration, permissions and current key")
+		} else {
+			cleanup.add(closeVault)
+		}
+	}
 	rt.secrets = secrets
 	secrets.Notify = rt.notifier.Review
 	rt.notifier.ReviewID = secrets.ReviewID

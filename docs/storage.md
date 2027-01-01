@@ -529,12 +529,43 @@ an effect from it. A new use requires a fresh request and approval.
 
 ## Saved vault custody
 
-**Disabled on every deployment.** Only the isolation proof in
-`server/internal/secretuse` constructs a vault. Stage has no independent
+### Trusted host
+
+[Optional saved input](runtime.md#enable-saved-input) reuses the AES-256-GCM
+catalog in `server/internal/secretuse/vault.go`. No SQL changes. Each value
+and the entire index are separately sealed with Go's random-nonce GCM.
+The authenticated scope binds the installation, team, initiating account,
+membership generation, access mode, project, local machine, registration
+identity, creation time and owner, target ID and exact command. A value also
+binds the key version, name, UUID and entry version. The index binds the
+key version and snapshot UUID. A changed policy or scope cannot open it.
+
+One process holds an exclusive lock in the private operator directory.
+The operator supplies a separate 32-byte key file per version. Stage opens
+it anew on each catalog load. A synced immutable snapshot under
+`<data-dir>/vault/<uuid>` precedes atomic replacement and directory sync of
+the operator's `head`. The server compares that pointer to its in-memory
+copy on each load and before publication. Only an explicit initial marker
+with an empty directory starts a new catalog. Treat orphans as sensitive.
+The host account protects both locations. An attacker who can roll back
+the operator directory together with the data can resurrect deleted entries.
+Never restore them together from an old backup.
+
+[Private management and approvals](api/secret-requests.md#saved-input)
+require live interaction on a current task. The host serializes changes
+with the receiver permit. A deletion, replacement or key rotation ordered
+before that permit prevents use of the old version. A later change cannot
+undo a spent permit. A save commits before the decision and may survive a
+lost response or a failed use. On authentication or key loss the catalog
+locks until restart. For rotation, recovery and revocation see the
+[operator procedure](runtime.md#rotate-or-recover-saved-input).
+
+### Isolation proof
+
+**Disabled on every deployment.** Stage has no independent
 [owner enrollment](adr/0046-one-time-secrets.md#independent-owner-verification),
 protected revision authority or verified separation of custodian and agent.
-There is no vault directory, key provisioning, new service or schema change
-on an installed system. Neither SQL engine, data copy, harness settings nor
+No installed system provisions the isolated provider. Neither SQL engine, data copy, harness settings nor
 worker credentials participate. Never import an existing harness secret.
 
 ### Provider prerequisites
