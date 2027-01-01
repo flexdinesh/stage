@@ -10,8 +10,36 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func secretInput(name string) any {
+	switch name {
+	case "request_secret":
+		return new(RequestSecretArgs)
+	case "run_with_secret":
+		return new(RunWithSecretArgs)
+	case "get_secret_request":
+		return new(GetSecretRequestArgs)
+	}
+	return nil
+}
+
+// The schema generator makes pointers and slices nullable. The agent API
+// requires omission of optional fields and an explicit array, even if empty.
+func secretSchema(s *jsonschema.Schema) {
+	caller := s.Properties["callerSession"]
+	caller.Type, caller.Types = "object", nil
+	if cmd := s.Properties["command"]; cmd != nil {
+		cmd.Type, cmd.Types = "object", nil
+		args := cmd.Properties["args"]
+		args.Type, args.Types = "array", nil
+	}
+	if wait := s.Properties["waitSeconds"]; wait != nil {
+		wait.Minimum, wait.Maximum = new(float64(0)), new(float64(25))
+	}
+}
 
 // Reject ambiguous input before the SDK normalizes JSON or echoes
 // unexpected property names in schema diagnostics.
@@ -21,18 +49,8 @@ func secretArguments(next mcp.MethodHandler) mcp.MethodHandler {
 		if method != "tools/call" || !ok {
 			return next(ctx, method, req)
 		}
-		var input any
-		switch call.Name {
-		case "request_secret":
-			input = new(RequestSecretArgs)
-		case "run_with_secret":
-			input = new(RunWithSecretArgs)
-		case "get_secret_request":
-			input = new(GetSecretRequestArgs)
-		default:
-			return next(ctx, method, req)
-		}
-		if validSecretArguments(call.Arguments, input) {
+		input := secretInput(call.Name)
+		if input == nil || validSecretArguments(call.Arguments, input) {
 			return next(ctx, method, req)
 		}
 		res := &mcp.CallToolResult{}

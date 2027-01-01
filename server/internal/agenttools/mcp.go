@@ -287,6 +287,9 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 	if err != nil {
 		panic(fmt.Sprintf("MCP tool %s input schema: %v", name, err))
 	}
+	if secretInput(name) != nil {
+		secretSchema(input)
+	}
 	mcp.AddTool(s, &mcp.Tool{Name: name, Description: desc, Annotations: ann, InputSchema: input},
 		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 			claim, err := o.metaClaim(ctx, req.Params.GetMeta())
