@@ -264,7 +264,8 @@ func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) err
 				p.URL = strings.TrimSuffix(p.URL, "/session")
 			}
 			if !event("notification", n.ID, streamNotification{
-				ID: n.ID, Event: n.Event, CreatedAt: n.CreatedAt, Read: n.ReadAt != nil,
+				// Replayed, spent review links must not alert a device again.
+				ID: n.ID, Event: n.Event, CreatedAt: n.CreatedAt, Read: n.ReadAt != nil || notify.IsReview(n) && !s.Push.ReviewPending(n),
 				Tag: p.Tag, Title: p.Title, Body: p.Body, URL: p.URL, Tier: p.Tier, ProjectID: p.ProjectID,
 			}) {
 				return false

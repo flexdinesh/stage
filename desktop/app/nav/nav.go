@@ -383,11 +383,16 @@ func T3WebURL(publicURL, raw string) (string, error) {
 	return base.String() + "/" + url.PathEscape(env) + "/" + url.PathEscape(id), nil
 }
 
+var reviewPath = regexp.MustCompile(`^/tasks/[1-9][0-9]{0,17}/session#review-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
+
 // AlertPath validates the app path a native notification click opens:
 // /tasks/<n>, /trees/<n>, /schedules/<n>, /machines/<n>/settings, /settings and /?inbox, exactly
-// (no query or fragment; historical /sessions and #answer paths are
+// (only the exact private review fragment is allowed; historical /sessions and #answer paths are
 // rejected). It returns p unchanged when allowed.
 func AlertPath(p string) (string, bool) {
+	if reviewPath.MatchString(p) {
+		return p, true
+	}
 	switch p {
 	case "/settings", "/?inbox":
 		return p, true

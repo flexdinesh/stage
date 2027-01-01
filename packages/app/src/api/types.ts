@@ -86,6 +86,30 @@ export interface SessionRef {
   externalSessionId: string;
 }
 
+export interface SecretStatus {
+  ref: string;
+  state: "pending_input" | "ready" | "pending_approval" | "running" | "denied" | "expired" | "succeeded" | "failed" | "unknown";
+  expires: string;
+}
+
+export interface HostReview extends SecretStatus {
+  reviewId: string;
+  state: "pending_input" | "pending_approval";
+  taskId: number;
+  attempt: number;
+  projectId: number;
+  teamId: number;
+  accountId: number;
+  machineId: number;
+  session: SessionRef;
+  target: string;
+  key: string;
+  purpose: string;
+  command: { executable: string; args: string[]; dir: string } | null;
+  revision: string;
+  decision: string;
+}
+
 export interface ApiErrorBody {
   error: string;
   /** Machine-readable reason on some 409s (e.g. already_answered, request_stale). */
@@ -1132,6 +1156,8 @@ export interface TaskWorkspace {
 }
 
 export interface Task {
+  /** Public navigation marker only. The owner route decides whether to show a review. */
+  reviewId?: string;
   /** Opens it in Stage; absent in lists (docs/api.md "Stage links"). */
   stageLink?: string;
   links?: ExecutionLinks;
@@ -2455,6 +2481,7 @@ export type NotificationEvent =
   | "update_blocked";
 
 export interface Notification {
+  reviewPending?: boolean;
   links?: ExecutionLinks;
   connectionId: number;
   id: number;

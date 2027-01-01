@@ -17,7 +17,7 @@ import { liveActivity, planStepLive, sessionLive } from "../../lib/sessionActivi
 import { composerDelivery, sessionMessage } from "../../lib/sessionComposer.ts";
 import { taskQueueKey } from "../../lib/sessionQueue.ts";
 import { connectionSettingsPath } from "../../lib/machinePages.ts";
-import { parseAttempt, REQUESTS_ANCHOR, requestsPath } from "../../lib/taskSession.ts";
+import { parseAttempt, REQUESTS_ANCHOR, REVIEW_PREFIX, requestsPath } from "../../lib/taskSession.ts";
 import { canStart, isPaused } from "../../lib/tasks.ts";
 import { usePlatform } from "../../platform/context.tsx";
 import { DeclaredActions } from "../DeclaredActions.tsx";
@@ -37,6 +37,7 @@ import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, PhoneActionBar, 
 import { ActivitySection } from "./ActivitySection.tsx";
 import { AgentView } from "./AgentView.tsx";
 import { PastSessionBanner } from "./PastSessionBanner.tsx";
+import { PrivateRequests } from "./PrivateRequests.tsx";
 import { SessionComposer } from "./SessionComposer.tsx";
 import { useSessionDraft } from "./SessionDraft.tsx";
 import { SESSION_ACTIONS_ANCHOR, SessionHeader } from "./SessionHeader.tsx";
@@ -171,7 +172,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const requestsAnchor = useRef<HTMLDivElement>(null);
   const location = useLocation();
   useEffect(() => {
-    if (!waiting || location.hash !== `#${REQUESTS_ANCHOR}`) return;
+    if (!location.hash.startsWith(REVIEW_PREFIX) && (!waiting || location.hash !== `#${REQUESTS_ANCHOR}`)) return;
     requestsAnchor.current?.scrollIntoView({ block: "start" });
     requestsAnchor.current?.focus({ preventScroll: true });
   }, [waiting, location]);
@@ -253,9 +254,10 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
               <div
                 id={waiting ? REQUESTS_ANCHOR : undefined}
                 ref={requestsAnchor}
-                tabIndex={waiting ? -1 : undefined}
+                tabIndex={-1}
                 className="flex scroll-mt-4 flex-col gap-3.5 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]"
               >
+                <PrivateRequests task={task} machineId={machine?.id} machineName={machine?.label} />
                 {waiting ? (
                   <>
                     <RequestsPanel key={task.launchAttempt} taskId={task.id} requests={requests.requests} target={harnessTarget(harness)} stateRevision={task.stateRevision} />

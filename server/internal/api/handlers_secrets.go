@@ -170,7 +170,7 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) error {
 	}
 	if r.Pattern == "GET "+secretPath+"/reviews" {
 		list, err := session.Reviews(ctx)
-		return secretResult(w, map[string]any{"reviews": list}, err)
+		return secretResult(w, map[string]any{"reviews": list, "available": session.Supported(ctx)}, err)
 	}
 	if r.Pattern == "POST "+secretPath {
 		var input secretuse.Request

@@ -91,6 +91,8 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 		return nil, err
 	}
 	rt.secrets = secrets
+	secrets.Notify = rt.notifier.Review
+	rt.notifier.ReviewID = secrets.ReviewID
 	rt.wireHooks()
 	if err := rt.local.compose(ctx, store, h.cfg, rt.registry, rt.moved.heldElsewhere, o.HarnessOverrides, rt.eng.Kick, rt.cliName, h.logger); err != nil {
 		return nil, err

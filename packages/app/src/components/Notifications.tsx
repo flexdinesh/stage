@@ -1,6 +1,6 @@
 import { hashKey, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import {
   keys,
@@ -25,7 +25,7 @@ import { folderName, sessionRowTitle, type SessionAction } from "../lib/harnesse
 import { pushFooterNote } from "../lib/push.ts";
 import { newToastEvents, reconcileToasts } from "../lib/notification-toasts.ts";
 import { presenceReporter } from "../lib/presence.ts";
-import { INBOX_PATH, notificationEventLabel, notificationEventTone, notificationPath, notificationSubject, type NotificationSubject } from "../lib/notification-events.ts";
+import { INBOX_PATH, isReview, notificationEventLabel, notificationEventTone, notificationPath, notificationSubject, type NotificationSubject } from "../lib/notification-events.ts";
 import { IconBell, IconClose } from "./icons.tsx";
 import { NotificationEventBadge, taskStateLabel, taskStateTone } from "./StateBadge.tsx";
 import { StateLead } from "./trees/TreeNode.tsx";
@@ -51,6 +51,7 @@ import {
   RowList,
   Segmented,
   TextLink,
+  buttonClass,
   cx,
   errorText,
   panelFrameClass,
@@ -78,7 +79,7 @@ const TOAST_MS = 8000;
 const MAX_TOASTS = 3;
 
 /** A needs-input notification whose task/session is still waiting. */
-const stillWaiting = (n: Notification) => n.event === "needs_input" && n.currentState === "needs_input";
+const stillWaiting = (n: Notification) => n.reviewPending || n.event === "needs_input" && n.currentState === "needs_input";
 
 /** A ready notification whose task still waits in backlog: it can be started from here. */
 const startable = (n: Notification): n is Notification & { taskId: number } =>
@@ -429,7 +430,7 @@ function RowSessionButton({ action, harness, waiting, answered = false, checking
 
 function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
   const action = useNotificationAction()(n);
-  const resume = rowResume({ action, waiting: stillWaiting(n), agentRun: n.agentRun });
+  const resume = isReview(n) ? null : rowResume({ action, waiting: stillWaiting(n), agentRun: n.agentRun });
   const { name } = useHarnesses();
   const sticky = n.event === "needs_input";
   const [paused, setPaused] = useState(false);
@@ -503,7 +504,7 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
             {startable(n) ? <StartButton taskId={n.taskId} start={start} explain /> : null}
             <ToastView n={n} onDismiss={onDismiss} />
             {/* A toast reads no requests: View opens the task, which answers it or says where to. */}
-            <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} checking={n.taskId !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
+            {isReview(n) ? null : <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} checking={n.taskId !== null} agentRun={n.agentRun} connectionId={n.connectionId} />}
           </div>
         </div>
         {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} />}
@@ -522,7 +523,7 @@ function ToastView({ n, onDismiss }: { n: Notification; onDismiss: () => void })
         void navigate(notificationPath(n));
       }}
     >
-      {n.event === "update_blocked" ? "See the fix" : "View"}
+      {isReview(n) ? "Review" : n.event === "update_blocked" ? "See the fix" : "View"}
     </Button>
   );
 }
@@ -546,7 +547,7 @@ function groupByDay(rows: InboxRow[], now: Date = new Date()): Group[] {
   for (const row of rows) {
     const n = row.group;
     const t = new Date(n.createdAt).getTime();
-    const index = n.currentState === "needs_input" ? 0 : t >= today.getTime() ? 1 : t >= yesterday.getTime() ? 2 : 3;
+    const index = n.reviewPending || n.currentState === "needs_input" ? 0 : t >= today.getTime() ? 1 : t >= yesterday.getTime() ? 2 : 3;
     const g = groups[index];
     g?.items.push(row);
   }
@@ -748,7 +749,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
   const subject = notificationSubject(n);
   // Tasks and sessions have a live state; a tree or schedule row reads as its event.
   const live = subject === "task" || subject === "session";
-  const waiting = live && n.currentState === "needs_input";
+  const waiting = live && (n.reviewPending === true || n.currentState === "needs_input");
   // The task's requests Stage can answer: one approval on the row, else Answer on the task.
   // Teams v1 (#903, #908): a row whose session details the server left out is someone else's run: no request read.
   const teams = useActiveTeam() !== null;
@@ -767,7 +768,9 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
     </>
   );
   // One action at most. A task's page has Open once nothing waits; a session no task owns has no other way there.
-  const main = startable(n) ? (
+  const main = n.reviewPending && isReview(n) ? (
+    <Link to={path} onClick={onNavigate} className={cx(buttonClass("primary", true), slotClass)}>Review</Link>
+  ) : startable(n) ? (
     <StartButton taskId={n.taskId} start={start} className={slotClass} />
   ) : answer.action !== null && n.taskId !== null ? (
     <RowRequestControls action={answer.action} taskId={n.taskId} busy={answer.busy} onRespond={answer.onRespond} onNavigate={onNavigate} slotClass={slotClass} />
@@ -803,7 +806,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
       )}
       note={<RowRequestLine action={answer.action} className={cx(rowTipClass, "text-meta-sm! leading-4 [word-spacing:-2px]")} />}
       status={waiting ? (
-        <WaitingState connectionId={n.connectionId} elsewhere={action === null && answer.action === null && checked && !n.agentRun} />
+        <WaitingState connectionId={n.connectionId} elsewhere={!n.reviewPending && action === null && answer.action === null && checked && !n.agentRun} />
       ) : (
         <StateLead tone={state.tone} hollow={false} live={state.running} ink={state.label === "ready"}>{state.label}</StateLead>
       )}

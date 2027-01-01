@@ -156,6 +156,8 @@ type Notifier struct {
 	// notification derived from a run's live session only to the run's
 	// verified initiator (#900).
 	SharedAccess bool
+	// ReviewID supplies the public marker for suppressing superseded alerts.
+	ReviewID func(int64, int) string
 	// Presence holds or skips pushes while a client of the account is in
 	// active use (nil = always push at once).
 	Presence *Presence
@@ -271,7 +273,7 @@ func notifiable(e workevent.Notice) bool {
 	case e.Schedule != nil:
 		return scheduleEvent(*e.Schedule) != ""
 	}
-	return e.Ready != 0 || e.Completed != 0 || e.Update != nil
+	return e.Review != nil || e.Ready != 0 || e.Completed != 0 || e.Update != nil
 }
 
 // scheduleEvent is a cron fire's event ("": none): ready is on the spawned
@@ -298,12 +300,14 @@ func scheduleEvent(r workevent.ScheduleRun) db.NotificationEvent {
 // one. Other events and personal mode: unchanged (nil, true).
 func (n *Notifier) private(ctx context.Context, tx *db.Store, e workevent.Notice, rec *db.NewNotification) (*db.LiveRecipient, bool, error) {
 	rec.TeamScoped = n.SharedAccess
-	if !n.SharedAccess || e.Task == nil && e.Session == nil {
+	if !n.SharedAccess || e.Task == nil && e.Session == nil && e.Review == nil {
 		return nil, true, nil
 	}
 	var id int64
 	var attempt int
-	if e.Task != nil && rec.Session == nil {
+	if e.Review != nil {
+		id, attempt = e.Review.TaskID, e.Review.Attempt
+	} else if e.Task != nil && rec.Session == nil {
 		t, err := tx.GetTask(ctx, e.Task.TaskID)
 		if err != nil {
 			return nil, false, fmt.Errorf("task %d: %w", e.Task.TaskID, err)
@@ -311,6 +315,9 @@ func (n *Notifier) private(ctx context.Context, tx *db.Store, e workevent.Notice
 		id, attempt = t.ID, t.LaunchAttempt
 	}
 	live, restricted, err := tx.LiveNotificationRecipient(ctx, id, attempt, rec.Session)
+	if e.Review != nil && !restricted {
+		return nil, false, err
+	}
 	if err != nil || !restricted {
 		return nil, err == nil, err
 	}
@@ -351,6 +358,10 @@ func PayloadFor(n db.Notification, badge int, machine string) Payload {
 	p := Payload{Title: n.Title, URL: n.URL, Tag: db.TagForKey(key), Badge: badge, Tier: TierFor(n.Event)}
 	if !n.CreatedAt.IsZero() {
 		p.Timestamp = n.CreatedAt.UnixMilli()
+	}
+	if IsReview(n) {
+		p.Title, p.Body = "Private request", "Needs input · Review in Stage"
+		return p
 	}
 	if n.ProjectID != nil {
 		p.ProjectID = *n.ProjectID
@@ -428,6 +439,16 @@ func notificationRecords(ctx context.Context, tx *db.Store, e workevent.Notice) 
 		// Retain task identity across restarts and ON DELETE SET NULL. Push
 		// navigation can open the current session without changing this key.
 		return []db.NewNotification{taskRecord(db.NotificationEvent(e.Task.To), t, t.Session)}, nil
+	case e.Review != nil:
+		r := e.Review
+		t, err := tx.GetTask(ctx, r.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if t.LaunchAttempt != r.Attempt || t.Session == nil || t.State != db.StateRunning && t.State != db.StateNeedsInput {
+			return nil, nil
+		}
+		return []db.NewNotification{{Event: db.EventNeedsInput, TaskID: &t.ID, Title: "Private request", URL: reviewURL(t.ID, r.ID)}}, nil
 	case e.Ready != 0:
 		return readyRecords(ctx, tx, e.Ready)
 	case e.Completed != 0:
@@ -586,6 +607,9 @@ func (n *Notifier) ResolvePush(ctx context.Context, sessionID int64, ref PushRef
 	}
 	if ref.EventID == 0 {
 		return teamPayload(testPayload(badge), team), nil
+	}
+	if IsReview(row) && !n.ReviewPending(row) {
+		return Payload{}, db.ErrNotFound
 	}
 	return teamPayload(n.payloadOf(ctx, row, badge), team), nil
 }

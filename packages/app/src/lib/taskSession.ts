@@ -1,3 +1,7 @@
+export const reviewIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+export const REVIEW_PREFIX = "#review-";
+export const reviewPath = (id: number, marker: string) => `${taskSessionPath(id)}${REVIEW_PREFIX}${marker}`;
+
 export const REQUESTS_ANCHOR = "requests";
 
 export const taskPath = (taskId: number) => `/tasks/${taskId}`;
