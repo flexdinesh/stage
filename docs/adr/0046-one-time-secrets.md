@@ -80,7 +80,8 @@ buffers is best effort and gives no guarantee about OS or runtime copies.
 ### Evidence and limits
 
 The internal Go contract has no product callers. Run `mise run check:secret-use`
-on a native Docker daemon. The test adapter binds the launched agent's
+on a native Linux Docker daemon reached through a trusted local Unix
+socket. The test adapter binds the launched agent's
 private pipes to its own request capability. The host test acts as owner.
 A separate consumer uses the same immutable scratch image and restrictions
 as the agent. The image has one test program, no mounts from the host,
@@ -89,12 +90,33 @@ consumer deliberately echoes disposable input. Check the actual agent
 exchange and the consumer's containment. Ordinary Go tests exercise
 revocation, racing decisions, expiry, replay and isolation across bindings.
 
+The only reviewable target is `/probe` with one argument `consume` in
+`/`. Its only input besides stdin is the executable in the pinned image.
+Both roles use the same fixed environment and non-root identity in
+separate containers. Before review the test checks the agent container
+and pins that image and profile. At dispatch it creates a stopped
+container, compares the resolved command, environment, mounts and limits
+with the pin, then attaches stdin by container ID. The probe checks
+descriptors, dump settings and identity before reading. The client
+discards both output streams. An interrupted run or uncertain cleanup
+returns `unknown` and consumes approval.
+
+Negative tests change the executable, argument boundaries, writable
+storage and environment. Separate test modes force an exit or leave a
+child in another process group. The checks inspect the agent pipes,
+container metadata and Docker logs for a disposable canary and verify
+container removal after cancellation and timeout.
+
 The test trusts the host, Docker daemon and test owner. It demonstrates
 channel separation, not human presence, real harness isolation or secure
 enrollment. Do not send real credentials. Even an approved program can
 encode input in side effects, timing or its exit status. Restrict consumers,
 egress and attempts. No arbitrary program has a universal non-disclosure
-guarantee.
+guarantee. The probe has a one-minute watchdog. A host or daemon failure
+can still leave test resources behind. The host test controls Docker and
+plays the owner. No shipped adapter provides this authority independently
+of the session and server, or proves equivalent containment for a real
+consumer. [Live delivery stays blocked](../harnesses.md#private-secret-requests).
 
 ### Independent owner verification
 
