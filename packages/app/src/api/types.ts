@@ -100,6 +100,14 @@ export interface SavedEntry {
 }
 
 export interface VaultList {
+  taskId: number;
+  attempt: number;
+  projectId: number;
+  accountId: number;
+  teamId: number;
+  machineId: number;
+  /** Last spent receiver permit by entry ID. Kept separate from the approval pin. */
+  lastUsedAt: Record<string, string>;
   revision: string;
   target: string;
   entries: SavedEntry[];

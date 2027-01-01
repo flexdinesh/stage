@@ -5,6 +5,7 @@ import { useId } from "react";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { keys, useMe, usePreferences } from "../api/queries.ts";
 import { type NotificationEvent, type Preferences } from "../api/types.ts";
+import { VaultSettings } from "../components/VaultSettings.tsx";
 import { AgentsPanel } from "../components/AgentsPanel.tsx";
 import { AppIconCard } from "../components/AppIcon.tsx";
 import { InfoPanel } from "../components/InfoPanel.tsx";
@@ -365,6 +366,17 @@ export function SettingsNotificationsPage() {
       <SettingsHeader tab="notifications" />
       <div className="panel-stack lg:max-w-[720px]">
         <NotificationsCard />
+      </div>
+    </>
+  );
+}
+
+export function SettingsVaultPage() {
+  return (
+    <>
+      <SettingsHeader tab="vault" />
+      <div className="panel-stack lg:max-w-[720px]">
+        <VaultSettings />
       </div>
     </>
   );

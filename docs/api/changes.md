@@ -81,6 +81,8 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   Both profiles add `request_secret`, `run_with_secret` and `get_secret_request`.
   CLI adds `task request-secret`, `task run-with-secret` and `task secret-status`.
   `get_context` adds `launchAttempt`, `secretRequestsAvailable` and optional `secretRequestsReason`.
+  The [owner vault](secret-requests.md#saved-input) adds run scope and
+  `lastUsedAt` to the list response. The entry pin stays unchanged.
 
 ## API v9 changes
 

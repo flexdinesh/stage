@@ -152,6 +152,7 @@ const PAGES: Record<string, string> = {
   "/snippets": "Snippets",
   "/settings": "Settings",
   "/settings/notifications": "Notifications",
+  "/settings/vault": "Vault",
   "/admin/teams": "Teams",
 };
 

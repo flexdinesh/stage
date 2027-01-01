@@ -1,16 +1,18 @@
 // Settings sub-navigation: one tab per area, each its own route. General is the index (/settings).
 
-export type SettingsTab = "general" | "notifications" | "account";
+export type SettingsTab = "general" | "notifications" | "vault" | "account";
 
 export const SETTINGS_PATH: Record<SettingsTab, string> = {
   general: "/settings",
   notifications: "/settings/notifications",
+  vault: "/settings/vault",
   account: "/settings/account",
 };
 
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; to: string }[] = [
   { tab: "general", label: "General", to: SETTINGS_PATH.general },
   { tab: "notifications", label: "Notifications", to: SETTINGS_PATH.notifications },
+  { tab: "vault", label: "Vault", to: SETTINGS_PATH.vault },
   { tab: "account", label: "Account", to: SETTINGS_PATH.account },
 ];
 

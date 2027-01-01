@@ -248,8 +248,18 @@ func TestSecretConsumer(t *testing.T) {
 	if len(vault.Entries) != 1 {
 		t.Fatal("missing saved metadata")
 	}
+	pin := vault.Entries[0]
+	last, revision := vault.LastUsedAt[pin.ID], vault.Revision
 	decide(direct(), true, "f"+canary, "failed")
-	use(direct(), map[string]any{"saved": vault.Entries[0]}, 200)
+	readVault.send(t, h, base, 200, &vault)
+	if last.IsZero() || !vault.LastUsedAt[pin.ID].Equal(last) || vault.Revision != revision {
+		t.Fatal("one-time override changed saved use")
+	}
+	use(direct(), map[string]any{"saved": pin}, 200)
+	readVault.send(t, h, base, 200, &vault)
+	if vault.Revision == revision || vault.Entries[0] != pin || !vault.LastUsedAt[pin.ID].After(last) {
+		t.Fatal("saved use did not advance last use independently of the entry pin")
+	}
 	checkCalls(7)
 	if strings.Contains(logs.String(), canary) {
 		t.Fatal("private input reached logs")

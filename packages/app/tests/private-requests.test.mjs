@@ -37,6 +37,25 @@ test("the actual review renders literal argv, masks supply and refuses mismatche
   const approval = render({ state: "pending_approval" });
   assert.match(approval, /Allow once/);
   assert.doesNotMatch(approval, /<input/);
+  const pin = { id: crypto.randomUUID(), name: review.key, version: 2 };
+  const vault = { taskId: 12, attempt: 3, projectId: 5, teamId: 2, accountId: 8, machineId: 1,
+    target: "check", revision: crypto.randomUUID(), entries: [pin], lastUsedAt: {} };
+  const withVault = (changes, request = review) => renderToStaticMarkup(createElement(module.ReviewContent,
+    { scope, review: request, vault: { ...vault, ...changes } }));
+  const saved = withVault({});
+  assert.match(saved, /Use saved.*example.*v2 once/);
+  assert.match(saved, /type="password"/);
+  assert.doesNotMatch(saved, / checked=""|in Vault|Allow saved/);
+  for (const key of [pin.id, vault.revision]) assert.ok(!saved.includes(key));
+  assert.match(withVault({ entries: [] }), /Save.*example.*in Vault/);
+  assert.doesNotMatch(withVault({ entries: [{ ...pin, name: "foreign" }] }), /foreign|Use saved/);
+  for (const change of [{ target: "other" }, { taskId: 13 }, { attempt: 4 }, { accountId: 7 }, { projectId: 4 },
+    { teamId: 1 }, { machineId: 2 }, { entries: [pin, pin] }, { entries: [{ ...pin, version: 0 }] }]) {
+    assert.doesNotMatch(withVault(change), /checkbox|Use saved|in Vault/);
+  }
+  for (const change of [{ command: null }, { state: "pending_approval" }]) {
+    assert.doesNotMatch(withVault({}, { ...review, ...change }), /checkbox|Use saved|in Vault/);
+  }
   for (const changes of [{ taskId: 11 }, { attempt: 2 }, { projectId: 7 }, { machineId: 2 }, { teamId: 9 }, { accountId: 9 },
     { session: { ...review.session, externalSessionId: "old" } }, { reviewId: review.ref }, { expires: "2000-01-01" },
     { state: "pending_approval", command: null }, { target: "" }, { command: { args: [] } }]) {

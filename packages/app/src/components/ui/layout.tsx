@@ -147,7 +147,7 @@ export function TabNav({ label, items, sheet = false, className }: {
           key={t.to}
           to={t.to}
           end={t.end === true}
-          className={({ isActive }) => folderTabClass(isActive, !sheet)}
+          className={({ isActive }) => cx(folderTabClass(isActive, !sheet), sheet && items.length >= 4 && "basis-auto!")}
         >
           {t.icon}
           <span className="min-w-0 truncate py-1 [text-box:trim-both_cap_alphabetic]">{t.label}</span>

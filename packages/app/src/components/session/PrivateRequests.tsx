@@ -1,14 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { ApiError } from "../../api/client.ts";
 import { keys } from "../../api/queries.ts";
-import type { HostReview, SecretStatus, TaskDetail } from "../../api/types.ts";
-import { canInteractLive } from "../../lib/liveAccess.ts";
+import type { HostReview, SecretStatus, TaskDetail, VaultApproval, VaultList } from "../../api/types.ts";
+import { changed, matchesVault, privateRun, vaultFailure, vaultName } from "../../lib/vault.ts";
+import { PrivateInput, takeValue } from "../PrivateInput.tsx";
+import { useVault } from "../useVault.ts";
 import { REVIEW_PREFIX, reviewIdPattern } from "../../lib/taskSession.ts";
 import { useApi } from "../../platform/context.tsx";
 import { useActiveTeam, useSharedAccount } from "../access/SessionContext.ts";
-import { Button, Input, Panel } from "../ui.tsx";
+import { Button, Checkbox, Panel } from "../ui.tsx";
 
 const stale = "This request expired, changed or was already answered.";
 const unavailable = "No trusted target for this run. Ask the operator to check the local consumer configuration and startup log.";
@@ -43,11 +45,9 @@ type Scope = {
   teamId: number | undefined;
 };
 
-const identifier = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-
 function matches(r: HostReview, { task, machineId, accountId, teamId }: Scope) {
   return [r.ref, r.revision, r.decision, r.reviewId].every((id) => typeof id === "string" && reviewIdPattern.test(id)) &&
-    typeof r.target === "string" && identifier.test(r.target) && typeof r.key === "string" && identifier.test(r.key) &&
+    typeof r.target === "string" && vaultName.test(r.target) && typeof r.key === "string" && vaultName.test(r.key) &&
     typeof r.purpose === "string" && r.purpose.trim() !== "" &&
     r.reviewId === task.reviewId && r.taskId === task.id && r.attempt === task.launchAttempt &&
     r.projectId === task.projectId && r.session?.connectionId === task.session?.connectionId &&
@@ -70,9 +70,7 @@ export function PrivateRequests({ task, machineId, machineName }: Pick<Scope, "t
   const accountId = account?.account.id;
   const teamId = active?.team.id;
   const linked = hash.startsWith(REVIEW_PREFIX);
-  const eligible = task.runBy === "stage" && task.agentRun === null && task.session !== null &&
-    task.launchAttempt > 0 && task.connectionActive && !task.pause && !task.archivedAt && task.scheduleId === null &&
-    (task.state === "running" || task.state === "needs_input") && canInteractLive(task, active !== null);
+  const eligible = privateRun(task, active !== null);
   const identity = JSON.stringify([key, accountId, teamId, active?.generation, task.id, task.projectId, task.launchAttempt,
     task.session?.connectionId, task.session?.externalSessionId, machineId]);
   if (!eligible) return linked ? <Notice text={stale} /> : null;
@@ -89,25 +87,39 @@ function ReviewSlot({ scope, link }: { scope: Scope; link: string | null }) {
   const { task } = scope;
   const [result, setResult] = useState<{ id: string; text: string } | null>(null);
   const marker = task.reviewId;
-  function decide(review: HostReview, allow: boolean, value?: string) {
+  function decide(review: HostReview, choice: Choice) {
     const { reviewId: id, ref } = review;
     setResult({ id, text: "Sending decision…" });
-    void api.decideSecret(review, allow, value).then(
+    const saved = !("allow" in choice);
+    const request = saved ? api.approveVaultUse(review, choice) : api.decideSecret(review, choice.allow, choice.value);
+    void request.then(
       (status) => setResult({ id, text: status.ref === ref && Object.hasOwn(receipt, status.state) ? receipt[status.state] : uncertain }),
-      (error: unknown) => setResult({ id, text: failure(error, true) }),
+      (error: unknown) => {
+        const text = saved && error instanceof ApiError && error.status < 500
+          ? vaultFailure(error, true) : failure(error, true);
+        setResult({ id, text });
+      },
     ).finally(() => {
       for (const queryKey of [keys.task, keys.tasks, keys.tree, keys.trees, keys.notifications, keys.badge]) {
         void qc.invalidateQueries({ queryKey });
       }
     });
   }
-  if (result && (!marker || marker === result.id || link === REVIEW_PREFIX + result.id)) return <Notice text={result.text} />;
+  if (result && (!marker || marker === result.id || link === REVIEW_PREFIX + result.id)) {
+    if (result.text === changed && marker === result.id) {
+      return <Panel title="Private request" actions={<Button onClick={() => setResult(null)}>Refresh</Button>}>
+        <p role="status" className="text-small">{changed}</p>
+      </Panel>;
+    }
+    return <Notice text={result.text} />;
+  }
   if (link !== null && (!marker || link !== REVIEW_PREFIX + marker)) return <Notice text={stale} />;
   if (!marker) return null;
   return <ReadReview key={marker} scope={scope} decide={decide} />;
 }
 
-type Decide = (review: HostReview, allow: boolean, value?: string) => void;
+type Choice = { allow: false; value?: never } | { allow: true; value?: string | undefined } | VaultApproval;
+type Decide = (review: HostReview, choice: Choice) => void;
 
 function ReadReview({ scope, decide }: { scope: Scope; decide: Decide }) {
   const api = useApi();
@@ -136,13 +148,19 @@ function ReadReview({ scope, decide }: { scope: Scope; decide: Decide }) {
       window.removeEventListener("pagehide", expire);
     };
   }, [view]);
+  const direct = typeof view !== "string" && matches(view, scope) && view.command !== null && view.state === "pending_input";
+  const { view: vault } = useVault(api, id, launchAttempt, direct);
   if (typeof view === "string") return <Notice text={view} />;
-  return <ReviewContent scope={scope} review={view} decide={decide} />;
+  return <ReviewContent scope={scope} review={view} decide={decide} vault={vault} />;
 }
 
-export function ReviewContent({ scope, review, decide }: { scope: Scope; review: HostReview; decide: Decide }) {
+type ReviewProps = { scope: Scope; review: HostReview; decide: Decide; vault?: VaultList | string | null };
+
+export function ReviewContent({ scope, review, decide, vault = null }: ReviewProps) {
   if (!matches(review, scope)) return <Notice text={stale} />;
-  return <ReviewForm scope={scope} review={review} decide={decide} />;
+  const direct = review.command !== null && review.state === "pending_input";
+  const checked = vault && typeof vault !== "string" && !matchesVault(vault, review) ? changed : vault;
+  return <ReviewForm scope={scope} review={review} decide={decide} vault={direct ? checked : null} />;
 }
 
 // Preserve argument boundaries, empty strings, whitespace and literal escapes.
@@ -150,33 +168,31 @@ export function ReviewContent({ scope, review, decide }: { scope: Scope; review:
 const quote = (value: string) => JSON.stringify(value).replace(/[^ -~]/g,
   (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
 
-function ReviewForm({ scope, review: r, decide }: { scope: Scope; review: HostReview; decide: Decide }) {
+function ReviewForm({ scope, review: r, decide, vault }: ReviewProps) {
   const input = useRef<HTMLInputElement>(null);
   const sent = useRef(false);
-  const hint = useId();
-  const [invalid, setInvalid] = useState(false);
   const supply = r.state === "pending_input";
-  useLayoutEffect(() => {
-    const node = input.current;
-    const clear = () => { if (node) node.value = ""; };
-    window.addEventListener("pagehide", clear);
-    return () => {
-      clear();
-      window.removeEventListener("pagehide", clear);
-    };
-  }, []);
+  const list = typeof vault === "string" ? null : vault;
+  const entry = list?.entries.find((item) => item.name === r.key);
+  const [selected, setSelected] = useState<VaultList | null>(null);
+  const optIn = selected !== null && selected === list;
+  const useSaved = optIn && entry !== undefined;
   function send(allow: boolean) {
     if (sent.current || !(Date.parse(r.expires) > Date.now())) return;
-    const field = input.current;
-    const value = allow && supply ? field?.value : undefined;
-    if (allow && supply && (!value || /[\0\r\n]/.test(value) || new TextEncoder().encode(value).length > 4096)) {
-      setInvalid(true);
-      field?.focus();
-      return;
+    let choice: Choice = { allow };
+    if (!allow) {
+      if (input.current) input.current.value = "";
+    } else if (supply) {
+      if (selected && selected !== list) return;
+      if (useSaved) choice = { saved: entry };
+      else {
+        const value = takeValue(input.current);
+        if (!value) return;
+        choice = optIn && list ? { value, save: list.revision } : { allow, value };
+      }
     }
     sent.current = true;
-    if (field) field.value = "";
-    decide(r, allow, value);
+    decide(r, choice);
   }
   const cmd = r.command;
   return (
@@ -202,27 +218,27 @@ function ReviewForm({ scope, review: r, decide }: { scope: Scope; review: HostRe
         )}
         <div className="flex flex-col gap-1.5">
           {supply ? (
-            <label className="flex flex-col gap-1.5">
-              <span className="font-medium">Private value for <code>{r.key}</code></span>
-              <Input ref={input} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
-                aria-describedby={hint} aria-invalid={invalid} onInput={() => setInvalid(false)} onPaste={(event) => {
-                  if (/[\r\n]/.test(event.clipboardData.getData("text"))) {
-                    event.preventDefault();
-                    event.currentTarget.value = "";
-                    setInvalid(true);
-                  }
-                }} />
-            </label>
+            <>
+              {useSaved ? null : <PrivateInput input={input} label={`Private value for ${r.key}`} />}
+              {list && (entry || list.entries.length < 128) ? (
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 lg:min-h-8">
+                  <Checkbox checked={optIn} onChange={(event) => setSelected(event.target.checked ? list : null)} />
+                  <span>{entry ? "Use saved" : "Save"} <code>{r.key}</code>{entry ? ` v${entry.version} once` : " in Vault"}</span>
+                </label>
+              ) : null}
+              {entry && !useSaved ? <p className="text-muted">A one-time value leaves the saved version unchanged.</p> : null}
+              {optIn && !entry ? <p className="text-muted">Saved for this project, machine and target even if the command fails. Each use needs approval.</p> : null}
+              {typeof vault === "string" ? <p className="text-muted">{vault} One-time input is still available.</p> : null}
+            </>
           ) : <p>Use the value you provided for <code>{r.key}</code>.</p>}
-          <p id={hint} className="text-muted">
+          <p className="text-muted">
             {cmd === null
               ? "Stage holds this value in memory until expiry. You’ll review the command separately before it can run."
               : "Only allow a target you trust. Stage sends the value once through standard input and discards the output."}
           </p>
-          {invalid ? <p role="alert" className="text-bad">Enter one line of 1 to 4096 bytes.</p> : null}
         </div>
         <div className="flex gap-2">
-          <Button variant="primary" onClick={() => send(true)}>{cmd === null ? "Provide once" : "Allow once"}</Button>
+          <Button variant="primary" onClick={() => send(true)}>{cmd === null ? "Provide once" : useSaved ? "Allow saved once" : optIn ? "Save and allow once" : "Allow once"}</Button>
           <Button onClick={() => send(false)}>Deny</Button>
         </div>
       </div>

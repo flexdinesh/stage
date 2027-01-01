@@ -84,6 +84,7 @@ const PAGES: [string, string][] = [
   ["Projects", "/projects"],
   ["Settings", "/settings"],
   ["Notifications", "/settings/notifications"],
+  ["Vault", "/settings/vault"],
 ];
 
 const has = (text: string, q: string) => text.toLowerCase().includes(q);
