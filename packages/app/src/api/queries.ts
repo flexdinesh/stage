@@ -335,11 +335,12 @@ export function useTaskCommands(taskId: number) {
 }
 
 /** A machine's latest elevated commands and what it can run. */
-export function useMachineCommands(machineId: number) {
+export function useMachineCommands(machineId: number, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: [...keys.commands, "machine", machineId],
     queryFn: () => api.machineCommands(machineId),
+    enabled,
     gcTime: 0,
     refetchInterval: (query) => commandsPoll(query.state.data?.commands, POLL.slow),
   });

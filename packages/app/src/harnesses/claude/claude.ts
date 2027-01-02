@@ -135,6 +135,12 @@ export function claudeFix(s: Pick<HarnessStatus, "state">): string | null {
   return s.state === "logged_out" ? "claude auth login" : null;
 }
 
+/** The step of its package that fixes a state. A saved Claude command is not the one the package installs. */
+export function claudePackageStep(s: Pick<HarnessStatus, "state" | "fields" | "details">): "install" | "signIn" | null {
+  if (s.state === "logged_out") return "signIn";
+  return s.state === "not_found" && commandText(s).source !== "saved" ? "install" : null;
+}
+
 /** Claude Code's status summary. */
 export function claudeSummary(read: StatusRead<HarnessStatus>, name: string): HarnessSummary {
   if (read.checking) return { harness: CLAUDE, state: "checking", tone: "idle", label: `Checking ${name}` };

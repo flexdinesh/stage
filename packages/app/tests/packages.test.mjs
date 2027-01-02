@@ -65,3 +65,7 @@ test("the command that ended last is by its end, not its start", () => {
   assert.equal(lastEnded([command("ls", "succeeded", { endedAt: "2026-01-01T10:00:02Z" }), late, command("ls", "running")])?.id, "late");
   assert.equal(lastEnded([command("ls", "running")]), null);
 });
+
+test("a harness installed elsewhere can go straight to Connect", () => {
+  for (const state of ["missing", "stopped", "signed_out", "unknown"]) assert.equal(packageStep(pkg(state), null, false, "connect"), "connect", state);
+});

@@ -49,7 +49,7 @@ export interface AddConnectionOption {
   reason: string | null;
   /** The full reason behind `reason` or `note` (the server's, or where else it runs); null when none. */
   detail: string | null;
-  /** Addable, with a caveat: the other machines it is already connected on, or how to set it up manually. */
+  /** Addable, with a caveat: what its package needs first, the other machines it is already connected on, or how to set it up manually. */
   note: string | null;
   /** Its one-click local setup can't run here: the server's reason. Its Connect shortcut shows disabled with it. */
   localReason: string | null;
@@ -66,13 +66,15 @@ type AddDescriptor = Pick<HarnessDescriptor, "kind" | "name" | "connectable" | "
 /**
  * Connectable harnesses and harnesses that require local processes. Disabled options explain why the machine cannot
  * run or set up the harness, or why its existing row needs to be used. An addable one notes the other machines it is
- * already connected on and any limits on automatic setup.
+ * already connected on and any limits on automatic setup. `needs`: what its package needs here first (null: nothing known,
+ * undefined: being read). Its steps come before the local setup, so that one's reason says nothing yet.
  */
 export function addConnectionOptions(
   descriptors: readonly AddDescriptor[],
   rows: readonly (Pick<ConnectionRowModel, "harness"> & Partial<Pick<ConnectionRowModel, "disconnected">>)[],
   elsewhere: (kind: Harness) => readonly string[] = () => [],
   container = false,
+  needs: (kind: Harness) => string | null | undefined = () => null,
 ): AddConnectionOption[] {
   const option = (d: AddDescriptor): AddConnectionOption => {
     const blocked = (reason: string, detail: string | null = null): AddConnectionOption => ({ kind: d.kind, name: d.name, reason, detail, note: null, localReason: null });
@@ -80,9 +82,10 @@ export function addConnectionOptions(
     if (!d.connectable) return blocked("no connection setup here");
     const row = rows.find((r) => r.harness === d.kind);
     if (row !== undefined) return blocked(row.disconnected === true ? "disconnected; reconnect it" : "already connected");
-    const localReason = d.localSetup?.available === false ? d.localSetup.reason?.trim() || `${d.name} can't connect automatically on this machine.` : null;
+    const first = needs(d.kind);
+    const localReason = first === null && d.localSetup?.available === false ? d.localSetup.reason?.trim() || `${d.name} can't connect automatically on this machine.` : null;
     const where = listNames(elsewhere(d.kind));
-    const method = localReason === null ? null : container ? "remote only" : "manual setup";
+    const method = first ? first : localReason === null ? null : container ? "remote only" : "manual setup";
     const note = [method, where && `on ${where}`].filter(Boolean).join(" · ") || null;
     const detail = [localReason, where && `${d.name} is already connected on ${where}.`].filter(Boolean).join(" ") || null;
     return { kind: d.kind, name: d.name, reason: null, detail, note, localReason };

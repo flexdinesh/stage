@@ -1,4 +1,5 @@
 // Codex's status as the status items, its connection row and a Config panel's Harness row read it.
+import type { HarnessStatus } from "../../api/types.ts";
 import { harnessSummary, type HarnessSummary, type HarnessTone, type StatusRead, type StatusView } from "../../lib/connections.ts";
 import { CODEX_KIND, codexAccountShort, codexState } from "./codex.ts";
 import type { CodexState, CodexStatus } from "./types.ts";
@@ -34,6 +35,13 @@ export function codexErrorText(read: StatusRead<CodexStatus>): string | null {
   if (s.connected) return null;
   const reason = s.reason ?? s.lastError ?? "";
   return reason === "" ? null : reason;
+}
+
+/** The step of its package that fixes a state. A saved CLI path is not the one the package installs. */
+export function codexPackageStep(s: Pick<HarnessStatus, "state" | "fields">): "install" | "signIn" | null {
+  const state = codexState(s.state);
+  if (state === "signed_out") return "signIn";
+  return state === "not_installed" && s.fields.every((f) => f.id !== "binary" || !f.set) ? "install" : null;
 }
 
 /** Codex's status view. */

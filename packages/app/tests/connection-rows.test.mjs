@@ -198,3 +198,11 @@ test("Teams: one laptop paired with two teams is two machines, each listed only 
 function unknown() {
   return undefined;
 }
+
+test("a harness whose package needs a step first stays addable, though its local setup can't run yet", () => {
+  const t3 = (needs) => addConnectionOptions(local("t3", false, LOCAL_WHY), [], undefined, false, () => needs)[0];
+  assert.deepEqual([t3("not installed").note, t3("not installed").localReason], ["not installed", null]);
+  assert.equal(connectShortcuts([t3("not installed")])[0].reason, null, "its shortcut opens the steps");
+  assert.equal(t3(undefined).localReason, null, "being read");
+  assert.equal(t3(null).localReason, LOCAL_WHY, "nothing known: as without packages");
+});

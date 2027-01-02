@@ -5,8 +5,8 @@ import type { ChipTone } from "../components/ui/tone.tsx";
 import { commandNote, commandOpen, commandShown, commandWaits } from "./elevated.ts";
 
 export type PackageStepId = "install" | "start" | "signIn" | "connect";
-/** Asked for from a row's menu: a step that is not the next one. */
-export type PackageAgain = "update" | "signIn";
+/** Asked for by the person: a step that may not be the next one. */
+export type PackageAgain = "update" | PackageStepId;
 
 /** A command that ran one of a package's steps, and which: `update` is the installer run again. */
 export interface PackageRun {
@@ -71,6 +71,20 @@ export function packageStep(p: MachinePackage, run: PackageRun | null, connected
     case "unknown": return null;
   }
 }
+
+/** It has a step left before its harness can connect. Not known is not a step. */
+export const packageUnready = (p: MachinePackage): boolean => p.state === "missing" || p.state === "stopped" || p.state === "signed_out";
+
+/** The step that fixes what a set-up harness reports (HarnessSlots.packageStep); null where this package has none for it. */
+export function fixStep(p: MachinePackage, lacks: "install" | "signIn" | null): "install" | "signIn" | null {
+  if (lacks === "install") return p.state === "missing" ? "install" : null;
+  return lacks === "signIn" && p.steps.signIn !== null && p.steps.signIn.command !== "" ? "signIn" : null;
+}
+
+/** Stage's own look at a service can be this old when the machine already says it runs. */
+const PROBE_KEPT = 15_000;
+export const startedLately = (run: PackageRun | null, now: number): boolean =>
+  run !== null && run.step === "start" && run.command.state === "succeeded" && run.command.endedAt !== null && now - Date.parse(run.command.endedAt) < PROBE_KEPT;
 
 export type PackageAction = "open" | "check";
 export interface PackageView {
