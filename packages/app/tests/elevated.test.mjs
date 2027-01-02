@@ -50,3 +50,14 @@ test("a machine's owner reads whose command it is, never \"You\" for someone els
   assert.equal(by({ private: true }), "Private run");
   assert.equal(commandOwn(command({ private: true }), 1), false);
 });
+
+test("an approval names the command's machine, and says when that is not its task's", () => {
+  const here = html({});
+  assert.match(here, /Password for user on devbox/);
+  assert.doesNotMatch(here, /another machine/);
+  const there = renderToStaticMarkup(createElement(module.ElevatedRunPanel, {
+    command: command({}), machine: { label: "devbox", look: undefined }, taskMachine: "studio", answerable: true, now, actions,
+  }));
+  assert.match(there, /Password for user on devbox/);
+  assert.match(there, /another machine\. The task runs on <bdi>studio/);
+});

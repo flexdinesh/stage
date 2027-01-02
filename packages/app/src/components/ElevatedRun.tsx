@@ -43,12 +43,12 @@ export function useSend() {
 }
 
 /** The panel of a command its server holds; `answerable`: this page's connection keeps a password private. */
-export function ElevatedRun({ command, machine, answerable }: { command: ElevatedCommand; machine: OnMachine; answerable: boolean }) {
+export function ElevatedRun({ command, machine, taskMachine, answerable }: { command: ElevatedCommand; machine: OnMachine; taskMachine?: string | undefined; answerable: boolean }) {
   const api = useApi();
   const { busy, error, send } = useSend();
   const now = useNow(1000, commandOpen(command));
   const { id } = command;
-  return <ElevatedRunPanel command={command} machine={machine} answerable={answerable} now={now} actions={{
+  return <ElevatedRunPanel command={command} machine={machine} taskMachine={taskMachine} answerable={answerable} now={now} actions={{
     busy, error,
     onRun: (password) => void send(() => api.decideCommand(id, true, password)),
     onDeny: () => void send(() => api.decideCommand(id, false)),
@@ -57,13 +57,16 @@ export function ElevatedRun({ command, machine, answerable }: { command: Elevate
   }} />;
 }
 
+/** Where the command itself runs. */
 type OnMachine = { label: string; look: MachineLook | undefined };
 
 export const NOT_PRIVATE = "Open Stage over HTTPS, or on the computer it runs on, to answer. This connection could expose your password.";
 
-export function ElevatedRunPanel({ command: c, machine, answerable, now, actions }: {
+export function ElevatedRunPanel({ command: c, machine, taskMachine, answerable, now, actions }: {
   command: ElevatedCommand;
   machine: OnMachine;
+  /** Its task's machine, when that is another one. */
+  taskMachine?: string | undefined;
   answerable: boolean;
   now: number;
   actions: ElevatedActions;
@@ -75,7 +78,7 @@ export function ElevatedRunPanel({ command: c, machine, answerable, now, actions
     <Panel title={c.state === "pending" ? "Approve command" : waits ? "Command is asking" : "Command"} tone={waits ? "need" : undefined} meta={commandMeta(c, now)}
       actions={waits ? undefined : c.state === "running" ? <Chip tone="run" dot live>running</Chip> : <Chip tone={chip.tone} dot>{chip.text}</Chip>}>
       <div className="flex min-w-0 flex-col gap-3">
-        <Summary command={c} machine={machine} />
+        <Summary command={c} machine={machine} taskMachine={taskMachine} />
         {c.state !== "pending" && c.output !== "" ? <Output text={c.output} /> : null}
         {note === null ? null : <p className="text-small text-muted">{note}</p>}
         {waits && !answerable ? (
@@ -99,12 +102,15 @@ export function ElevatedRunPanel({ command: c, machine, answerable, now, actions
   );
 }
 
-function Summary({ command: c, machine }: { command: ElevatedCommand; machine: OnMachine }) {
+function Summary({ command: c, machine, taskMachine }: { command: ElevatedCommand; machine: OnMachine; taskMachine: string | undefined }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p className="flex flex-wrap items-center gap-x-1.5 text-body font-medium">
         {c.endedAt !== null && c.startedAt !== null ? "Ran" : "Runs"} as {c.root ? "root" : c.user} on <MachineName name={machine.label} look={machine.look} />
       </p>
+      {taskMachine === undefined || c.state !== "pending" ? null : (
+        <p className="text-small wrap-anywhere">This is another machine. The task runs on <bdi>{taskMachine}</bdi>.</p>
+      )}
       <pre dir="ltr" className="rounded-control border border-line bg-panel px-3 py-2 font-mono text-detail whitespace-pre-wrap wrap-anywhere text-fg">{c.command}</pre>
       {c.state !== "pending" ? null : (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-small">

@@ -848,6 +848,7 @@ Name and icon has two rows of small preset buttons, each with its caps label (be
 ### Elevated commands
 One panel takes a command from approval to its result (`components/ElevatedRun.tsx`, `lib/elevated.ts`; [ADR 0048](docs/adr/0048-elevated-commands.md)): on a task's Session tab above the composer, and on a machine's Commands tab.
 - Top to bottom: "Runs as root on {machine}" in Geist 500, the command in a mono box, what it printed in a second box (208px at most, kept at its end unless scrolled up), then the one thing to do. Need tone while it waits for the person, plain while it runs and once it ended; the chip says how it ended, the header's mono meta `expires in 23h`, `0:09` or `exit 0 · took 21s`.
+- The heading, the password's label and the result name the command's own machine. Where that is not its task's, the approval adds under the heading "This is another machine. The task runs on {machine}."
 - Approve: folder and the agent's reason, a masked password for root, "Run once" (primary) and Deny (Cancel for one run by hand). A command that runs as the user has no field and says what one password will cover. A wrong password is a red Alert above the field; the field is empty again.
 - A question repeats the command's own line in mono, with Yes and No, a field, or a masked one, and says whether the agent sees the reply. "Hide it, this is a secret" masks a field Stage did not. Stop command (danger) sits at the far right.
 - Running: Stop command, and "Waiting for you? Send a reply", since Stage can miss a question.

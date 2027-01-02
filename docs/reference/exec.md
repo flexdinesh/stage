@@ -9,6 +9,7 @@ One exact command that a person approves and answers in Stage, as root or as the
 - A command needs root: installing a package, editing a system file.
 - A program asks for a password, or calls `sudo` itself (brew, yay, a script). Run it as the user.
 - The user must approve the command.
+- Any of these on another machine you may use, for example to set up a worker.
 
 Not for:
 
@@ -34,18 +35,22 @@ The machine's owner sees and can stop every command on it, and alone turns comma
 
 ## Where it runs
 
-On the session's machine, in a pseudo-terminal of the user Stage runs as there. That machine needs Linux or macOS, and `sudo` for root. A server in a container has none. A switch per machine turns it off.
+On the session's machine, or the one `machineId` names, in a pseudo-terminal of the user Stage runs as there. The account the run belongs to must be one that [may use that machine](#who-may-call-it). The ids are in `machine_list` (`stage machine list`).
+
+The command still belongs to the run: it ends with it, counts as its one open command, and its result goes to its session. So commands on several machines go one after another, each with its own approval. Nothing is copied between machines, and the output leaves the machine for the asking agent.
+
+That machine needs Linux or macOS, and `sudo` for root. A server in a container has none. A switch per machine turns it off.
 
 ## Operations
 
 | CLI | MCP | REST | Effect | Runner |
 | --- | --- | --- | --- | --- |
-| `stage exec run [--root] -- COMMAND [ARG...]` | `exec_run` | `POST /api/elevated` | write | yes |
+| `stage exec run [--root] [--machine ID\|LABEL] -- COMMAND [ARG...]` | `exec_run` | `POST /api/elevated` | write | yes |
 | `stage exec status ID` | `exec_status` | `GET /api/elevated/:id` | read | yes |
 
-`exec_run` takes `{command, root?, dir?, reason, requestId?, waitSeconds?}`. `root` is false by default: the command runs as the user. `command` is the program and its arguments, without `sudo` and without a shell: for a pipe pass `sh`, `-c` and the script. `exec_status` takes `{id, waitSeconds?}`. Both return a [Command status](#agent-routes).
+`exec_run` takes `{command, machineId?, root?, dir?, reason, requestId?, waitSeconds?}`. `root` is false by default: the command runs as the user. `command` is the program and its arguments, without `sudo` and without a shell: for a pipe pass `sh`, `-c` and the script. `exec_status` takes `{id, waitSeconds?}`. Both return a [Command status](#agent-routes).
 
-The CLI also takes `--reason TEXT`, `--dir DIR` (default: the current folder; over MCP the user's home) and `--wait DUR` on both commands. It prints the command's output alone to stdout and everything else to stderr. It waits 100 seconds by default and exits with
+The CLI also takes `--reason TEXT`, `--dir DIR` (default: the current folder; over MCP the user's home) and `--wait DUR` on both commands. With `--machine` the default is that machine's user's home, and `--dir` must be an absolute path there. It prints the command's output alone to stdout and everything else to stderr. It waits 100 seconds by default and exits with
 
 - the command's own exit code;
 - 1 when the command did not run to its end, or Stage refused it;
@@ -53,7 +58,7 @@ The CLI also takes `--reason TEXT`, `--dir DIR` (default: the current folder; ov
 
 `stage sudo [--as-me] ... -- COMMAND` is short for `stage exec run --root`, and with `--as-me` for `stage exec run`. `stage sudo status ID` is `stage exec status ID`.
 
-Former tool names `request_elevated_command` and `get_elevated_command` still work, unlisted, for one minor release. `request_elevated_command` keeps its own input and meaning: as root unless `asUser` is true. `exec_run` refuses `asUser`, and the old name refuses `root`.
+Former tool names `request_elevated_command` and `get_elevated_command` still work, unlisted, for one minor release. `request_elevated_command` keeps its own input and meaning: as root unless `asUser` is true, on the session's machine only. `exec_run` refuses `asUser`, and the old name refuses `root`.
 
 ## Wire shapes
 
@@ -67,7 +72,7 @@ Responses are `Cache-Control: private, no-store`. Bodies are strict: no unknown 
 { "requestId": "0b9d…", "command": ["apt", "install", "-y", "ripgrep"], "root": true, "dir": "/home/user/app", "reason": "The search tests call rg." }
 ```
 
-`requestId` is a fresh UUID. An identical retry returns the first request. `dir` is absolute (`""`: the user's home).
+`requestId` is a fresh UUID. An identical retry returns the first request. `machineId` is optional: without it, the session's machine. A server from before it refuses the field with 400 instead of running on the wrong machine. `dir` is absolute (`""`: the user's home).
 
 `GET /api/elevated/:id?waitSeconds=` → 200 `Command status`, after up to `waitSeconds` (0 to 25) for its state to change. Reading an ended command counts as being told.
 
@@ -76,6 +81,7 @@ Responses are `Cache-Control: private, no-store`. Bodies are strict: no unknown 
 {
   "id": "79f1…",
   "state": "succeeded",
+  "machineId": 2, "machineLabel": "devbox",   // where it runs
   "command": "sudo apt install -y ripgrep",
   "exitCode": 0,            // succeeded and failed only
   "output": "…",            // the last 64 KiB, hidden replies removed; "" once the server forgot it
@@ -92,7 +98,7 @@ Refused for agents and tokens (403 `principal_forbidden`) and worker gateways (4
 
 | Route | Body | 200 |
 | --- | --- | --- |
-| `GET /api/tasks/{id}/elevated` | | `{commands, answerable}`: the current run's latest 20, newest first |
+| `GET /api/tasks/{id}/elevated` | | `{commands, answerable}`: the current run's latest 20 on machines the person may use, newest first |
 | `GET /api/machines/{id}/elevated` | | `{commands, answerable, support}`: the machine's latest 20, for its owner; else the latest 20 the person typed or approved, or whose run they started |
 | `POST /api/machines/{id}/elevated` | `{"command": "apt install ripgrep", "root": true, "dir": "", "password": "…"}` | `Command`, running. `command` is a shell line |
 | `POST /api/elevated/{id}/decision` | `{"allow": true, "password": "…"}`; `password` only for root | `Command`: running, or denied |
@@ -104,7 +110,7 @@ Refused for agents and tokens (403 `principal_forbidden`) and worker gateways (4
 ```jsonc
 // Command
 {
-  "id": "79f1…", "taskId": 12, "machineId": 2,   // taskId null: a person ran it from the machine's page
+  "id": "79f1…", "taskId": 12, "machineId": 2, "machineLabel": "devbox",   // taskId null: a person ran it from the machine's page
   "command": "sudo apt install ripgrep",         // arguments quoted, hidden characters escaped
   "root": true, "user": "user", "dir": "/home/user/app", "reason": "…",
   "state": "asking",        // a state below, or screen: a full-screen program, which can only be stopped
@@ -143,11 +149,14 @@ Do not repeat a denied or lost command unasked.
 | --- | --- |
 | 400 | an invalid command, `dir`, `reason` or `requestId`; a root command approved without a password |
 | 404 | no such command, or not of the caller's current run; `session_unavailable`: the caller is not the task's current launched session |
+| 404 `machine_unavailable` | `machineId` names no machine the run's account may use, whether or not it exists |
 | 409 `session_unavailable` | no caller session, or one that belongs to no task |
 | 409 `elevated_unavailable` | offline, a container, too old a worker, no `sudo`, or a machine the run's account [may not use](#who-may-call-it) |
 | 409 `elevated_off` | turned off for the machine |
 | 409 `elevated_busy` | the run already has an open command |
 | 409 `elevated_conflict` | already answered or ended, or the `requestId` was used for another command |
+
+`elevated_unavailable` and `elevated_off` are about the command's machine, and name it.
 
 Without a caller session the CLI and MCP refuse before sending anything.
 
@@ -158,5 +167,5 @@ One open command per run. A command has at most 256 arguments and 16 KiB, a reas
 ## Composes with
 
 - **Task**: the caller session names the run. End your turn while you wait: Stage messages the session.
-- **Machine**: the switch and the **Commands** tab.
+- **Machine**: `machine_list` for the ids, the switch and the **Commands** tab.
 - **Notify**: each wait for the person is a [notification](../api/notifications.md).

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,7 @@ var testDB dbtest.DB
 type fixture struct {
 	t       *testing.T
 	url     string
+	store   *db.Store
 	task    int64
 	session contract.SessionRef
 	tools   *mcp.ClientSession
@@ -95,7 +97,7 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	return &fixture{t: t, url: srv.URL, task: task.ID, tools: cs,
+	return &fixture{t: t, url: srv.URL, store: store, task: task.ID, tools: cs,
 		session: contract.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: *task.ExternalSessionID}}
 }
 
@@ -296,5 +298,72 @@ func TestExecContract(t *testing.T) {
 		if st, msg := f.tool(name, map[string]any{"id": v.ID, "callerSession": f.session}); msg != "" || st.State != "denied" {
 			t.Errorf("%s: %+v %s", name, st, msg)
 		}
+	}
+}
+
+// A command on another machine, named by id or label: it runs in that user's
+// home, never in the local folder, and its status says where. The former tool
+// has no machine, and a server from before machineId is named as the reason.
+func TestExecOnAnotherMachine(t *testing.T) {
+	f := setup(t)
+	code, err := f.store.CreatePairing(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	devbox, err := f.store.RedeemPairing(t.Context(), code.Code, "devbox", "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := (&elevate.Runner{}).Support(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	there := func(how string) {
+		t.Helper()
+		v, err := f.pending()
+		if err != nil || v.MachineID != devbox.MachineID || v.MachineLabel != "devbox" || v.Dir != home.Home {
+			t.Fatalf("%s: %+v %v", how, v, err)
+		}
+		f.deny(how, false, "id")
+	}
+	id := strconv.FormatInt(devbox.MachineID, 10)
+	for _, args := range []string{"exec run --machine DevBox", "exec run --machine " + id, "sudo --as-me --machine devbox"} {
+		code, _, stderr := f.stage(&f.session, append(strings.Fields(args), "--wait", "0s", "--", "id")...)
+		if code != 3 || !strings.Contains(stderr, "devbox: ") {
+			t.Fatalf("stage %s: %d %s", args, code, stderr)
+		}
+		there("stage " + args)
+	}
+	args := map[string]any{"command": []string{"id"}, "reason": "check", "callerSession": f.session, "machineId": devbox.MachineID}
+	st, msg := f.tool("exec_run", args)
+	if msg != "" || st.MachineID != devbox.MachineID || st.MachineLabel != "devbox" {
+		t.Fatalf("exec_run: %+v %s", st, msg)
+	}
+	there("exec_run")
+	if _, msg := f.tool("request_elevated_command", args); !strings.Contains(msg, "machineId") {
+		t.Errorf("the former tool took a machine: %q", msg)
+	}
+	args["machineId"] = 999
+	if _, msg := f.tool("exec_run", args); !strings.Contains(msg, "no such machine") {
+		t.Errorf("unknown machine: %q", msg)
+	}
+	for _, args := range []string{"--machine nope", "--machine devbox --dir src"} {
+		if code, _, stderr := f.stage(&f.session, append(append([]string{"exec", "run"}, strings.Fields(args)...), "--", "id")...); code != 2 {
+			t.Errorf("stage exec run %s: %d %s", args, code, stderr)
+		}
+	}
+
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/elevated" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"invalid command request"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer old.Close()
+	f.url = old.URL
+	if code, _, stderr := f.stage(&f.session, "exec", "run", "--machine", id, "--", "id"); code != 1 || !strings.Contains(stderr, "update the Stage server") {
+		t.Errorf("an older server: %d %s", code, stderr)
 	}
 }

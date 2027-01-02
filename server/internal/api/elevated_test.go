@@ -43,6 +43,21 @@ type elevatedFixture struct {
 	notices int
 	told    []string
 	offline bool
+	opened  []int64 // the machine of every command that started
+}
+
+// openedHost is machine's runner, noting what it opens.
+type openedHost struct {
+	elevate.Host
+	machine int64
+	f       *elevatedFixture
+}
+
+func (h openedHost) Open(ctx context.Context, c elevate.Command) (elevate.Opened, error) {
+	h.f.mu.Lock()
+	h.f.opened = append(h.f.opened, h.machine)
+	h.f.mu.Unlock()
+	return h.Host.Open(ctx, c)
 }
 
 func (f *elevatedFixture) start(d api.Deps) {
@@ -53,10 +68,10 @@ func (f *elevatedFixture) start(d api.Deps) {
 	}
 	runner := &elevate.Runner{Sudo: sudo}
 	d.Elevated = &elevated.Service{Store: f.store, Log: slog.New(slog.DiscardHandler),
-		Host: func(int64) (elevate.Host, bool) {
+		Host: func(machine int64) (elevate.Host, bool) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			return runner, !f.offline
+			return openedHost{runner, machine, f}, !f.offline
 		},
 		Notify: func(context.Context, int64, int, string) {
 			f.mu.Lock()

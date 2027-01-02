@@ -25,10 +25,13 @@ reads it in Stage, approves it, types the password there and answers what it
 asks. Nothing runs without the approval, as root or not.
 
 Usage:
-  stage exec run [--root] [--reason TEXT] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
+  stage exec run [--root] [--machine ID|LABEL] [--reason TEXT] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
                                       as the user, with --root as root. Leave
                                       --root out for a program that calls sudo
-                                      itself (brew, yay, a script)
+                                      itself (brew, yay, a script). --machine:
+                                      there, not on this session's machine
+                                      (stage machine list), in its user's home
+                                      unless --dir names a folder there
   stage exec status ID [--wait 100s]  state and output of such a command
 
 Its output goes to stdout, everything else to stderr. Exits with the command's
@@ -56,7 +59,7 @@ func run(ctx context.Context, cli capability.CLI, args []string) error {
 		case err != nil:
 			return err
 		case len(argv) == 0 || len(pos) > 0:
-			return capability.Usagef("exec run: want [--root] [--reason TEXT] -- COMMAND [ARG...]")
+			return capability.Usagef("exec run: want [--root] [--machine ID|LABEL] [--reason TEXT] -- COMMAND [ARG...]")
 		case argv[0] == "sudo":
 			return capability.Usagef("exec run: leave out sudo, --root runs the command as root")
 		}
@@ -93,7 +96,7 @@ func RunSudo(ctx context.Context, cmd *capability.Command, args []string) error 
 	case len(argv) == 0 && len(pos) == 2 && pos[0] == "status":
 		return c.showStatus(ctx, pos[1])
 	case len(argv) == 0 || len(pos) > 0:
-		return capability.Usagef("sudo: want [--reason TEXT] [--as-me] -- COMMAND [ARG...], or status ID")
+		return capability.Usagef("sudo: want [--machine ID|LABEL] [--reason TEXT] [--as-me] -- COMMAND [ARG...], or status ID")
 	case argv[0] == "sudo":
 		return capability.Usagef("sudo: leave out sudo, the command already runs as root (or use --as-me for a command that calls it)")
 	}
@@ -110,6 +113,7 @@ type command struct {
 	who         capability.CallerArgs
 	session     func() (*contract.SessionRef, error)
 	reason, dir string
+	machine     string
 	wait        time.Duration
 }
 
@@ -122,6 +126,7 @@ func newCommand(c *capability.Command, again string) *command {
 func (c *command) runFlags() {
 	c.Flags.StringVar(&c.reason, "reason", "", "why, shown to the user")
 	c.Flags.StringVar(&c.dir, "dir", "", "working directory")
+	c.Flags.StringVar(&c.machine, "machine", "", "machine id or label to run on (default: this session's)")
 }
 
 // parse returns the positional args and the command after "--", which is
@@ -139,19 +144,32 @@ func (c *command) parse(args []string) (pos, argv []string, err error) {
 }
 
 func (c *command) run(ctx context.Context, argv []string, root bool) error {
-	dir := c.dir
-	if dir == "" {
-		wd, err := os.Getwd()
+	a := RunArgs{CallerArgs: c.who, Command: argv, Root: root, Dir: c.dir, Reason: c.reason}
+	if c.Given("machine") {
+		// A folder here means nothing there.
+		if a.Dir != "" && !filepath.IsAbs(a.Dir) {
+			return capability.Usagef("%s: --dir must be an absolute path on that machine", c.Flags.Name())
+		}
+		id, err := c.api.MachineID(ctx, c.Flags.Name(), c.machine)
 		if err != nil {
 			return err
 		}
-		dir = wd
+		a.MachineID = &id
+	} else {
+		if a.Dir == "" {
+			wd, err := os.Getwd()
+			if err != nil {
+				return err
+			}
+			a.Dir = wd
+		}
+		dir, err := filepath.Abs(a.Dir)
+		if err != nil {
+			return err
+		}
+		a.Dir = dir
 	}
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return err
-	}
-	st, err := Run(ctx, c.api, RunArgs{CallerArgs: c.who, Command: argv, Root: root, Dir: dir, Reason: c.reason})
+	st, err := Run(ctx, c.api, a)
 	return c.follow(ctx, st, err)
 }
 
@@ -201,7 +219,11 @@ func (c *command) print(w io.Writer, st client.ElevatedStatus) {
 	if st.State == "succeeded" {
 		return
 	}
-	fmt.Fprintf(c.Stderr, "stage: %s\n", st.Message)
+	on := ""
+	if st.MachineLabel != "" {
+		on = st.MachineLabel + ": "
+	}
+	fmt.Fprintf(c.Stderr, "stage: %s%s\n", on, st.Message)
 	if !st.Ended() {
 		fmt.Fprintf(c.Stderr, "stage: command %s. End your turn if nothing else is left: Stage messages this session when it ends. Or wait: %s %s %s\n", st.ID, c.CLI, c.again, st.ID)
 	}

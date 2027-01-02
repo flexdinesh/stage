@@ -81,6 +81,9 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   on the machine, which only its owner could run before (no version bump;
   [ADR 0050](../adr/0050-exec-beyond-one-machine.md)). A machine's commands
   gained `by` and `private`.
+- `POST /api/elevated`, `exec_run` and `stage exec run --machine` take a
+  [`machineId`](../reference/exec.md#where-it-runs), and a command carries
+  `machineId` and `machineLabel` (additive, no version bump).
 - [Elevated commands](../reference/exec.md) are additive: `/api/elevated`,
   `/api/tasks/:id/elevated` and `/api/machines/:id/elevated`, a machine's
   `elevated`, a task's `commandId`, worker kinds `elevated.*`, tools

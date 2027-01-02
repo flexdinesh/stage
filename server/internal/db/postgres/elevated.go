@@ -14,7 +14,8 @@ type elevatedCommands struct{ *runner }
 
 func (t *tx) ElevatedCommands() store.ElevatedCommands { return elevatedCommands{t.r} }
 
-const elevatedSelect = `SELECT id,task_id,COALESCE(attempt,0),request_id,machine_id,account_id,argv,root,dir,reason,user_name,state,
+const elevatedSelect = `SELECT id,task_id,COALESCE(attempt,0),request_id,machine_id,
+ (SELECT label FROM machines m WHERE m.id=machine_id),account_id,argv,root,dir,reason,user_name,state,
  run_id,exit_code,overtime,told,created_at,expires_at,started_at,ended_at FROM elevated_commands `
 
 func (s elevatedCommands) list(ctx context.Context, where string, args ...any) ([]store.Elevated, error) {
@@ -25,7 +26,7 @@ func (s elevatedCommands) list(ctx context.Context, where string, args ...any) (
 	return collectRows(rows, func(row rowScanner) (store.Elevated, error) {
 		var e store.Elevated
 		var argv string
-		err := row.Scan(&e.ID, &e.TaskID, &e.Attempt, &e.RequestID, &e.MachineID, &e.AccountID, &argv, &e.Root, &e.Dir, &e.Reason, &e.User, &e.State,
+		err := row.Scan(&e.ID, &e.TaskID, &e.Attempt, &e.RequestID, &e.MachineID, &e.MachineLabel, &e.AccountID, &argv, &e.Root, &e.Dir, &e.Reason, &e.User, &e.State,
 			&e.RunID, &e.ExitCode, &e.Overtime, &e.Told, &e.Created, &e.Expires, &e.Started, &e.Ended)
 		if err == nil {
 			err = json.Unmarshal([]byte(argv), &e.Argv)

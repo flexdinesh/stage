@@ -5,6 +5,7 @@ package exec
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -23,12 +24,12 @@ var Capability = capability.Capability{
 		{
 			Verb: "run", Effect: capability.Write, Runner: true,
 			Route: "POST /api/elevated", Formerly: []string{"request_elevated_command"}, FormerInput: capability.Translate(formerRun), Handler: capability.Handle(Run),
-			Description: "Ask the user in Stage to run one exact command on this session's machine. Use it for a command that needs root (root true: installing a package, editing a system file), one that asks for a password (without root for a program that calls sudo itself), or one the user must approve. Not for ordinary commands you can run in your own shell. The user reads the command, types the password and answers anything it asks; you never see or send a password. Waits up to 25 seconds. Still pending? Poll exec_status, or end your turn: Stage messages this session when the command ended. One at a time per run.",
+			Description: "Ask the user in Stage to run one exact command, on this session's machine or another one (machineId, from machine_list) you may use. Use it for a command that needs root (root true: installing a package, editing a system file), one that asks for a password (without root for a program that calls sudo itself), or one the user must approve. Not for ordinary commands you can run in your own shell. The user reads the command, types the password and answers anything it asks; you never see or send a password. Waits up to 25 seconds. Still pending? Poll exec_status, or end your turn: Stage messages this session when the command ended. One at a time per run, so several machines go one after another.",
 		},
 		{
 			Verb: "status", Effect: capability.Read, Runner: true,
 			Route: "GET /api/elevated/{id}", Formerly: []string{"get_elevated_command"}, Handler: capability.Handle(Status),
-			Description: "State, exit code and the end of the output of a command from exec_run: pending (approval), running, asking (the user must reply), succeeded, failed, denied, expired, stopped or lost. Never repeat a denied or lost command unasked.",
+			Description: "Machine, state, exit code and the end of the output of a command from exec_run: pending (approval), running, asking (the user must reply), succeeded, failed, denied, expired, stopped or lost. Never repeat a denied or lost command unasked.",
 		},
 	},
 }
@@ -38,7 +39,8 @@ type RunArgs struct {
 	capability.CallerArgs
 	Command     []string `json:"command" jsonschema:"the exact program and its arguments, without sudo. No shell: for pipes or && pass sh, -c and the script"`
 	Root        bool     `json:"root,omitempty" jsonschema:"run as root. Default false: as the user, also for programs that call sudo themselves (brew, yay, a script); the user answers their password prompt"`
-	Dir         string   `json:"dir,omitempty" jsonschema:"absolute working directory on the session's machine; default the user's home"`
+	MachineID   *int64   `json:"machineId,omitempty" jsonschema:"machine id from machine_list; omitted = this session's machine"`
+	Dir         string   `json:"dir,omitempty" jsonschema:"absolute working directory on that machine; default its user's home"`
 	Reason      string   `json:"reason" jsonschema:"why, for the user who approves it. Never a secret"`
 	RequestID   string   `json:"requestId,omitempty" jsonschema:"fresh UUID to make a retry return the first request"`
 	WaitSeconds int      `json:"waitSeconds,omitempty" jsonschema:"0 to 25, returns current status on timeout"`
@@ -85,7 +87,12 @@ func Run(ctx context.Context, api *capability.API, a RunArgs) (client.ElevatedSt
 	if a.Command == nil {
 		a.Command = []string{}
 	}
-	st, err := api.Client.RequestElevated(ctx, c, client.ElevatedRequest{RequestID: a.RequestID, Command: a.Command, Root: a.Root, Dir: a.Dir, Reason: a.Reason})
+	st, err := api.Client.RequestElevated(ctx, c, client.ElevatedRequest{RequestID: a.RequestID, MachineID: a.MachineID, Command: a.Command, Root: a.Root, Dir: a.Dir, Reason: a.Reason})
+	var refused *client.Error
+	if a.MachineID != nil && errors.As(err, &refused) && refused.Status == 400 && refused.Msg == "invalid command request" {
+		// What a server from before machineId says of it.
+		err = fmt.Errorf("%w. It may be too old to run commands on another machine: update the Stage server", err)
+	}
 	if err != nil || a.WaitSeconds <= 0 || st.Ended() {
 		return st, err
 	}

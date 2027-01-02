@@ -13,6 +13,8 @@ type Elevated struct {
 	Attempt   int
 	RequestID string
 	MachineID int64
+	// MachineLabel is that machine's name now. Read only.
+	MachineLabel string
 	// AccountID typed or approved it (nil: nobody yet, or no account).
 	AccountID *int64
 	Argv      []string
