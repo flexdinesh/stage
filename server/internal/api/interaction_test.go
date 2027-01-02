@@ -197,10 +197,10 @@ func TestSessionWritesAreHumanOnly(t *testing.T) {
 		{"PATCH", fmt.Sprintf("/api/tasks/%d/queue/gone", a.ID), map[string]any{"text": "x"}, 404},
 		{"POST", fmt.Sprintf("/api/tasks/%d/queue/gone/move", a.ID), map[string]any{}, 404},
 	} {
-		denied := func(name string, h map[string]string, path string) {
+		denied := func(name string, h map[string]string, path, code string) {
 			t.Helper()
 			var out errOut
-			if rec := raw(t, e.h, c.method, path, h, c.body, &out); rec.Code != 403 || out.Code != "principal_forbidden" || !strings.Contains(out.Error, "Only a person") {
+			if rec := raw(t, e.h, c.method, path, h, c.body, &out); rec.Code != 403 || out.Code != code || (code == "principal_forbidden" && !strings.Contains(out.Error, "Only a person")) {
 				t.Fatalf("%s %s %s: %d %s", name, c.method, c.path, rec.Code, rec.Body)
 			}
 		}
@@ -210,8 +210,8 @@ func TestSessionWritesAreHumanOnly(t *testing.T) {
 			if caller != "" {
 				gateway[agentctx.CallerHeader], mcp[agentctx.CallerHeader] = caller, caller
 			}
-			denied("gateway "+name, gateway, api.GatewayPrefix+c.path)
-			denied("mcp "+name, mcp, c.path)
+			denied("gateway "+name, gateway, api.GatewayPrefix+c.path, "gateway_forbidden")
+			denied("mcp "+name, mcp, c.path, "principal_forbidden")
 		}
 		if rec := raw(t, e.h, c.method, c.path, map[string]string{buildinfo.APIVersionHeader: apiVersion}, c.body, nil); rec.Code != c.reached {
 			t.Fatalf("app %s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
