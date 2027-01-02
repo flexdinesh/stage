@@ -77,11 +77,11 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   `completedAt` of a finished tree without members is its `finishedAt`. CLI
   `task ls` and MCP `list_tasks` behave the same.
 
-- [Elevated commands](elevated.md) are additive: `/api/elevated`,
+- [Elevated commands](../reference/exec.md) are additive: `/api/elevated`,
   `/api/tasks/:id/elevated` and `/api/machines/:id/elevated`, a machine's
   `elevated`, a task's `commandId`, worker kinds `elevated.*`, tools
   `request_elevated_command` and `get_elevated_command`, and `stage sudo`.
-- [One-time requests](secret-requests.md#cli-and-mcp) are additive.
+- [One-time requests](../reference/secret.md) are additive.
   Both profiles add `request_secret`, `run_with_secret` and `get_secret_request`.
   CLI adds `task request-secret`, `task run-with-secret` and `task secret-status`.
   `get_context` adds `launchAttempt`, `secretRequestsAvailable` and optional `secretRequestsReason`.
@@ -137,6 +137,8 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 - Agent operation parity (additive, no version bump; [ADR 0011](../adr/0011-agent-operation-parity.md)): agent callers may complete, reopen, list and answer requests, send messages, read opening prompts, create, rename and archive projects, read project events, edit group membership, manage snippets and delete attachments. 403 `agent_forbidden` on respond and send is now `self_action_forbidden`, only for the caller's own task. `PATCH /api/projects/:id` keeps omitted fields.
 
 - Schedules run by Stage or agent (additive, no version bump; [ADR 0024](../adr/0024-schedule-run-by.md)): Schedule `runBy` (`stage|agent`) on create, update and reads; ScheduleRun `outcome` adds `ready`. Run by agent, a schedule needs no connection, saves unpaused, and each fire or Run now spawns a backlog task run by agent, launches nothing and notifies `ready`; the overlap rule counts a spawned task waiting for an agent. MCP `create_schedule` and `update_schedule` take `runBy`; CLI `schedule add|edit --run-by`. Migration 0068.
+
+- Secret and exec tools renamed (no version bump; [ADR 0049](../adr/0049-capability-modules.md)): MCP `secret_request`, `secret_run` and `secret_status` replace `request_secret`, `run_with_secret` and `get_secret_request`, and take the task and attempt from the caller session when they are left out. `exec_run` and `exec_status` replace `request_elevated_command` and `get_elevated_command`. `exec_run` takes `root` (default false: as the user) instead of `asUser`. The old names still work, unlisted, for one minor release, with their old input: `request_elevated_command` still runs as root unless `asUser`. New CLI: `stage secret request|run|status` ([secret](../reference/secret.md)) and `stage exec run|status` ([exec](../reference/exec.md)). `stage task request-secret|run-with-secret|secret-status` and `stage sudo` are unchanged. The REST routes are unchanged.
 
 - Journal and snippet tools renamed (no version bump; [ADR 0049](../adr/0049-capability-modules.md)): MCP `journal_list`, `journal_show` and `journal_add` replace `read_journal`, `get_journal_entry` and `append_journal` (and `append_note`); `snippet_list`, `snippet_show`, `snippet_create`, `snippet_edit` and `snippet_delete` replace `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet` and `delete_snippet`. The old names still work, unlisted, for one minor release. New CLI: `stage journal list|show|add` ([journal](../reference/journal.md)), with `stage task|tree journal ID` unchanged, and `stage snippet` ([snippet](../reference/snippet.md)).
 

@@ -8,6 +8,9 @@ import (
 
 // The names commands outside a capability use for what capabilities share.
 
+// ExitError ends a command with code after it printed its own output.
+type ExitError = capability.ExitError
+
 // UsageError prints usage and exits 2.
 type UsageError = capability.UsageError
 

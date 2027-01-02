@@ -173,7 +173,7 @@ func RunUpdate(ctx context.Context, env Env, args []string) error {
 	if err := cmd.Run(); err != nil {
 		var xe *exec.ExitError
 		if errors.As(err, &xe) {
-			return ExitError{xe.ExitCode()}
+			return ExitError{Code: xe.ExitCode()}
 		}
 		return printInstall(env, *asJSON, installErr(fmt.Errorf("running the new CLI: %w", err)))
 	}

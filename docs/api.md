@@ -17,8 +17,9 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [capabilities.md](api/capabilities.md) | What a connection offers a launch (models, options, workspace sources) and its declared actions and facts |
 | [projects.md](api/projects.md) | Projects, project groups, workspace discovery, adding and choosing a workspace, folder browsing, route authorization |
 | [tasks.md](api/tasks.md) | `Task`, list, create, read, update, start, launch links, pause, resume, stop, archive, duplicate, images (`/api/uploads`, `/api/attachments`) |
-| [secret-requests.md](api/secret-requests.md) | One-time input, private saved entries, owner decisions and scoped agent proposals |
-| [elevated.md](api/elevated.md) | Commands an agent or a person runs on a machine with approval, as root or as the user |
+| [secret.md](reference/secret.md) | One-time secrets: agent routes, states and errors, with their CLI and MCP tools |
+| [secret-requests.md](api/secret-requests.md) | One-time secrets, the owner's side: reviews, decisions, private saved entries |
+| [exec.md](reference/exec.md) | Commands an agent or a person runs on a machine with approval, as root or as the user (`/api/elevated`), with their CLI and MCP tools |
 | [sessions.md](api/sessions.md) | A task's session: requests, messages, queue, activity, past attempts |
 | [completion.md](api/completion.md) | Accepting, completing, closing and reopening work; what a dependent task receives |
 | [tree.md](reference/tree.md) | Tree routes, targets, needs, `runBy` and readiness rules, with the CLI and MCP tools |
@@ -110,8 +111,8 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | Logical project groups | [projects.md](api/projects.md#logical-project-groups) |  |
 | Projects | [projects.md](api/projects.md#projects) | Workspace discovery and project identity, Add a workspace, Browse folders, Retired workspace routes, Workspace route authorization, [Harness and connection records](api/connections.md#harness-and-connection-records), [Identity contract (API 5)](api/connections.md#identity-contract-api-5), [OpenCode, Claude Code and Codex setup](api/connection-setup.md#opencode-claude-code-and-codex-setup) |
 | Tasks | [tasks.md](api/tasks.md#tasks) | [`GET /api/tasks/:id/sessions/:attempt`](api/sessions.md#get-apitasksidsessionsattempt), [`GET /api/connections/:connectionId/capabilities`](api/capabilities.md#get-apiconnectionsconnectionidcapabilities), [Declared actions and facts](api/capabilities.md#declared-actions-and-facts), [Session interaction (API v6)](api/sessions.md#session-interaction-api-v6) |
-| One-time secret requests | [secret-requests.md](api/secret-requests.md) | Agent proposals and status, owner review, saved input and local or worker delivery |
-| Elevated commands | [elevated.md](api/elevated.md) | Agent routes, person routes, CLI and MCP |
+| One-time secret requests | [secret.md](reference/secret.md) | [Owner review and saved input](api/secret-requests.md) |
+| Elevated commands | [exec.md](reference/exec.md) | [Agent routes](reference/exec.md#agent-routes), [person routes](reference/exec.md#person-routes) |
 | Journals | [journal.md](reference/journal.md) |  |
 | Trees | [tree.md](reference/tree.md) |  |
 | Agent-run tasks | [agent-run.md](api/agent-run.md#agent-run-tasks) | Ready work, Claim brief, Pickup brief, Tree brief, Agent questions, Reporters and claim sessions, Review policy, Takeover and observation |

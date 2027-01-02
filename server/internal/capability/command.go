@@ -27,11 +27,20 @@ type Command struct {
 	Stdin io.Reader
 	// Stdout takes JSON and help, Styled the human output.
 	Stdout, Styled io.Writer
+	// Stderr takes what is not the command's result.
+	Stderr io.Writer
+	// CLI is the installed CLI's name, for the commands a message names.
+	CLI string
 	// Parsed runs after the flags are parsed (nil: nothing to do).
 	Parsed func() error
 	// API is what the command's operations run against, once parsed.
 	API func() *API
 }
+
+// ExitError ends a command with code after it printed its own output.
+type ExitError struct{ Code int }
+
+func (e ExitError) Error() string { return fmt.Sprintf("exit %d", e.Code) }
 
 // UsageError prints usage and exits 2. Missing: the command, verb, flag or
 // tool is unknown to this CLI, which a newer server may have (ADR 0028).

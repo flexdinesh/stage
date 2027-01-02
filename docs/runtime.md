@@ -447,7 +447,7 @@ nor listed in `STAGE_ALLOWED_ORIGINS` now gets 403. Add it before upgrading.
 
 ## One-time input
 
-[One-time requests](api/secret-requests.md) are off without an explicit
+[One-time requests](reference/secret.md) are off without an explicit
 trusted [local](#enable-a-local-consumer) or [worker](#enable-a-worker-consumer)
 policy. Startup runs [receipt recovery](storage.md#one-time-decisions)
 under database ownership before accepting requests. The server never
@@ -517,7 +517,7 @@ STAGE_SECRET_CONSUMER={"projectId":7,"command":{"executable":"/opt/consume","arg
    `get_context` from its session. If support is false, check the reason,
    account, project, listeners, permissions and installed binary. Give the
    agent only the public command from the policy.
-4. Follow the [CLI or MCP example](api/secret-requests.md#cli-and-mcp).
+4. Follow the [CLI or MCP example](reference/secret.md#operations).
    In the task's Session tab, compare scope, target and literal command.
    The target ID is the SHA-256 of the exact configuration string.
    Use only synthetic input for a trial. A deferred proposal needs a fresh
@@ -1033,7 +1033,7 @@ The main server writes its own machine's skill at start and every minute.
 ### Elevated commands
 
 [ADR 0048](adr/0048-elevated-commands.md), routes in
-[api/elevated.md](api/elevated.md). `internal/elevate` runs commands on the
+[reference/exec.md](reference/exec.md). `internal/elevate` runs commands on the
 machine, the same on the main one and on a worker. `internal/elevated` on the
 main server holds the requests, follows each run and tells its session.
 

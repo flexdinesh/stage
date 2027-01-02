@@ -366,7 +366,7 @@ export function createApi(transport: Transport) {
     /** Runs that hold back Auto starts there (1 or more); null: no limit. */
     setMachineRunLimit: (id: number, runLimit: number | null) => apiFetch<Machine>(`/machines/${id}`, patch({runLimit})),
     setMachineElevated: (id: number, elevated: ElevatedPolicy) => apiFetch<Machine>(`/machines/${id}`, patch({elevated})),
-    /** Its latest elevated commands and what it can run (docs/api/elevated.md). */
+    /** Its latest elevated commands and what it can run (docs/reference/exec.md). */
     machineCommands: (id: number) => apiFetch<MachineCommands>(`/machines/${id}/elevated`),
     /** `password` is for root. Never through a mutation: its variables would keep it. */
     runMachineCommand: (id: number, body: { command: string; root: boolean; dir: string; password?: string }) =>

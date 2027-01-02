@@ -2,6 +2,7 @@ package capability
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -33,6 +34,37 @@ func InputSchema[In any](types ...Schemas) *jsonschema.Schema {
 		panic(fmt.Sprintf("MCP input schema of %v: %v", reflect.TypeFor[In](), err))
 	}
 	return input
+}
+
+// Translate is an Operation's FormerInput: it takes exactly what the old tool
+// took (Old), and fn says what that means now.
+func Translate[Old, New any](fn func(Old) New) func(json.RawMessage) (json.RawMessage, error) {
+	old, err := InputSchema[Old](nil).Resolve(nil)
+	if err != nil {
+		panic(fmt.Sprintf("MCP input schema of %v: %v", reflect.TypeFor[Old](), err))
+	}
+	return func(args json.RawMessage) (json.RawMessage, error) {
+		// As the SDK does for a listed tool: check a plain object against the
+		// schema, then decode what was checked.
+		fields := map[string]any{}
+		if len(args) > 0 {
+			if err := json.Unmarshal(args, &fields); err != nil {
+				return nil, fmt.Errorf("unmarshaling arguments: %w", err)
+			}
+		}
+		if err := old.Validate(fields); err != nil {
+			return nil, fmt.Errorf("validating \"arguments\": %w", err)
+		}
+		checked, err := json.Marshal(fields)
+		if err != nil {
+			return nil, err
+		}
+		var in Old
+		if err := json.Unmarshal(checked, &in); err != nil {
+			return nil, err
+		}
+		return json.Marshal(fn(in))
+	}
 }
 
 // AddTool registers op as tool. op's context names the caller the request

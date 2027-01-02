@@ -17,11 +17,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
-// ExitError ends a command with code after it printed its own output.
-type ExitError struct{ Code int }
-
-func (e ExitError) Error() string { return fmt.Sprintf("exit %d", e.Code) }
-
 // runVersion is `stage version [--json]`.
 func runVersion(env Env, args []string) error {
 	fs := flag.NewFlagSet("version", flag.ContinueOnError)
@@ -310,7 +305,7 @@ func CodeErr(code int) error {
 	if code == 0 {
 		return nil
 	}
-	return ExitError{code}
+	return ExitError{Code: code}
 }
 
 func printReport(out, errw io.Writer, r service.Report) {

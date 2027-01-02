@@ -31,8 +31,7 @@ const ProfileHeader = "Stage-MCP-Profile"
 var RunnerTools = append([]string{
 	"get_context", "list_ready", "claim_next", "get_task", "claim_task",
 	"set_work_details", "report_task", "release_task",
-	"wait_task", "request_secret", "run_with_secret", "get_secret_request",
-	"request_elevated_command", "get_elevated_command",
+	"wait_task",
 }, capabilities.RunnerTools()...)
 
 // ParseProfile reads a profile name; empty is full.

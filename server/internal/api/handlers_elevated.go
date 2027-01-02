@@ -14,7 +14,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 )
 
-// Elevated commands (docs/api/elevated.md, ADR 0048). Agents ask and read;
+// Elevated commands (docs/reference/exec.md, ADR 0048). Agents ask and read;
 // only a person decides, replies and stops, and only from Stage's own page.
 
 // elevatedPerson refuses agents and their transports.

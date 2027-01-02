@@ -921,7 +921,7 @@ on claimed tasks. Harness chat can also be recorded. Never request or share pass
 tokens or other private values through prompts, `task ask`, chat, journals,
 task notes or command arguments. For a current Stage launch, check
 `get_context` or `stage context`. When `secretRequestsAvailable` is true,
-[propose one-time use](api/secret-requests.md#cli-and-mcp) with public metadata.
+[propose one-time use](reference/secret.md#operations) with public metadata.
 The owner supplies input and approves the exact command in Stage. This
 requires a trusted host and enabled consumer. Claims alone are ineligible.
 

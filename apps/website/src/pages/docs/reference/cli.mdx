@@ -141,8 +141,9 @@ Saved prompt text, for every project or one. Type `/` in a task prompt to insert
 |---|---|
 | `stage skill` | Show the [Stage skill](/docs/guides/agents#set-it-up) of this machine's agents. `stage skill install` adds or replaces it, `stage skill remove` keeps it away. |
 | `stage guide [TOPIC]` | Print the agent guide, or one topic of it. `--all` prints everything. |
-| `stage sudo -- COMMAND` | From a task Stage started, ask you to [run a command as root](/docs/guides/agents#let-it-run-a-command-as-root). `--as-me` runs it as you, for programs that call `sudo` themselves. `--reason` says why. |
-| `stage sudo status ID` | Show how that command went. |
+| `stage exec run --root -- COMMAND` | From a task Stage started, ask you to [run a command as root](/docs/guides/agents#let-it-run-a-command-as-root). Without `--root` it runs as you, for programs that call `sudo` themselves. `--reason` says why. |
+| `stage exec status ID` | Show how that command went. |
+| `stage sudo -- COMMAND` | Short for `stage exec run --root`. `--as-me` leaves out `--root`. |
 | `stage setup` | Update the skill, print the optional setup and check it. Select `--claude`, `--codex` or `--opencode`. |
 | `stage setup --check` | Check the CLI, server, caller and MCP. |
 | `stage setup mcp` | Register MCP. `stage setup --mcp` also does what `stage setup` does. |

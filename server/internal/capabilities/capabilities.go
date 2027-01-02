@@ -3,20 +3,25 @@
 package capabilities
 
 import (
+	"encoding/json"
 	"slices"
 
+	"github.com/flexdinesh/stage/server/internal/capabilities/exec"
 	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
 	"github.com/flexdinesh/stage/server/internal/capabilities/note"
 	"github.com/flexdinesh/stage/server/internal/capabilities/schedule"
+	"github.com/flexdinesh/stage/server/internal/capabilities/secret"
 	"github.com/flexdinesh/stage/server/internal/capabilities/snippet"
 	"github.com/flexdinesh/stage/server/internal/capabilities/tree"
 	"github.com/flexdinesh/stage/server/internal/capability"
 )
 
 var all = []capability.Capability{
+	exec.Capability,
 	journal.Capability,
 	note.Capability,
 	schedule.Capability,
+	secret.Capability,
 	snippet.Capability,
 	tree.Capability,
 }
@@ -58,4 +63,32 @@ func FormerTools() map[string]string {
 		}
 	}
 	return out
+}
+
+// ToolCall is the MCP call (tool, args) as its operation takes it: an old name
+// becomes the current one together with what its arguments meant, and arguments
+// the operation refuses unread are an error. A tool of no capability is
+// unchanged.
+func ToolCall(tool string, args json.RawMessage) (string, json.RawMessage, error) {
+	for _, c := range all {
+		for _, op := range c.Operations {
+			former := slices.Contains(op.Formerly, tool)
+			if !former && c.Tool(op) != tool {
+				continue
+			}
+			if former && op.FormerInput != nil {
+				var err error
+				if args, err = op.FormerInput(args); err != nil {
+					return "", nil, err
+				}
+			}
+			if op.Check != nil {
+				if err := op.Check(args); err != nil {
+					return "", nil, err
+				}
+			}
+			return c.Tool(op), args, nil
+		}
+	}
+	return tool, args, nil
 }

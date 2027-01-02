@@ -18,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/capabilities"
+	elevated "github.com/flexdinesh/stage/server/internal/capabilities/exec"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -390,20 +391,12 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
                                       Stage records questions and answers. Never ask for secrets.
                                       Check stage context for one-time request support.
                                       Prints the question id, or with --wait the answer (exit 3 timeout)
-  stage task request-secret ID --attempt N --request-id UUID --key LABEL --purpose TEXT
-                                      [--dir DIR -- EXECUTABLE [ARG...]]  public fields only, never a value
-  stage task run-with-secret ID --attempt N --ref UUID --dir DIR -- EXECUTABLE [ARG...]
-                                      propose a pinned command for fresh approval after ready
-  stage task secret-status ID --attempt N --ref UUID [--wait-seconds 0..25]
-                                      ref, state and expiry only. Check stage context for support.
-                                      Reuse the request UUID only for identical retries.
-  stage sudo [--reason TEXT] [--as-me] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
-                                      from a task's session: ask the user to run one exact command on
-                                      this machine as root. They approve it and type the password in
-                                      Stage. --as-me runs it as the user, for a program that calls sudo
-                                      itself (brew, yay, a script). Prints its output and exits with
-                                      its code; exit 3: not ended yet, Stage messages the session
-  stage sudo status ID [--wait DUR]   state and output of such a command
+  stage task request-secret|run-with-secret|secret-status ID --attempt N [flags]
+                                      stage secret request|run|status for a named task; flags:
+                                      stage secret --help
+  stage sudo [--as-me] [--reason TEXT] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
+                                      short for stage exec run --root (--as-me: without --root)
+  stage sudo status ID [--wait DUR]   short for stage exec status
   stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
@@ -424,7 +417,7 @@ const agentUsage = `  stage tools [NAME] [--profile runner]
   stage mcp [--profile runner]        the agent tools over stdio MCP; runner lists only the tools for
                                       working tasks (find, claim, journal, notes, ask, wait, report)
 ` + setupUsage + `  stage guide [TOPIC|--all]           agent workflow guide: the basics, then TOPIC: plan, work, tree,
-                                      control, notes, machines, journal or secrets
+                                      control, notes, machines, journal, secrets or sudo
 
 Config: --connection ID --workspace-id ID from projects ls (optional --project P)
         --workspace-id "" clears the workspace on a backlog task.
@@ -452,7 +445,7 @@ Teams:  --team ID (env STAGE_TEAM_ID) selects a team per invocation; nothing is 
         team (a different --team is refused) or, on an agent socket, the machine's team.
         stage auth teams [--json] lists yours; stage auth teams accept reads an invitation link
         from stdin.
-Caller: context, creation, journal, secret requests, sudo, claims and reports accept --caller-connection ID --caller-session ID,
+Caller: context, creation, journal, secret, exec, sudo, claims and reports accept --caller-connection ID --caller-session ID,
         else read STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, else the harness's session
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
         Stage-Caller-Session header on HTTP MCP name the caller per call.
@@ -481,7 +474,7 @@ func newCmd(env Env, name string) *cmd {
 	c.fs.SetOutput(io.Discard)
 	c.Command = &capability.Command{
 		Flags: c.fs, Help: env.helpFor(group),
-		Stdin: env.Stdin, Stdout: env.Stdout, Styled: env.Output(),
+		Stdin: env.Stdin, Stdout: env.Stdout, Styled: env.Output(), Stderr: env.Stderr, CLI: env.CLIName(),
 		Parsed: c.parseTeam, API: func() *capability.API { return &c.ops().API },
 	}
 	c.fs.StringVar(&c.url, "url", "", "server URL")
@@ -572,7 +565,7 @@ func run(ctx context.Context, args []string, env Env) error {
 			return runTreeNext(ctx, newCmd(env, "tree next"), rest)
 		}
 	case "sudo":
-		return runSudo(ctx, env, sub)
+		return elevated.RunSudo(ctx, newCmd(env, "sudo").Command, sub)
 	case "next":
 		return runNext(ctx, env, sub)
 	case "mcp":
