@@ -219,7 +219,6 @@ func TestToolList(t *testing.T) {
 		"dissolve_tree", "get_project", "list_project_groups", "get_project_group", "list_connections",
 		"list_machines", "get_machine", "list_harnesses", "get_harness_status", "get_preferences",
 		"create_project", "update_project", "get_project_events", "preview_membership", "set_membership",
-		"list_notes", "get_note", "create_note", "edit_note", "tick_note_items", "archive_note", "delete_note",
 		"list_snippets", "get_snippet", "create_snippet", "update_snippet", "delete_snippet", "delete_attachment",
 		"reopen_task", "list_requests", "get_session_activity", "queued_messages",
 		"list_workspace_sources", "add_workspace",

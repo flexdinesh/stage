@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capabilities"
 )
 
 // Agents follow the guide word for word: every command, flag and tool it names
@@ -21,6 +22,9 @@ func TestGuideNamesWhatExists(t *testing.T) {
 	h := newHarness(t)
 	h.url = "http://127.0.0.1:1"
 	_, usage, _ := h.run("", "help")
+	for _, c := range capabilities.All() {
+		usage += c.Help
+	}
 
 	// Commands whose next word is a verb; the next word of others is prose.
 	verbs := []string{"task", "tree", "schedule", "note", "auth", "setup", "skill", "guide"}
@@ -54,7 +58,7 @@ func TestGuideNamesWhatExists(t *testing.T) {
 	}
 	for _, flag := range regexp.MustCompile(`--[a-z][a-z-]+`).FindAllString(text, -1) {
 		if !strings.Contains(usage, flag) {
-			t.Errorf("the guide names %s, which stage help does not", flag)
+			t.Errorf("the guide names %s, which no help text does", flag)
 		}
 	}
 

@@ -50,7 +50,7 @@ scans `packages/app/src` only).
 
 Two homes, no shared or generated content between them:
 
-- **Repository docs** (`docs/*.md`, `docs/api/*.md`) are the engineering contracts: exact behavior, states, paths, exit codes, wire shapes. The REST reference lives only here: [api.md](api.md) holds the shared conventions, enums and section index, and each resource has one file in `docs/api/`. Read and update only the matching file, not the whole reference. A new resource gets its own file and a row in both `api.md` tables.
+- **Repository docs** (`docs/*.md`, `docs/reference/*.md`, `docs/api/*.md`) are the engineering contracts: exact behavior, states, paths, exit codes, wire shapes. The REST reference lives only here: [api.md](api.md) holds the shared conventions, enums and section index, and each resource has one file in `docs/api/`. Read and update only the matching file, not the whole reference. A new resource gets its own file and a row in both `api.md` tables. A capability that moved has one page for its CLI, MCP tools and REST routes instead, [docs/reference/](reference/README.md).
 - **Website user guides** (`apps/website/src/pages/docs`) explain how to install and use stage. Every claim traces to a contract or the code; nothing is described that the product does not do. Landing copy (`apps/website/src/components/landing/copy.ts`) and the example scene (`apps/website/src/components/scene/tree.ts`) follow the same rule.
 - **README** is a lean entry point: what stage is, the quick start, status and security, the top points with links, license. Everything else is on the website. Its notifications bullet keeps the `https-and-push-notifications` anchor, because Settings in older installed apps links to it.
 
@@ -68,9 +68,10 @@ Each fact has one page on the website; other pages link to it. **Concepts** say 
 | [notifications](api/notifications.md), [sessions](api/sessions.md) | `/docs/guides/phone` |
 | [agent-run work](api/agent-run.md), [agent interface](api/agent-interface.md) | `/docs/guides/agents` |
 | [schedules](api/schedules.md) | `/docs/guides/schedules` |
+| [capability reference](reference/README.md) | `/docs/reference/cli`, `/docs/reference/mcp` |
 | [service.md](service.md), [runtime.md](runtime.md), [storage.md](storage.md), `.env.example` | `/docs/reference/configuration` |
-| CLI (`server/internal/cli`), [agent interface](api/agent-interface.md) | `/docs/reference/cli` |
-| MCP tools (`server/internal/agenttools`), [agent interface](api/agent-interface.md) | `/docs/reference/mcp` |
+| CLI (`server/internal/cli`, `server/internal/capabilities`), [agent interface](api/agent-interface.md) | `/docs/reference/cli` |
+| MCP tools (`server/internal/agenttools`, `server/internal/capabilities`), [agent interface](api/agent-interface.md) | `/docs/reference/mcp` |
 
 A change that alters user-visible behavior updates its contract and the mapped
 website page in the same PR (and the README only when its install command or a
@@ -166,6 +167,8 @@ Not part of the contract: plain DOM and layout (`document` visibility,
   serves the page without it. Anything `BootScreen` renders must render without a DOM.
 
 `internal/engine` composes the execution services on the main server. `coordinator` owns launch, handoff and applying observations to tasks. `observe` plans watches and ingests observations. Both products use `sampling` to poll and subscribe beside adapters. Workers queue samples in `observe/outbox` and send them to the server. `discovery` owns the workspace reader and full sync. `machine.Connections` resolves adapters and their roles for local and worker connections. The server adapts storage to harness setup in `machine/storeports`, so workers can reuse the same connectors without a storage dependency. The `workevent` package owns shared task and session transition events, and `notify` delivers them. Retired and legacy-only database columns were dropped in #417 (migrations 0027 and 0028). A historical row keeps its meaning through its session identity or `execution_config`, with its original journal text and accepted snapshot evidence. The list is in [storage.md](storage.md#legacy-columns-and-compatibility-triggers).
+
+The agent interface is built from capabilities ([ADR 0049](adr/0049-capability-modules.md), [reference](reference/README.md)): top-level nouns that own their operations, CLI subcommand, MCP tools, REST contract and page. `internal/capability` holds the declaration and what they share (API client and caller, MCP registration, flags, output), `internal/capabilities/<name>` one package each, and `internal/capabilities` lists them for the server, the CLI and the worker. They call the REST API, hold no policy or state and never import each other. Operations that have not moved are in `agenttools.Ops` and `internal/cli`.
 
 Stage owns task acceptance separately from observed execution. Both storage engines persist immutable accepted evidence and idempotent acceptance requests. A launch claim atomically checks current acceptance and pins its inputs. The release runner consumes these claims, and handoff reads only Stage snapshots. See [task acceptance](api/completion.md#user-acceptance-api-v4).
 

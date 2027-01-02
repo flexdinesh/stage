@@ -107,12 +107,17 @@ func TestNewerServerWarningAndCallFallback(t *testing.T) {
 		func(_ context.Context, _ *mcp.CallToolRequest, in frobIn) (*mcp.CallToolResult, map[string]string, error) {
 			return nil, map[string]string{"frobbed": in.Target}, nil
 		})
+	// A former name is a tool this CLI has, not one it lacks.
+	mcp.AddTool(tools, &mcp.Tool{Name: "list_notes", Description: "note_list before its rename."},
+		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
+			return nil, nil, nil
+		})
 	srv := startNewerServer(t, tools)
 	h := &harness{t: t, url: srv.URL}
 	for _, args := range [][]string{{"frob"}, {"task", "frob", "1"}, {"task", "show", "1", "--frob"}, {"tools", "frob_task_v2"}} {
 		code, _, stderr := h.run("", args...)
 		if code != 2 || !strings.Contains(stderr, "is older than the Stage server at "+srv.URL+" (9.9.9)") ||
-			!strings.Contains(stderr, "tools frob_task") || !strings.Contains(stderr, "Ask the user to update the CLI (stage update)") ||
+			!strings.Contains(stderr, "has tools frob_task that") || !strings.Contains(stderr, "Ask the user to update the CLI (stage update)") ||
 			strings.Contains(stderr, "Usage:") {
 			t.Fatalf("%v: %d\n%s", args, code, stderr)
 		}

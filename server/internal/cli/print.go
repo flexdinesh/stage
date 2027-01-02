@@ -4,35 +4,14 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	notes "github.com/flexdinesh/stage/server/internal/capabilities/note"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
-
-func table(w io.Writer, header string, rows func(tw io.Writer)) {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, header)
-	rows(tw)
-	_ = tw.Flush()
-}
-
-func orDash(s *string) string {
-	if s == nil || *s == "" {
-		return "-"
-	}
-	return *s
-}
-
-func ts(t *time.Time) string {
-	if t == nil {
-		return "-"
-	}
-	return t.Local().Format("2006-01-02 15:04")
-}
 
 func printContext(w io.Writer, c agenttools.ContextOut) {
 	session := ""
@@ -206,13 +185,6 @@ func claimantText(session *contract.SessionRef, reporter *contract.Reporter) str
 		return "no session"
 	}
 	return strings.Join(parts, ", ")
-}
-
-// printStageLink prints the link that opens a record in Stage.
-func printStageLink(w io.Writer, link string) {
-	if link != "" {
-		fmt.Fprintf(w, "  %s\n", link)
-	}
 }
 
 func printTask(w io.Writer, t client.Task) {
@@ -599,7 +571,7 @@ func printRef(w io.Writer, r agenttools.RefOut) {
 	case r.Schedule != nil:
 		printScheduleDetail(w, *r.Schedule)
 	case r.Note != nil:
-		printNote(w, *r.Note)
+		notes.Print(w, *r.Note)
 	case r.Project != nil:
 		fmt.Fprintf(w, "project %d  %s\n", r.Project.ID, r.Project.Title)
 	case r.Entry != nil:

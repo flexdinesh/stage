@@ -90,7 +90,7 @@ func runAction(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if result.JournalError != "" && !c.json {
+	if result.JournalError != "" && !c.JSON {
 		Warn(env.stderr(), "%s", result.JournalError)
 	}
 	return c.out(result, func(w io.Writer) { printActionResult(w, result) })

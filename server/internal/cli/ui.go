@@ -7,21 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
-)
-
-// Human output style (gh-style): a colored state glyph leads an outcome or a
-// status heading, labels are dim, commands bold. Hue marks state only.
-// Printers always emit ANSI; styled strips it for pipes, NO_COLOR and
-// TERM=dumb, so every reader gets the same layout.
-
-var (
-	okStyle   = lipgloss.NewStyle().Foreground(lipgloss.Green)
-	warnStyle = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
-	badStyle  = lipgloss.NewStyle().Foreground(lipgloss.Red)
-	dimStyle  = lipgloss.NewStyle().Faint(true)
-	boldStyle = lipgloss.NewStyle().Bold(true)
 )
 
 // colorEnv is what colorprofile reads to pick a profile.
@@ -57,50 +43,6 @@ func (e Env) stderr() io.Writer { return styled(e.Stderr, e.Getenv) }
 // WarnStderr prints Warn's line on stderr, clear of --json output.
 func (e Env) WarnStderr(format string, a ...any) { Warn(e.stderr(), format, a...) }
 
-// Tone is a state's color: ok, warn or bad.
-type Tone int
-
-const (
-	ToneOK Tone = iota
-	ToneWarn
-	ToneBad
-)
-
-func (t Tone) style() lipgloss.Style {
-	switch t {
-	case ToneWarn:
-		return warnStyle
-	case ToneBad:
-		return badStyle
-	}
-	return okStyle
-}
-
-// glyph is the tone's colored mark: ✓, ! or ✗.
-func (t Tone) glyph() string {
-	switch t {
-	case ToneWarn:
-		return t.style().Render("!")
-	case ToneBad:
-		return t.style().Render("✗")
-	}
-	return t.style().Render("✓")
-}
-
-// Paint colors s in the tone.
-func (t Tone) Paint(s string) string { return t.style().Render(s) }
-
-// Line prints "<glyph> msg".
-func Line(w io.Writer, t Tone, format string, a ...any) {
-	fmt.Fprintf(w, "%s %s\n", t.glyph(), fmt.Sprintf(format, a...))
-}
-
-// Success prints "✓ msg".
-func Success(w io.Writer, format string, a ...any) { Line(w, ToneOK, format, a...) }
-
-// Warn prints "! msg" (a warning or a note that needs attention).
-func Warn(w io.Writer, format string, a ...any) { Line(w, ToneWarn, format, a...) }
-
 // fail prints "✗ error: msg".
 func fail(w io.Writer, format string, a ...any) {
 	Line(w, ToneBad, "error: %s", fmt.Sprintf(format, a...))
@@ -135,7 +77,7 @@ func nextStepsOn(w io.Writer, where string, steps ...Step) {
 	for _, s := range steps {
 		width = max(width, len(s.Cmd))
 	}
-	head := boldStyle.Render("Next:")
+	head := CmdText("Next:")
 	if where != "" {
 		head += " " + where
 	}
@@ -148,12 +90,6 @@ func nextStepsOn(w io.Writer, where string, steps ...Step) {
 		fmt.Fprintf(w, "  %s%s   %s\n", CmdText(s.Cmd), strings.Repeat(" ", width-len(s.Cmd)), Dim(s.Why))
 	}
 }
-
-// CmdText is a command to run, in bold.
-func CmdText(s string) string { return boldStyle.Render(s) }
-
-// Dim is secondary text.
-func Dim(s string) string { return dimStyle.Render(s) }
 
 // StateTone is a state word's tone: live states are ok, transitional or
 // unset ones warn, broken ones bad.

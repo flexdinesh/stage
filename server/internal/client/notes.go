@@ -66,7 +66,7 @@ func (c *Client) CreateNote(ctx context.Context, p Patch) (contract.Note, error)
 	return c.note(ctx, http.MethodPost, "/api/notes", p)
 }
 
-// UpdateNote applies the set fields (docs/api/notes.md).
+// UpdateNote applies the set fields (docs/reference/note.md).
 func (c *Client) UpdateNote(ctx context.Context, id int64, p Patch) (contract.Note, error) {
 	return c.note(ctx, http.MethodPatch, notePath(id), p)
 }

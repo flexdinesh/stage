@@ -65,11 +65,13 @@ type toolGap struct {
 
 func (g toolGap) empty() bool { return len(g.tools) == 0 && len(g.fields) == 0 }
 
-// gapOf compares this CLI's tools (local) with the server's.
+// gapOf compares this CLI's tools (local) with the server's. A tool an older
+// server lists under its former name is not a gap.
 func gapOf(local, server []*mcp.Tool) toolGap {
 	var g toolGap
 	for _, st := range server {
-		i := slices.IndexFunc(local, func(t *mcp.Tool) bool { return t.Name == st.Name })
+		name := agenttools.CurrentTool(st.Name)
+		i := slices.IndexFunc(local, func(t *mcp.Tool) bool { return t.Name == name })
 		if i < 0 {
 			g.tools = append(g.tools, st.Name)
 			continue

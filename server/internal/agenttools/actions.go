@@ -27,13 +27,6 @@ type RunActionArgs struct {
 	Confirmed bool `json:"confirmed,omitempty" jsonschema:"true only after the user confirmed the action's confirm text"`
 }
 
-// ActionCaller derives action transport context using the same caller
-// resolution as other operations.
-func (o *Ops) ActionCaller(ctx context.Context, args CallerArgs) (client.ActionCaller, error) {
-	caller, agent, err := o.detectCaller(ctx, args)
-	return client.ActionCaller{Session: caller.Session, Agent: agent}, err
-}
-
 func (o *Ops) ListActions(ctx context.Context, args ListActionsArgs) (ActionsOut, error) {
 	caller, err := o.ActionCaller(ctx, CallerArgs{CallerSession: args.CallerSession})
 	if err != nil {

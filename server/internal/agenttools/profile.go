@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/flexdinesh/stage/server/internal/capabilities"
 )
 
 // Profile selects the tools an MCP server lists (ADR 0028). Every MCP
@@ -23,15 +25,16 @@ const (
 // profile query parameter).
 const ProfileHeader = "Stage-MCP-Profile"
 
-// RunnerTools are the runner profile's tools, in listing order. Asking the
-// user is report_task with state needs_input; wait_task waits for the answer.
-var RunnerTools = []string{
+// RunnerTools are the runner profile's tools: each capability declares its
+// own, the others are listed here. Asking the user is report_task with state
+// needs_input; wait_task waits for the answer.
+var RunnerTools = append([]string{
 	"get_context", "list_ready", "claim_next", "get_task", "get_tree", "claim_task",
 	"append_journal", "read_journal", "get_journal_entry",
-	"list_notes", "get_note", "create_note", "edit_note", "set_work_details", "report_task", "release_task",
+	"set_work_details", "report_task", "release_task",
 	"wait_task", "request_secret", "run_with_secret", "get_secret_request",
 	"request_elevated_command", "get_elevated_command",
-}
+}, capabilities.RunnerTools()...)
 
 // ParseProfile reads a profile name; empty is full.
 func ParseProfile(v string) (Profile, error) {
