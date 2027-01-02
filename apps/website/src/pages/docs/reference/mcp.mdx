@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `report_task`, `set_work_details`, `release_task` and `wait_task`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `report_task`, `set_work_details`, `release_task` and `wait_task`.
 
 ### Caller identity
 
@@ -55,7 +55,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
 | Read and write journal entries | `journal_list`, `journal_show`, `journal_add` |
 
-Use `brief: true` on `get_task` or `get_tree` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
+Use `brief: true` on `get_task` or `tree_show` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
 
 | State | Include |
 |---|---|
@@ -68,13 +68,13 @@ Use `brief: true` on `get_task` or `get_tree` for pickup instructions. For `repo
 
 | Action | Tools |
 |---|---|
-| Find or read | `list_trees`, `get_tree` |
-| Link tasks or change settings | `create_tree`, `update_tree` |
-| Edit membership and dependencies | `add_to_tree`, `remove_from_tree`, `set_needs` |
-| Choose destinations and launch | `set_tree_target`, `start_tree` |
-| Pause or resume | `pause_tree`, `resume_tree` |
-| Finish or reopen | `complete_tree`, `close_tree`, `reopen_tree` |
-| Keep tasks or delete them with the tree | `dissolve_tree`, `delete_tree` |
+| Find or read | `tree_list`, `tree_show` |
+| Link tasks or change settings | `tree_create`, `tree_edit` |
+| Edit membership and dependencies | `tree_add`, `tree_remove`, `set_needs` |
+| Choose destinations and launch | `tree_target`, `tree_start` |
+| Pause or resume | `tree_pause`, `tree_resume` |
+| Finish or reopen | `tree_complete`, `tree_close`, `tree_reopen` |
+| Keep tasks or delete them with the tree | `tree_dissolve`, `tree_delete` |
 
 Set `runBy` to `stage` or `agent` on the tree. Each member follows that choice. A task’s `needs` lists the IDs that must complete before it can run.
 
@@ -82,10 +82,10 @@ Set `runBy` to `stage` or `agent` on the tree. Each member follows that choice. 
 
 | Action | Tools |
 |---|---|
-| Find or inspect | `list_schedules`, `get_schedule` |
-| Check `cron` and `tz` | `preview_schedule` |
-| Save, edit or pause | `create_schedule`, `update_schedule` |
-| Run once or remove | `run_schedule`, `delete_schedule` |
+| Find or inspect | `schedule_list`, `schedule_show` |
+| Check `cron` and `tz` | `schedule_preview` |
+| Save, edit or pause | `schedule_create`, `schedule_edit` |
+| Run once or remove | `schedule_run`, `schedule_delete` |
 
 ## Notes
 
@@ -98,7 +98,7 @@ A note is markdown for you, with an optional project and task. Agents write one 
 | Tick boxes by number | `note_tick` |
 | Put away, restore or remove | `note_archive`, `note_delete` |
 
-The former names, such as `create_note`, still work for one minor release. `stage tools` lists only the new ones.
+The former names, such as `create_note`, `list_trees` and `run_schedule`, still work for one minor release. `stage tools` lists only the new ones.
 
 Open boxes on a task’s note show on the task and the Dashboard. They never stop the task from completing.
 

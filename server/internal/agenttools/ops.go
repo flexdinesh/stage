@@ -5,19 +5,16 @@ package agenttools
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/capability"
+	"github.com/flexdinesh/stage/server/internal/capability/runconfig"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -27,9 +24,6 @@ import (
 // (ADR 0049).
 type Ops struct {
 	capability.API
-	// LocalFiles allows imagePaths (reads files on this host). False for
-	// HTTP /mcp: the server cannot read the agent's files.
-	LocalFiles bool
 	// PollEvery is wait_task's poll interval (default 3s).
 	PollEvery time.Duration
 	// CLI is the installed CLI's name the guidance names (default "stage").
@@ -72,9 +66,9 @@ func (o *Ops) reportingCaller(ctx context.Context, a CallerArgs, given *Reporter
 	return c, nil, nil
 }
 
-// IDArgs names one task or schedule.
+// IDArgs names one task.
 type IDArgs struct {
-	ID int64 `json:"id" jsonschema:"task or schedule id"`
+	ID int64 `json:"id" jsonschema:"task id"`
 }
 
 // ---- context, projects, models ----
@@ -210,88 +204,12 @@ func (o *Ops) ListModels(ctx context.Context, a ModelsArgs) (ModelsOut, error) {
 	if a.ConnectionID <= 0 {
 		return ModelsOut{}, errors.New("connectionId is required: choose a harness connection from list_projects")
 	}
-	if err := validateWorkspaceSelector(a.WorkspaceID); err != nil {
+	if err := runconfig.ValidateWorkspace(a.WorkspaceID); err != nil {
 		return ModelsOut{}, err
 	}
-	c, err := o.destinationCapabilities(ctx, a.ConnectionID, a.WorkspaceID)
+	c, err := runconfig.Capabilities(ctx, &o.API, a.ConnectionID, a.WorkspaceID)
 	c.Actions = slices.DeleteFunc(c.Actions, func(a execution.Action) bool { return !a.Allows(execution.CallerAgent) })
 	return ModelsOut{Capabilities: &c}, err
-}
-
-func validateWorkspaceSelector(workspaceID *string) error {
-	if workspaceID == nil {
-		return nil
-	}
-	if *workspaceID == "" {
-		return fmt.Errorf("workspaceId is empty, %s", destinationHelp)
-	}
-	return nil
-}
-
-func (o *Ops) destinationCapabilities(ctx context.Context, connectionID int64, workspaceID *string) (execution.Capabilities, error) {
-	if workspaceID != nil {
-		return o.Client.DestinationCapabilities(ctx, connectionID, *workspaceID)
-	}
-	return o.Client.Capabilities(ctx, connectionID)
-}
-
-// ---- task config shared by tasks and schedules ----
-
-// ConfigArgs is the task configuration (create_task, create_schedule).
-type ConfigArgs struct {
-	ConnectionID    int64        `json:"connectionId,omitempty" jsonschema:"destination connection from list_projects; required with workspaceId. Omit it to plan backlog with no harness: any agent can claim it, and Start needs a connection and workspace first"`
-	WorkspaceID     *string      `json:"workspaceId,omitempty" jsonschema:"exact destination workspace on the selected connection from list_projects, including unbound workspaces"`
-	ExecutionConfig *ConfigInput `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from list_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them), and an option left out takes its declared default; omitted = the connection's pinned model when the workspace offers it, else the harness defaults"`
-	Project         string       `json:"project,omitempty" jsonschema:"Stage project id or unambiguous exact title; optional with workspaceId. Sets historical context and can use the caller's Stage project for backlog"`
-	Title           string       `json:"title" jsonschema:"short task title"`
-	Prompt          string       `json:"prompt,omitempty" jsonschema:"the full prompt the agent session starts with; self-contained. Optional: a launch with no prompt sends the title"`
-	ImagePaths      []string     `json:"imagePaths,omitempty" jsonschema:"local image files (png/jpeg/gif/webp) sent with the prompt; stdio/CLI only. At most 8 images in all (attachmentIds, imagePaths, images)"`
-	Images          []ImageInput `json:"images,omitempty" jsonschema:"inline images sent with the prompt (any transport); uploaded first, like imagePaths"`
-	AttachmentIDs   []int64      `json:"attachmentIds,omitempty" jsonschema:"staged upload ids (POST /api/uploads) to attach, before imagePaths and images"`
-}
-
-// ImageInput is an inline image, staged through POST /api/uploads.
-type ImageInput struct {
-	Name     string `json:"name,omitempty" jsonschema:"file name (default image.<subtype>)"`
-	MimeType string `json:"mimeType" jsonschema:"image/png | image/jpeg | image/gif | image/webp; must match the data"`
-	Data     string `json:"data" jsonschema:"standard base64 of the image bytes (at most 10 MB decoded)"`
-}
-
-// decode validates the image as POST /api/uploads would.
-func (in ImageInput) decode() (string, []byte, error) {
-	if !slices.Contains(contract.AttachmentMimeTypes, in.MimeType) {
-		return "", nil, fmt.Errorf("unsupported image mimeType %q (want %s)", in.MimeType, strings.Join(contract.AttachmentMimeTypes, ", "))
-	}
-	if len(in.Data) > base64.StdEncoding.EncodedLen(contract.MaxAttachmentBytes) {
-		return "", nil, errors.New("image is larger than 10 MB")
-	}
-	data, err := base64.StdEncoding.DecodeString(in.Data)
-	if err != nil {
-		return "", nil, fmt.Errorf("image data is not valid base64: %w", err)
-	}
-	if len(data) == 0 {
-		return "", nil, errors.New("image is empty")
-	}
-	if len(data) > contract.MaxAttachmentBytes {
-		return "", nil, errors.New("image is larger than 10 MB")
-	}
-	if got := http.DetectContentType(data); got != in.MimeType {
-		return "", nil, fmt.Errorf("image data is %s, not mimeType %s", got, in.MimeType)
-	}
-	name := strings.TrimSpace(in.Name)
-	if name == "" {
-		name = "image." + strings.TrimPrefix(in.MimeType, "image/")
-	}
-	return name, data, nil
-}
-
-// resolvedConfig is ConfigArgs resolved against the API.
-type resolvedConfig struct {
-	connectionID  int64
-	workspaceID   string
-	config        *execution.Config
-	projectID     int64
-	attachmentIDs []int64
 }
 
 func strPtr(s string) *string {
@@ -300,18 +218,6 @@ func strPtr(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-// runBy parses stage | agent ("" = omitted).
-func runBy(s string) (*contract.RunBy, error) {
-	v := contract.RunBy(strings.TrimSpace(s))
-	if v == "" {
-		return nil, nil
-	}
-	if !v.Valid() {
-		return nil, fmt.Errorf("invalid runBy %q (want stage|agent)", s)
-	}
-	return &v, nil
 }
 
 // parsedReview is a review argument: review nil = omitted (or inherit).
@@ -336,156 +242,6 @@ func review(s string) (parsedReview, error) {
 	}
 }
 
-// uploadImages stages local and inline images and returns their attachment
-// ids (paths first). kept counts the other images toward the limit; every
-// image is checked before any upload.
-func (o *Ops) uploadImages(ctx context.Context, paths []string, images []ImageInput, kept int) ([]int64, error) {
-	if len(paths) == 0 && len(images) == 0 {
-		return nil, nil
-	}
-	if kept+len(paths)+len(images) > contract.MaxTaskAttachments {
-		return nil, fmt.Errorf("at most %d images", contract.MaxTaskAttachments)
-	}
-	if len(paths) > 0 && !o.LocalFiles {
-		return nil, errors.New("imagePaths needs local file access: use images (inline base64), the stdio MCP server (`stage mcp`) or the CLI")
-	}
-	type upload struct {
-		name string
-		data []byte
-	}
-	inline := make([]upload, 0, len(images))
-	for i, img := range images {
-		name, data, err := img.decode()
-		if err != nil {
-			return nil, fmt.Errorf("images[%d]: %w", i, err)
-		}
-		inline = append(inline, upload{name, data})
-	}
-	ids := make([]int64, 0, len(paths)+len(images))
-	for _, p := range paths {
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return nil, err
-		}
-		att, err := o.Client.Upload(ctx, filepath.Base(p), data)
-		if err != nil {
-			return nil, fmt.Errorf("upload %s: %w", p, err)
-		}
-		ids = append(ids, att.ID)
-	}
-	for i, img := range inline {
-		att, err := o.Client.Upload(ctx, img.name, img.data)
-		if err != nil {
-			return nil, fmt.Errorf("upload images[%d]: %w", i, err)
-		}
-		ids = append(ids, att.ID)
-	}
-	return ids, nil
-}
-
-func (o *Ops) resolveConfig(ctx context.Context, a ConfigArgs, c agentctx.Caller, needsDestination bool) (resolvedConfig, error) {
-	rc := resolvedConfig{connectionID: a.ConnectionID}
-	if err := validateWorkspaceSelector(a.WorkspaceID); err != nil {
-		return rc, err
-	}
-	if needsDestination && a.WorkspaceID == nil {
-		return rc, fmt.Errorf("launch destination required: %s", destinationHelp)
-	}
-	if a.WorkspaceID != nil {
-		rc.workspaceID = *a.WorkspaceID
-	}
-	if rc.connectionID < 0 || rc.connectionID == 0 && a.WorkspaceID != nil {
-		return rc, fmt.Errorf("connectionId is required with workspaceId: %s", destinationHelp)
-	}
-	if rc.connectionID == 0 {
-		// No harness: backlog any agent can claim (ADR 0019). The caller's
-		// connection is not borrowed.
-		if a.ExecutionConfig != nil {
-			return rc, fmt.Errorf("executionConfig needs a connectionId: %s", destinationHelp)
-		}
-		p, _, err := agentctx.ResolveProject(ctx, o.Client, c, a.Project)
-		if err != nil {
-			return rc, fmt.Errorf("%w, or %s", err, destinationHelp)
-		}
-		rc.projectID = p.ID
-		uploaded, err := o.uploadImages(ctx, a.ImagePaths, a.Images, len(a.AttachmentIDs))
-		if len(a.AttachmentIDs)+len(uploaded) > 0 {
-			rc.attachmentIDs = append(slices.Clone(a.AttachmentIDs), uploaded...)
-		}
-		return rc, err
-	}
-	if a.WorkspaceID == nil || strings.TrimSpace(a.Project) != "" {
-		p, _, err := agentctx.ResolveProject(ctx, o.Client, c, a.Project)
-		if err != nil {
-			return rc, fmt.Errorf("%w, or %s", err, destinationHelp)
-		}
-		rc.projectID = p.ID
-	}
-	h, err := o.harnesses(ctx)
-	if err != nil {
-		return rc, err
-	}
-	conn := h.get(rc.connectionID)
-	if conn == nil {
-		return rc, fmt.Errorf("connection %d is unavailable, %s", rc.connectionID, destinationHelp)
-	}
-	if !conn.Active {
-		return rc, fmt.Errorf("connection %d was replaced, %s", rc.connectionID, destinationHelp)
-	}
-	// Without a model choice, a new task starts with its connection's pinned model and options, when its destination offers them.
-	pin := conn.NewTaskConfig
-	config := execution.Config{}
-	if a.ExecutionConfig != nil {
-		config, err = a.ExecutionConfig.config()
-		if err != nil {
-			return rc, err
-		}
-	}
-	var caps *execution.Capabilities
-	if pin != nil && config.Model == "" {
-		f, err := o.destinationCapabilities(ctx, rc.connectionID, a.WorkspaceID)
-		if err != nil {
-			return rc, err
-		}
-		caps = &f
-		if f.ValidateConfig(execution.Config{Model: pin.Model, Options: pin.Options}) != nil {
-			pin = nil
-		}
-	}
-	if pin != nil && config.Model == "" {
-		config.Model = pin.Model
-		for _, o := range pin.Options {
-			if _, set := config.Lookup(o.ID); !set {
-				config.Options = append(config.Options, o)
-			}
-		}
-	}
-	rc.config = &config
-	images := len(a.AttachmentIDs)+len(a.ImagePaths)+len(a.Images) > 0
-	if config.Model != "" || config.Mode != "" || config.Permission != "" || len(config.Options) > 0 || images {
-		if caps == nil {
-			f, err := o.destinationCapabilities(ctx, rc.connectionID, a.WorkspaceID)
-			if err != nil {
-				return rc, err
-			}
-			caps = &f
-		}
-		if err := caps.ValidateConfig(config); err != nil {
-			return rc, err
-		}
-		if images {
-			if err := execution.RequireAvailable("images", caps.Operations[execution.OpImages]); err != nil {
-				return rc, err
-			}
-		}
-	}
-	uploaded, err := o.uploadImages(ctx, a.ImagePaths, a.Images, len(a.AttachmentIDs))
-	if len(a.AttachmentIDs)+len(uploaded) > 0 {
-		rc.attachmentIDs = append(slices.Clone(a.AttachmentIDs), uploaded...)
-	}
-	return rc, err
-}
-
 // ---- tasks ----
 
 // TaskRow is a compact task for lists.
@@ -507,7 +263,7 @@ type TaskRow struct {
 	// standalone backlog task run by agent.
 	Readiness  *contract.Readiness  `json:"readiness,omitempty"`
 	TreeStatus *contract.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | completed | closed)
-	TreePaused bool                 `json:"treePaused,omitempty"` // it starts only once resume_tree ran
+	TreePaused bool                 `json:"treePaused,omitempty"` // it starts only once tree_resume ran
 	Archived   bool                 `json:"archived,omitempty"`
 	ScheduleID *int64               `json:"scheduleId,omitempty"`
 	// LastWordPreview is the session's latest assistant reply, one plain
@@ -586,13 +342,13 @@ func (o *Ops) ListTasks(ctx context.Context, a ListTasksArgs) (TasksOut, error) 
 	q.OriginSession = a.OriginSession
 	q.ScheduleID = a.ScheduleID
 	var err error
-	if q.From, err = parseTime("from", a.From); err != nil {
+	if q.From, err = capability.ParseTime("from", a.From); err != nil {
 		return TasksOut{}, err
 	}
-	if q.To, err = parseTime("to", a.To); err != nil {
+	if q.To, err = capability.ParseTime("to", a.To); err != nil {
 		return TasksOut{}, err
 	}
-	if q.CompletedFrom, err = parseTime("completedFrom", a.CompletedFrom); err != nil {
+	if q.CompletedFrom, err = capability.ParseTime("completedFrom", a.CompletedFrom); err != nil {
 		return TasksOut{}, err
 	}
 	switch a.Finished {
@@ -625,24 +381,6 @@ func (o *Ops) ListTasks(ctx context.Context, a ListTasksArgs) (TasksOut, error) 
 	return out, nil
 }
 
-// parseTime parses an ISO date (midnight UTC) or RFC 3339 datetime
-// (no zone = UTC), as the REST list filters do; "" = nil.
-func parseTime(name, v string) (*time.Time, error) {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return nil, nil
-	}
-	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
-		return &t, nil
-	}
-	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
-		if t, err := time.ParseInLocation(layout, v, time.UTC); err == nil {
-			return &t, nil
-		}
-	}
-	return nil, fmt.Errorf("invalid %s %q (want ISO date or datetime)", name, v)
-}
-
 // GetTaskArgs is get_task.
 type GetTaskArgs struct {
 	ID    int64 `json:"id" jsonschema:"task id"`
@@ -660,13 +398,13 @@ func (o *Ops) GetTask(ctx context.Context, a GetTaskArgs) (client.TaskDetail, er
 type WaitArgs struct {
 	TreeID *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
 	Needs  []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
-	RunBy  string  `json:"runBy,omitempty" jsonschema:"standalone task only (a tree member follows its tree; set it there with update_tree): stage (default) | agent (an agent pulls it through claim_task and report_task)"`
+	RunBy  string  `json:"runBy,omitempty" jsonschema:"standalone task only (a tree member follows its tree; set it there with tree_edit): stage (default) | agent (an agent pulls it through claim_task and report_task)"`
 }
 
 // CreateTaskArgs is create_task.
 type CreateTaskArgs struct {
 	InitialNote string `json:"initialNote,omitempty"`
-	ConfigArgs
+	runconfig.Args
 	WaitArgs
 	CallerArgs
 	ReporterArgs
@@ -727,7 +465,7 @@ func (o *Ops) CreateTaskTool(ctx context.Context, a CreateTaskArgs) (any, error)
 }
 
 func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Caller) (client.CreateTask, error) {
-	by, err := runBy(a.RunBy)
+	by, err := capability.ParseRunBy(a.RunBy)
 	if err != nil {
 		return client.CreateTask{}, err
 	}
@@ -735,110 +473,28 @@ func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Calle
 	if err != nil {
 		return client.CreateTask{}, err
 	}
-	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, a.Start)
+	rc, err := runconfig.Resolve(ctx, &o.API, a.Args, c, a.Start)
 	if err != nil {
 		return client.CreateTask{}, err
 	}
 	return client.CreateTask{
-		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
-		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.attachmentIDs,
+		ConnectionID: rc.ConnectionID, WorkspaceID: rc.WorkspaceID, ExecutionConfig: rc.Config, ProjectID: rc.ProjectID, Title: a.Title, Prompt: a.Prompt,
+		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.AttachmentIDs,
 		TreeID: a.TreeID, Needs: a.Needs, RunBy: by, Review: rv.review, OriginSession: c.Session,
 		Start: a.Start, AutoMachine: a.AutoMachine,
 	}, nil
 }
 
-// UpdateArgs are editable config fields (nil = unchanged). Outside backlog
-// only the title changes.
-type UpdateArgs struct {
-	ConnectionID    contract.Optional[int64]       `json:"connectionId,omitzero" jsonschema:"destination connection from list_projects; null removes the harness, its workspace and executionConfig (backlog any agent can claim; a schedule must be paused)"`
-	WorkspaceID     contract.Optional[string]      `json:"workspaceId,omitzero" jsonschema:"exact destination workspace from list_projects; null clears the pin"`
-	ExecutionConfig contract.Optional[ConfigInput] `json:"executionConfig,omitzero" jsonschema:"replaces the stored model, options, permission and mode (list_models); null clears it (the harness defaults)"`
-	ID              int64                          `json:"id"`
-	Project         *string                        `json:"project,omitempty" jsonschema:"move to project (id or title)"`
-	Title           *string                        `json:"title,omitempty"`
-	Prompt          *string                        `json:"prompt,omitempty"`
-	// Images: the result is attachmentIds (else the current images) then
-	// imagePaths then images, sent as the exact set (PATCH attachmentIds).
-	AttachmentIDs *[]int64     `json:"attachmentIds,omitempty" jsonschema:"the exact images to keep: ids from the current attachments (get_task or get_schedule) or staged uploads; current images not listed are deleted; [] removes all. Omitted keeps the current images"`
-	ImagePaths    []string     `json:"imagePaths,omitempty" jsonschema:"local image files added after the kept images; stdio/CLI only"`
-	Images        []ImageInput `json:"images,omitempty" jsonschema:"inline images added after the kept images (any transport). At most 8 images in all"`
-}
-
-// imagePatch is the attachmentIds a's image fields send (set=false: none);
-// current reads the stored images when attachmentIds is omitted.
-func (o *Ops) imagePatch(ctx context.Context, a UpdateArgs, current func() ([]contract.Attachment, error)) ([]int64, bool, error) {
-	if a.AttachmentIDs == nil && len(a.ImagePaths) == 0 && len(a.Images) == 0 {
-		return nil, false, nil
-	}
-	ids := []int64{}
-	if a.AttachmentIDs != nil {
-		ids = append(ids, *a.AttachmentIDs...)
-	} else {
-		atts, err := current()
-		if err != nil {
-			return nil, false, err
-		}
-		for _, att := range atts {
-			ids = append(ids, att.ID)
-		}
-	}
-	added, err := o.uploadImages(ctx, a.ImagePaths, a.Images, len(ids))
-	return append(ids, added...), true, err
-}
-
-func (o *Ops) configPatch(ctx context.Context, a UpdateArgs, current func() ([]contract.Attachment, error)) (client.Patch, error) {
-	p := client.Patch{}
-	if a.ConnectionID.Set {
-		p["connectionId"] = a.ConnectionID.Ptr()
-	}
-	if a.WorkspaceID.Set {
-		p["workspaceId"] = a.WorkspaceID.Ptr()
-	} else if a.ConnectionID.Null {
-		p["workspaceId"] = nil
-	}
-	if a.Project != nil {
-		pr, _, err := agentctx.ResolveProject(ctx, o.Client, agentctx.Caller{}, *a.Project)
-		if err != nil {
-			return nil, err
-		}
-		p["projectId"] = pr.ID
-	}
-	if a.ExecutionConfig.Null {
-		p["executionConfig"] = nil
-	} else if a.ExecutionConfig.Set {
-		cfg, err := a.ExecutionConfig.V.config()
-		if err != nil {
-			return nil, err
-		}
-		// The API validates against the destination resolved for this edit.
-		p["executionConfig"] = cfg
-	}
-	if a.Title != nil {
-		p["title"] = *a.Title
-	}
-	if a.Prompt != nil {
-		p["prompt"] = *a.Prompt
-	}
-	ids, set, err := o.imagePatch(ctx, a, current)
-	if err != nil {
-		return nil, err
-	}
-	if set {
-		p["attachmentIds"] = ids
-	}
-	return p, nil
-}
-
 // UpdateTaskArgs is update_task.
 type UpdateTaskArgs struct {
-	UpdateArgs
+	runconfig.Edit
 	AutoMachine *bool   `json:"autoMachine,omitempty" jsonschema:"true: Stage picks the machine when it starts, one that has the project and is not busy (only when the user asks for it); false pins it to its connection. Setting connectionId without this pins it there. Backlog only"`
-	RunBy       *string `json:"runBy,omitempty" jsonschema:"stage | agent; standalone backlog task only (a tree member follows its tree: update_tree)"`
+	RunBy       *string `json:"runBy,omitempty" jsonschema:"stage | agent; standalone backlog task only (a tree member follows its tree: tree_edit)"`
 	Review      *string `json:"review,omitempty" jsonschema:"optional (an agent's done report completes it) | required (it stays done for a person to review) | inherit (the tree's); any state, tree member included"`
 }
 
 func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, error) {
-	p, err := o.configPatch(ctx, a.UpdateArgs, func() ([]contract.Attachment, error) {
+	p, err := runconfig.Patch(ctx, &o.API, a.Edit, func() ([]contract.Attachment, error) {
 		t, err := o.Client.Task(ctx, a.ID)
 		return t.Attachments, err
 	})
@@ -849,7 +505,7 @@ func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, er
 		p["autoMachine"] = *a.AutoMachine
 	}
 	if a.RunBy != nil {
-		by, err := runBy(*a.RunBy)
+		by, err := capability.ParseRunBy(*a.RunBy)
 		if err != nil {
 			return client.Task{}, err
 		}
@@ -870,6 +526,21 @@ func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, er
 		}
 	}
 	return o.Client.UpdateTask(ctx, a.ID, p)
+}
+
+// TaskIDArgs names one task.
+type TaskIDArgs struct {
+	TaskID int64 `json:"taskId" jsonschema:"task id"`
+}
+
+// SetNeedsArgs is set_needs.
+type SetNeedsArgs struct {
+	TaskID int64   `json:"taskId" jsonschema:"task id (backlog)"`
+	Needs  []int64 `json:"needs" jsonschema:"task ids it needs (replaces its needs; [] clears them); a task outside a tree joins the needs' tree"`
+}
+
+func (o *Ops) SetNeeds(ctx context.Context, a SetNeedsArgs) (client.Task, error) {
+	return o.Client.SetNeeds(ctx, a.TaskID, a.Needs)
 }
 
 // DeletedOut confirms a delete.
@@ -1045,143 +716,6 @@ func (o *Ops) WaitTask(ctx context.Context, a WaitTaskArgs) (WaitOut, error) {
 	}
 }
 
-// ---- schedules ----
-
-// ProjectArgs optionally names a project.
-type ProjectArgs struct {
-	Project string `json:"project,omitempty" jsonschema:"project id or title; omitted = all projects"`
-}
-
-// SchedulesOut is list_schedules.
-type SchedulesOut struct {
-	Schedules []contract.Schedule `json:"schedules"`
-}
-
-// ListSchedulesArgs is list_schedules.
-type ListSchedulesArgs struct {
-	ProjectArgs
-	DueWithin string `json:"dueWithin,omitempty" jsonschema:"Go duration, e.g. 24h: only unpaused schedules whose next run is within it"`
-}
-
-func (o *Ops) ListSchedules(ctx context.Context, a ListSchedulesArgs) (SchedulesOut, error) {
-	var pid *int64
-	if a.Project != "" {
-		p, _, err := agentctx.ResolveProject(ctx, o.Client, agentctx.Caller{}, a.Project)
-		if err != nil {
-			return SchedulesOut{}, err
-		}
-		pid = &p.ID
-	}
-	ss, err := o.Client.Schedules(ctx, pid, a.DueWithin)
-	return SchedulesOut{Schedules: ss}, err
-}
-
-func (o *Ops) GetSchedule(ctx context.Context, a IDArgs) (client.ScheduleDetail, error) {
-	return o.Client.Schedule(ctx, a.ID)
-}
-
-// CreateScheduleArgs is create_schedule.
-type CreateScheduleArgs struct {
-	Notes string `json:"notes,omitempty"`
-	ConfigArgs
-	CallerArgs
-	Cron   string `json:"cron" jsonschema:"5-field cron (minute hour day-of-month month day-of-week) or @hourly|@daily|@weekly|@monthly"`
-	Tz     string `json:"tz" jsonschema:"IANA zone the cron is evaluated in, e.g. America/New_York"`
-	Paused bool   `json:"paused,omitempty"`
-	RunBy  string `json:"runBy,omitempty" jsonschema:"stage (default: each fire spawns and launches a task on connectionId and workspaceId) | agent (each fire spawns a task run by agent for an agent to claim and report; no connection needed)"`
-}
-
-func (o *Ops) CreateSchedule(ctx context.Context, a CreateScheduleArgs) (contract.Schedule, error) {
-	c, err := o.caller(ctx, a.CallerArgs)
-	if err != nil {
-		return contract.Schedule{}, err
-	}
-	by, err := runBy(a.RunBy)
-	if err != nil {
-		return contract.Schedule{}, err
-	}
-	// A schedule names a connection and workspace, or neither: run by agent,
-	// or paused while run by Stage.
-	agent := by != nil && *by == contract.RunByAgent
-	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, !a.Paused && !agent || a.ConnectionID != 0)
-	if err != nil {
-		return contract.Schedule{}, err
-	}
-	return o.Client.CreateSchedule(ctx, client.CreateSchedule{
-		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
-		Notes: strPtr(a.Notes), AttachmentIDs: rc.attachmentIDs, OriginSession: c.Session,
-		Cron: a.Cron, Tz: a.Tz, Paused: a.Paused, RunBy: by,
-	})
-}
-
-// UpdateScheduleArgs is update_schedule.
-type UpdateScheduleArgs struct {
-	Notes *string `json:"notes,omitempty"`
-	UpdateArgs
-	Cron   *string `json:"cron,omitempty"`
-	Tz     *string `json:"tz,omitempty"`
-	Paused *bool   `json:"paused,omitempty" jsonschema:"true pauses, false resumes"`
-	RunBy  *string `json:"runBy,omitempty" jsonschema:"stage | agent; spawned tasks keep theirs. Switching to stage needs a connection and workspace, or paused: true"`
-}
-
-func (o *Ops) UpdateSchedule(ctx context.Context, a UpdateScheduleArgs) (contract.Schedule, error) {
-	p, err := o.configPatch(ctx, a.UpdateArgs, func() ([]contract.Attachment, error) {
-		sc, err := o.Client.Schedule(ctx, a.ID)
-		return sc.Attachments, err
-	})
-	if err != nil {
-		return contract.Schedule{}, err
-	}
-	if a.Notes != nil {
-		p["notes"] = *a.Notes
-	}
-	if a.Cron != nil {
-		p["cron"] = *a.Cron
-	}
-	if a.Tz != nil {
-		p["tz"] = *a.Tz
-	}
-	if a.Paused != nil {
-		p["paused"] = *a.Paused
-	}
-	if a.RunBy != nil {
-		by, err := runBy(*a.RunBy)
-		if err != nil {
-			return contract.Schedule{}, err
-		}
-		if by == nil {
-			return contract.Schedule{}, errors.New("runBy must be stage or agent")
-		}
-		p["runBy"] = *by
-	}
-	return o.Client.UpdateSchedule(ctx, a.ID, p)
-}
-
-func (o *Ops) DeleteSchedule(ctx context.Context, a IDArgs) (DeletedOut, error) {
-	err := o.Client.DeleteSchedule(ctx, a.ID)
-	return DeletedOut{Deleted: err == nil, ID: a.ID}, err
-}
-
-func (o *Ops) RunSchedule(ctx context.Context, a IDArgs) (client.Task, error) {
-	return o.Client.RunSchedule(ctx, a.ID)
-}
-
-// PreviewArgs is preview_schedule.
-type PreviewArgs struct {
-	Cron string `json:"cron"`
-	Tz   string `json:"tz"`
-}
-
-// PreviewOut is preview_schedule.
-type PreviewOut struct {
-	Next []time.Time `json:"next"`
-}
-
-func (o *Ops) PreviewSchedule(ctx context.Context, a PreviewArgs) (PreviewOut, error) {
-	next, err := o.Client.PreviewSchedule(ctx, a.Cron, a.Tz)
-	return PreviewOut{Next: next}, err
-}
-
 // ---- sessions ----
 
 // RefArgs accepts one pasted reference or a connection-scoped session.
@@ -1260,7 +794,7 @@ func (o *Ops) ReadRef(ctx context.Context, a RefArgs) (RefOut, error) {
 			return out, err
 		}
 		out.Tree = &t
-		out.Next = fmt.Sprintf("Edit tree %d with create_task or add_to_tree (treeId %d), update_tree or start_tree (id %d), set_needs or remove_from_tree.", t.ID, t.ID, t.ID)
+		out.Next = fmt.Sprintf("Edit tree %d with create_task or tree_add (treeId %d), tree_edit or tree_start (id %d), set_needs or tree_remove.", t.ID, t.ID, t.ID)
 		return out, nil
 	}
 	if r.TaskID != nil {

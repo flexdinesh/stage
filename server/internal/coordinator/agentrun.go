@@ -300,7 +300,7 @@ func (s *Service) pickupLine(ctx context.Context, t db.Task, cli string) (string
 		waits = fmt.Sprintf(" It waits on needs %s: claim it once they are completed in Stage.", idList(pending))
 	}
 	if t.TreeID != nil && t.RunBy == db.RunByStage {
-		return fmt.Sprintf("Tree #%[1]d is run by Stage: Stage starts its members itself. To run this task yourself, switch the tree to run by agent first (update_tree {id: %[1]d, runBy: \"agent\"}, %[2]s tree edit %[1]d --run-by agent), then %[3]s.%[4]s", *t.TreeID, cli, claim, waits), nil
+		return fmt.Sprintf("Tree #%[1]d is run by Stage: Stage starts its members itself. To run this task yourself, switch the tree to run by agent first (tree_edit {id: %[1]d, runBy: \"agent\"}, %[2]s tree edit %[1]d --run-by agent), then %[3]s.%[4]s", *t.TreeID, cli, claim, waits), nil
 	}
 	if waits != "" {
 		return fmt.Sprintf("Task #%d is not ready.%s Then %s.", id, waits, claim), nil
@@ -441,7 +441,7 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 	if d.RunBy == db.RunByAgent {
 		b.WriteString("Run by agent: Stage launches none of its members on its own. Members whose needs are completed read ready.\n")
 	} else {
-		fmt.Fprintf(&b, "Run by Stage: Stage launches members once their needs are completed. To run members yourself, switch the tree to run by agent first (update_tree {id: %[2]d, runBy: \"agent\"}, %[1]s tree edit %[2]d --run-by agent).\n", cli, d.ID)
+		fmt.Fprintf(&b, "Run by Stage: Stage launches members once their needs are completed. To run members yourself, switch the tree to run by agent first (tree_edit {id: %[2]d, runBy: \"agent\"}, %[1]s tree edit %[2]d --run-by agent).\n", cli, d.ID)
 	}
 	b.WriteString("Order: members on the same level may run in parallel; a member may start once every task it needs is completed in Stage. Claim a member before working it (claim_task), report it when done (report_task).\n")
 	fmt.Fprintf(&b, "Ready members with their briefs: %[1]s tree next %[2]d (list_ready {treeId: %[2]d, briefs: true}). Take the next one: claim_next {treeId: %[2]d} (%[1]s next --tree %[2]d --claim).\n", cli, d.ID)

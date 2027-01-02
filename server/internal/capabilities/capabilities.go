@@ -7,14 +7,18 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
 	"github.com/flexdinesh/stage/server/internal/capabilities/note"
+	"github.com/flexdinesh/stage/server/internal/capabilities/schedule"
 	"github.com/flexdinesh/stage/server/internal/capabilities/snippet"
+	"github.com/flexdinesh/stage/server/internal/capabilities/tree"
 	"github.com/flexdinesh/stage/server/internal/capability"
 )
 
 var all = []capability.Capability{
 	journal.Capability,
 	note.Capability,
+	schedule.Capability,
 	snippet.Capability,
+	tree.Capability,
 }
 
 // All lists the capabilities.

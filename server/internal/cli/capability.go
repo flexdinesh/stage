@@ -23,10 +23,17 @@ const (
 var (
 	verb           = capability.Verb
 	parseID        = capability.ParseID
+	parseIDs       = capability.ParseIDs
+	csv            = capability.CSV
 	table          = capability.Table
 	orDash         = capability.OrDash
 	ts             = capability.Time
 	printStageLink = capability.PrintStageLink
+
+	printTask        = capability.PrintTask
+	printWorkDetails = capability.PrintWorkDetails
+	needLabels       = capability.NeedLabels
+	optionValues     = capability.OptionValues
 )
 
 // Usagef reports an invalid command or flag.

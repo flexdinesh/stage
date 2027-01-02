@@ -345,7 +345,7 @@ func TestDestinationAndScheduleProvenance(t *testing.T) {
 	workspace := e.workspaceID(db.ProjectBinding{ConnectionID: 7, ExternalProjectID: "external", Workspace: "volume://remote/root"})
 	args["workspaceId"] = workspace
 	var sched db.Schedule
-	mustCall(t, cs, "create_schedule", args, &sched)
+	mustCall(t, cs, "schedule_create", args, &sched)
 	if sched.Connection() != 7 || sched.WorkspaceID != workspace || sched.OriginSession == nil || *sched.OriginSession != ref {
 		t.Fatal(sched)
 	}

@@ -199,9 +199,9 @@ func mcpSurface(t *testing.T, label string, s *mcp.ClientSession) surface {
 	return surface{
 		label:     label,
 		listTasks: func() (string, bool) { return call("list_tasks", map[string]any{"finished": "all"}) },
-		listTrees: func() (string, bool) { return call("list_trees", map[string]any{"all": true}) },
+		listTrees: func() (string, bool) { return call("tree_list", map[string]any{"all": true}) },
 		task:      func(n int64) (string, bool) { return call("get_task", map[string]any{"id": n}) },
-		tree:      func(n int64) (string, bool) { return call("get_tree", map[string]any{"id": n}) },
+		tree:      func(n int64) (string, bool) { return call("tree_show", map[string]any{"id": n}) },
 	}
 }
 

@@ -304,7 +304,7 @@ func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, err
 		}
 	}
 	if !report && t.RunBy == RunByStage && t.State == StateBacklog {
-		return false, &ConflictError{Code: "tree_run_by_stage", Msg: fmt.Sprintf("Tree %d is run by Stage: Stage starts its members itself. To run its members yourself, switch the tree to run by agent first (update_tree {id: %d, runBy: \"agent\"}, stage tree edit %d --run-by agent), then claim them.", *t.TreeID, *t.TreeID, *t.TreeID)}
+		return false, &ConflictError{Code: "tree_run_by_stage", Msg: fmt.Sprintf("Tree %d is run by Stage: Stage starts its members itself. To run its members yourself, switch the tree to run by agent first (tree_edit {id: %d, runBy: \"agent\"}, stage tree edit %d --run-by agent), then claim them.", *t.TreeID, *t.TreeID, *t.TreeID)}
 	}
 	return t.RunBy == RunByAgent, nil
 }

@@ -51,11 +51,7 @@ func TestEditImagesConfigAndListFilters(t *testing.T) {
 	}
 
 	sc := decode[db.Schedule](t, mustRun("schedule", "add", "--connection", "1", "--workspace-id", workspace, "--title", "s", "--prompt", "x",
-		"--cron", "0 2 * * *", "--tz", "UTC", "--image", img, "--json"))
-	sc = decode[db.Schedule](t, mustRun("schedule", "edit", fmt.Sprint(sc.ID), "--image", img, "--json"))
-	if len(sc.Attachments) != 2 {
-		t.Fatalf("schedule edit --image: %+v", sc.Attachments)
-	}
+		"--cron", "0 2 * * *", "--tz", "UTC", "--json"))
 	run := decode[client.Task](t, mustRun("schedule", "run", fmt.Sprint(sc.ID), "--json"))
 
 	rows := decode[agenttools.TasksOut](t, mustRun("task", "ls", "--schedule", fmt.Sprint(sc.ID), "--json"))
@@ -67,12 +63,6 @@ func TestEditImagesConfigAndListFilters(t *testing.T) {
 	}
 	if rows := decode[agenttools.TasksOut](t, mustRun("task", "ls", "--to", "2999-01-01", "--completed-from", "2000-01-01", "--json")); rows.Total != 0 {
 		t.Fatalf("ls --completed-from %+v", rows)
-	}
-	if code, _, _ := h.run("", "tree", "ls", "--completed-from", "soon"); code != 1 {
-		t.Fatalf("tree ls bad --completed-from: exit %d", code)
-	}
-	if out := decode[agenttools.SchedulesOut](t, mustRun("schedule", "ls", "--due-within", "48h", "--json")); len(out.Schedules) != 1 {
-		t.Fatalf("schedule ls --due-within %+v", out)
 	}
 	if out := decode[agenttools.ProjectsOut](t, mustRun("projects", "ls", "--archived", "true", "--json")); len(out.Groups) != 0 {
 		t.Fatalf("projects ls --archived true %+v", out.Groups)

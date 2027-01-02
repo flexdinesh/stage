@@ -84,10 +84,11 @@ func (c Capability) AddTools(s *mcp.Server, api *API, want func(tool string) boo
 // Handler registers an operation as the given MCP tool.
 type Handler func(*mcp.Server, *API, *mcp.Tool)
 
-// Handle is fn's Handler: In is the tool's input schema, Out its result.
-func Handle[In, Out any](fn func(context.Context, *API, In) (Out, error)) Handler {
+// Handle is fn's Handler: In is the tool's input schema, Out its result. types
+// are the schemas of In's field types that need their own.
+func Handle[In, Out any](fn func(context.Context, *API, In) (Out, error), types ...Schemas) Handler {
 	return func(s *mcp.Server, api *API, tool *mcp.Tool) {
-		tool.InputSchema = InputSchema[In](nil)
+		tool.InputSchema = InputSchema[In](types...)
 		AddTool(s, api, tool, func(ctx context.Context, in In) (Out, error) { return fn(ctx, api, in) })
 	}
 }

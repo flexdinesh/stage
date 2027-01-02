@@ -77,7 +77,7 @@ func TestMCPExactDestinations(t *testing.T) {
 		t.Fatalf("unresolved backlog launch: %q", msg)
 	}
 	var tree client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{"title": "Plan", "tasks": []map[string]any{{"id": root.ID}}}, &tree)
+	mustCall(t, cs, "tree_create", map[string]any{"title": "Plan", "tasks": []map[string]any{{"id": root.ID}}}, &tree)
 	args := map[string]any{
 		"workspaceId": "", "callerSession": caller, "title": "Exact member", "prompt": "work", "treeId": tree.ID,
 	}
@@ -106,14 +106,14 @@ func TestMCPExactDestinations(t *testing.T) {
 		t.Fatalf("list_tasks lost the exact destination: %+v", listed.Tasks)
 	}
 	var schedule db.Schedule
-	mustCall(t, cs, "create_schedule", map[string]any{
+	mustCall(t, cs, "schedule_create", map[string]any{
 		"connectionId": 7, "workspaceId": one, "callerSession": caller, "title": "Exact schedule", "prompt": "work", "cron": "@daily", "tz": "UTC",
 	}, &schedule)
 	if schedule.WorkspaceID != one || schedule.ProjectID != task.ProjectID || schedule.OriginSession == nil || *schedule.OriginSession != *caller {
 		t.Fatalf("exact schedule: %+v", schedule)
 	}
 
-	for tool, id := range map[string]int64{"update_task": task.ID, "update_schedule": schedule.ID} {
+	for tool, id := range map[string]int64{"update_task": task.ID, "schedule_edit": schedule.ID} {
 		var updated struct {
 			WorkspaceID string `json:"workspaceId"`
 			ProjectID   int64  `json:"projectId"`
@@ -130,7 +130,7 @@ func TestMCPExactDestinations(t *testing.T) {
 			t.Fatalf("%s lost the pin on an unrelated edit: %+v", tool, updated)
 		}
 		clear := map[string]any{"id": id, "workspaceId": nil, "executionConfig": map[string]any{}}
-		if tool == "update_schedule" {
+		if tool == "schedule_edit" {
 			if msg := call(t, cs, tool, clear, nil); !strings.Contains(msg, "Choose a connection and workspace before launching") {
 				t.Fatalf("schedule accepted a cleared workspace: %q", msg)
 			}

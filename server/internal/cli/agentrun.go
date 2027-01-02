@@ -133,23 +133,6 @@ func runTaskDetails(ctx context.Context, c *cmd, rest []string, callerArgs func(
 	})
 }
 
-func printWorkDetails(w io.Writer, d contract.WorkDetails) {
-	for _, p := range d.PullRequests {
-		fmt.Fprintf(w, "  pr       %s  %s\n", p.URL, p.State)
-	}
-	for _, f := range []struct {
-		name string
-		v    *string
-	}{{"branch", d.Branch}, {"commit", d.Commit}, {"worktree", d.Worktree}} {
-		if f.v != nil {
-			fmt.Fprintf(w, "  %-8s %s\n", f.name, *f.v)
-		}
-	}
-	for _, l := range d.Links {
-		fmt.Fprintf(w, "  link     %s: %s\n", l.Label, l.URL)
-	}
-}
-
 func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error {
 	caller := c.sessionFlags("caller")
 	callerArgs := func() (agenttools.CallerArgs, error) {
@@ -603,15 +586,6 @@ func readyScopeLabel(s client.ReadyScope) string {
 		parts = append(parts, fmt.Sprintf("tree %d", *s.TreeID))
 	}
 	return strings.Join(parts, ", ")
-}
-
-// printTreeBrief prints a tree and, when requested, its agent brief.
-func printTreeBrief(w io.Writer, t client.TreeBrief) {
-	printTree(w, t.TreeDetail)
-	if t.Brief != "" {
-		fmt.Fprintln(w)
-		fmt.Fprintln(w, t.Brief)
-	}
 }
 
 // runTaskClose is `task close ID --reason TEXT` (ADR 0031): a task that ran

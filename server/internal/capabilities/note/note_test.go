@@ -1,29 +1,16 @@
 package note_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
-	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/capabilities/note"
-	"github.com/flexdinesh/stage/server/internal/cli"
+	"github.com/flexdinesh/stage/server/internal/capability/captest"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
-	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
-	"github.com/flexdinesh/stage/server/internal/engine"
-	"github.com/flexdinesh/stage/server/internal/execution"
-	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/notify"
-	"github.com/flexdinesh/stage/server/internal/t3"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 var testDB dbtest.DB
@@ -32,16 +19,8 @@ var testDB dbtest.DB
 // through the real REST handler: who changed it last is right, edits land in
 // place, and nobody overwrites text they have not read.
 func TestNoteContract(t *testing.T) {
-	store := db.NewStore(testDB.Reset(t))
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	kinds := harness.MustRegistry(t3.Descriptor)
-	eng := engine.NewWithAdapters(store, kinds, map[int64]execution.Adapter{dbtest.T3Connection: t3.NewAdapter(t3.NewFake())}, log)
-	t.Cleanup(eng.Coordinator.StopDispatches)
-	srv := httptest.NewServer(api.NewRouter(api.Deps{
-		Store: store, Engine: eng, Push: notify.New(store, "https://stage.test", log), Logger: log, Harnesses: kinds,
-	}))
-	t.Cleanup(srv.Close)
-	rest := client.New(srv.URL)
+	e := captest.New(t, &testDB)
+	rest, tool, stage := e.REST, e.Call, e.Stage
 	project, err := rest.CreateProject(t.Context(), "App")
 	if err != nil {
 		t.Fatal(err)
@@ -51,53 +30,10 @@ func TestNoteContract(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st, ct := mcp.NewInMemoryTransports()
-	if _, err := agenttools.NewServer(&agenttools.Ops{Client: rest.AsToolTransport()}).Connect(t.Context(), st, nil); err != nil {
-		t.Fatal(err)
-	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(t.Context(), ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cs.Close() })
-	// tool calls an MCP tool, decodes its result into out and returns its error.
-	tool := func(name string, args map[string]any, out any) string {
-		t.Helper()
-		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if res.IsError {
-			return res.Content[0].(*mcp.TextContent).Text
-		}
-		b, _ := json.Marshal(res.StructuredContent)
-		if err := json.Unmarshal(b, out); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		return ""
-	}
 	person, agent := "", "th-1" // the harness session variable of who runs the CLI
-	stage := func(session, stdin string, args ...string) (int, string, string) {
+	cliNote := func(session, stdin string, args ...string) contract.Note {
 		t.Helper()
-		var stdout, stderr bytes.Buffer
-		code := cli.Run(t.Context(), args, cli.Env{
-			Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr, Home: t.TempDir(),
-			Getenv: func(k string) string {
-				return map[string]string{cli.URLEnv: srv.URL, t3.Descriptor.Attribution.Env: session}[k]
-			},
-		})
-		return code, stdout.String(), stderr.String()
-	}
-	cliNote := func(session, stdin string, args ...string) (n contract.Note) {
-		t.Helper()
-		code, out, stderr := stage(session, stdin, append(append([]string{"note"}, args...), "--json")...)
-		if code != 0 {
-			t.Fatalf("note %v: %d %s", args, code, stderr)
-		}
-		if err := json.Unmarshal([]byte(out), &n); err != nil {
-			t.Fatal(err)
-		}
-		return n
+		return captest.StageJSON[contract.Note](e, session, stdin, append([]string{"note"}, args...)...)
 	}
 	must := func(msg string) {
 		t.Helper()

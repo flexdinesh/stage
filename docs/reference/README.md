@@ -6,8 +6,8 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | --- | --- | --- |
 | context | your session, project and task; what a Stage link names | [agent interface](../api/agent-interface.md) |
 | task | saved work, its run, report and session | [tasks](../api/tasks.md), [agent-run work](../api/agent-run.md), [sessions](../api/sessions.md), [completion](../api/completion.md) |
-| tree | tasks that wait for each other | [trees](../api/trees.md) |
-| schedule | recurring work | [schedules](../api/schedules.md) |
+| tree | tasks that wait for each other | [tree](tree.md) |
+| schedule | recurring work | [schedule](schedule.md) |
 | journal | what happened on a task or tree | [journal](journal.md) |
 | note | markdown and checklists for the user | [note](note.md) |
 | ask | a question to the user | [agent questions](../api/agent-run.md#agent-questions) |
@@ -19,7 +19,7 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | harness | connections, models and actions | [connections](../api/connections.md), [capabilities](../api/capabilities.md) |
 | snippet | saved prompt text | [snippet](snippet.md) |
 
-Journal, note and snippet have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability.
+Tree, schedule, journal, note and snippet have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability.
 
 ## Names
 
@@ -27,12 +27,12 @@ Operation = capability + verb: `stage note create`, `note_create`. Common verbs 
 
 ## Add or move a capability
 
-1. Write `server/internal/capabilities/NAME`: the declaration and typed functions in `NAME.go`, the command and its help in `cli.go`. Copy `note`. Shared parts are in `server/internal/capability`. Never import another capability.
+1. Write `server/internal/capabilities/NAME`: the declaration and typed functions in `NAME.go`, the command and its help in `cli.go`. Copy `note`. Shared parts are in `server/internal/capability` (`runconfig`: the run configuration a task and a schedule take). Never import another capability.
 2. Add it to the list in `capabilities.go`.
 3. Moving one: delete its operations from `agenttools` (functions, `add` calls, names in `RunnerTools`) and its case, command file and usage lines from `cli`.
 4. Write `docs/reference/NAME.md` from the template, delete the page it replaces, and fix its links and its row here.
 5. Update every text that names a renamed tool: the guide, the runner instructions, launch and claim briefs and the website's CLI and MCP pages.
-6. Write one contract test over MCP and the CLI. The declaration itself is checked by `TestDeclaredOperations`.
+6. Write one contract test over MCP and the CLI, on the server `capability/captest` starts. The declaration itself is checked by `TestDeclaredOperations`.
 
 ## Page template
 

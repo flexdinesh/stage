@@ -71,11 +71,11 @@ Attach evidence with `--branch`, `--worktree`, `--pr`, `--pr-state`, `--commit` 
 
 | Command | Purpose |
 |---|---|
-| `stage tree ls` | Filter by `--project` or `--status`. |
+| `stage tree list` | Filter by `--project` or `--status`. |
 | `stage tree show ID` | Inspect dependencies and states. Add `--brief` for the full plan. |
-| `stage tree new --title T ID[:NEED,..]...` | [Link existing tasks](/docs/guides/trees). |
+| `stage tree create --title T ID[:NEED,..]...` | [Link existing tasks](/docs/guides/trees). |
 | `stage tree add TREE_ID TASK_ID` | Add or move a member. Set `--needs` for dependencies. |
-| `stage tree rm TASK_ID` | Detach a member. Its dependents inherit its needs. |
+| `stage tree remove TASK_ID` | Detach a member. Its dependents inherit its needs. The short form `rm` does the same: it never deletes a tree. |
 | `stage tree edit ID` | Change `--title`, `--run-by` or `--review`. |
 | `stage tree next ID` / `start ID` | Read ready briefs or launch ready members. |
 | `stage tree pause ID` / `resume ID` | Start nothing new until resumed. Running tasks finish; `--now` pauses them too. |
@@ -84,7 +84,7 @@ Attach evidence with `--branch`, `--worktree`, `--pr`, `--pr-state`, `--commit` 
 | `stage tree reopen ID` | Reopen the tree and members closed with it. |
 | `stage tree archive ID` | Hide the tree. Reverse with `--undo`. |
 | `stage tree dissolve ID` | Keep tasks, remove dependencies and archive the tree. |
-| `stage tree rm-tree ID` | Delete a tree and its tasks before any start. |
+| `stage tree delete ID` | Delete a tree and its tasks before any start. |
 
 ### Journals
 
@@ -100,12 +100,12 @@ Attach evidence with `--branch`, `--worktree`, `--pr`, `--pr-state`, `--commit` 
 
 | Command | Purpose |
 |---|---|
-| `stage schedule ls` / `show ID` | List schedules or inspect one and its runs. |
+| `stage schedule list` / `show ID` | List schedules or inspect one and its runs. |
 | `stage schedule preview --cron CRON --tz ZONE` | Check the next three times. |
-| `stage schedule add --title T --cron CRON --tz ZONE` | Save a template with task options, `--notes` or `--paused`. |
+| `stage schedule create --title T --cron CRON --tz ZONE` | Save a template with task options, `--notes` or `--paused`. |
 | `stage schedule edit ID` | Change future runs. |
 | `stage schedule pause ID` / `resume ID` | Stop or resume recurring runs. |
-| `stage schedule run ID` / `rm ID` | Create a task now or remove the schedule. Existing tasks stay. |
+| `stage schedule run ID` / `delete ID` | Create a task now or remove the schedule. Existing tasks stay. |
 
 ## Notes
 

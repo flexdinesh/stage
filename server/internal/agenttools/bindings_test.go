@@ -20,7 +20,7 @@ func TestMCPLaunchRequiresExactDestination(t *testing.T) {
 		args map[string]any
 	}{
 		{"create_task", map[string]any{"start": true}},
-		{"create_schedule", map[string]any{"cron": "@daily", "tz": "UTC"}},
+		{"schedule_create", map[string]any{"cron": "@daily", "tz": "UTC"}},
 	} {
 		tc.args["project"], tc.args["connectionId"], tc.args["title"], tc.args["prompt"] = "1", 7, "Work", "Do it"
 		if msg := call(t, cs, tc.tool, tc.args, nil); !strings.Contains(msg, "select connectionId and workspaceId from list_projects") {
