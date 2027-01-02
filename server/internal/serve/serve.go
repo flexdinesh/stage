@@ -60,6 +60,9 @@ type Options struct {
 	// UpdateSource is where worker updates read releases and commits
 	// (nil: GitHub, docs/adr/0015-worker-updates.md).
 	UpdateSource updates.GitHub
+	// SkillSource sends the requests for shared skills to GitHub (nil: the
+	// network; tests).
+	SkillSource http.RoundTripper
 	// UpdateMain is the build workers are compared with (zero: this
 	// binary's; tests).
 	UpdateMain updates.Build

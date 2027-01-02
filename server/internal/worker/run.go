@@ -86,7 +86,7 @@ type RunOptions struct {
 	// Packages lists this machine's packages for workerchan.KindWorkerPackages
 	// (nil: not served).
 	Packages func(context.Context) []packages.Status
-	// AgentFiles keeps the owner's shared instructions on this machine,
+	// AgentFiles keeps the owner's shared instructions and skills on this machine,
 	// reported in ready and set by workerchan.KindWorkerAgentFiles (nil:
 	// neither). A worker whose machine was removed takes them away.
 	AgentFiles *agentfiles.Manager
@@ -246,7 +246,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 	if errors.Is(err, ErrRevoked) || errors.Is(joined, ErrNotJoined) {
 		if kept := o.AgentFiles.Off(); len(kept) > 0 {
-			log.Warn("shared instructions: files that changed stay", "files", kept)
+			log.Warn("shared instructions and skills: what changed stays", "files", kept)
 		}
 	}
 	_ = instance.Notify("STOPPING=1")
@@ -581,7 +581,7 @@ type channel struct {
 	// skill is the state last published (under readyMu).
 	skill *agentskill.State
 	// files is the state last published (under readyMu).
-	files *agentfiles.State
+	files *workerchan.AgentFiles
 
 	mu    sync.Mutex
 	calls map[string]context.CancelFunc
@@ -662,7 +662,7 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 		c.w.observer.attach(c)
 	}
 	c.w.o.Skill.Sync()
-	c.w.o.AgentFiles.Sync()
+	c.w.syncFiles()
 	if err := c.ready(); err != nil {
 		c.cancel(fmt.Errorf("publish worker capabilities: %w", err))
 		return
@@ -710,10 +710,20 @@ func (c *channel) machineChanged() bool {
 	if c.w.o.Updater != nil {
 		now = abilityStamp(c.w.o.Updater.Build())
 	}
-	skill, files := c.w.o.Skill.Sync(), c.w.o.AgentFiles.Sync()
+	skill, files := c.w.o.Skill.Sync(), c.w.syncFiles()
 	c.readyMu.Lock()
 	defer c.readyMu.Unlock()
 	return now != c.ability || !reflect.DeepEqual(skill, c.skill) || !reflect.DeepEqual(files, c.files)
+}
+
+// syncFiles looks at what Stage keeps for this machine's agents again (nil: it
+// keeps nothing).
+func (w *runner) syncFiles() *workerchan.AgentFiles {
+	m := w.o.AgentFiles
+	if m == nil {
+		return nil
+	}
+	return &workerchan.AgentFiles{Instructions: m.Sync(), Skills: m.Skills.Sync()}
 }
 
 func (c *channel) ready() error {
@@ -743,9 +753,12 @@ func (c *channel) ready() error {
 	}
 	c.skill = c.w.o.Skill.State()
 	snapshot.Skill = c.skill
-	c.files = c.w.o.AgentFiles.State()
-	if c.w.o.AgentFiles != nil {
-		snapshot.AgentFiles = &workerchan.AgentFiles{Instructions: c.files}
+	if m := c.w.o.AgentFiles; m != nil {
+		c.files = &workerchan.AgentFiles{Instructions: m.State(), Skills: m.Skills.State()}
+		snapshot.AgentFiles = c.files
+		if m.Skills != nil {
+			snapshot.ChannelKinds = append(snapshot.ChannelKinds, workerchan.KindWorkerAgentFilesSkills)
+		}
 	}
 	snapshot.OS = workerchan.HostOS(runtime.GOOS)
 	snapshot.FormFactor = formfactor.Host()

@@ -15,22 +15,17 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentfiles"
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/delivery"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
-// Statuses of a Machine.
+// Statuses of a Machine (delivery).
 const (
-	// StatusUpdated: the machine has what its owner asked for. Files says
-	// which of its files Stage leaves alone.
-	StatusUpdated = "updated"
-	// StatusPending: it is connected and has not answered yet.
-	StatusPending = "pending"
-	// StatusFailed: it could not write a file, or did not answer (Reason).
-	StatusFailed = "failed"
-	// StatusOffline: it catches up when it is back.
-	StatusOffline = "offline"
-	// StatusWorkerOutdated: its Stage is older than shared instructions.
-	StatusWorkerOutdated = "worker_outdated"
+	StatusUpdated        = delivery.StatusUpdated
+	StatusPending        = delivery.StatusPending
+	StatusFailed         = delivery.StatusFailed
+	StatusOffline        = delivery.StatusOffline
+	StatusWorkerOutdated = delivery.StatusWorkerOutdated
 )
 
 // CodeOff: a file can take the shared instructions only while they are on and
@@ -51,35 +46,23 @@ type Machine struct {
 	Files []agentfiles.File `json:"files"`
 }
 
-// Hub is the worker channel (workerchan.Hub).
-type Hub interface {
-	Advertisement(machineID int64) (*workerchan.Ready, string)
-	CallRequiringKind(ctx context.Context, machineID int64, kind, requiredKind string, body any, timeout time.Duration) (json.RawMessage, error)
-	OnReady(fn func(machineID int64))
-}
-
 // callTimeout bounds one machine's answer: it writes a few small files.
 const callTimeout = 15 * time.Second
 
 // Service reads what each person asked for and brings their machines to it.
 type Service struct {
 	store *db.Store
-	hub   Hub
+	hub   delivery.Hub
 	local *agentfiles.Manager
 	log   *slog.Logger
-
-	mu sync.Mutex
-	// machines has one delivery per machine at a time, so an older text never
-	// lands after a newer one.
-	machines map[int64]*sync.Mutex
-	// files is what each machine last answered, to show while it is away.
-	files map[int64][]agentfiles.File
+	lanes delivery.Lanes
+	last  delivery.Last[agentfiles.File]
 }
 
 // New is the service. local is the main server's own machine (nil: it keeps no
 // files). A worker catches up as it becomes ready.
-func New(store *db.Store, hub Hub, local *agentfiles.Manager, log *slog.Logger) *Service {
-	s := &Service{store: store, hub: hub, local: local, log: log, machines: map[int64]*sync.Mutex{}, files: map[int64][]agentfiles.File{}}
+func New(store *db.Store, hub delivery.Hub, local *agentfiles.Manager, log *slog.Logger) *Service {
+	s := &Service{store: store, hub: hub, local: local, log: log}
 	hub.OnReady(func(id int64) { go s.reconcile(context.Background(), id) })
 	return s
 }
@@ -149,7 +132,7 @@ func (s *Service) SetMachine(ctx context.Context, user, machine int64, p db.Mach
 // Use puts the shared instructions in agent's file on machine, in place of the
 // person's own, edited or deleted one. What was there moves aside.
 func (s *Service) Use(ctx context.Context, user, machine int64, agent string) (Machine, error) {
-	defer s.lock(machine)()
+	defer s.lanes.Lock(machine)()
 	m, err := s.owned(ctx, user, machine)
 	if err != nil {
 		return Machine{}, err
@@ -172,7 +155,7 @@ func (s *Service) Files(ctx context.Context, user, machine int64) ([]agentfiles.
 	}
 	if machine == db.LocalMachine {
 		if s.local == nil {
-			return nil, errNoFiles
+			return nil, delivery.ErrNoFiles
 		}
 		return s.local.Existing(), nil
 	}
@@ -190,24 +173,17 @@ func (s *Service) Files(ctx context.Context, user, machine int64) ([]agentfiles.
 // Watch looks at every machine again each interval until ctx ends. Workers look
 // at their own files themselves.
 func (s *Service) Watch(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
+	delivery.Watch(ctx, every, func(ctx context.Context) []int64 {
 		ms, err := s.store.ListMachineInstructions(ctx)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("shared instructions", "err", err)
 		}
-		var wg sync.WaitGroup
-		for _, m := range ms {
-			wg.Go(func() { s.reconcile(ctx, m.MachineID) })
+		ids := make([]int64, len(ms))
+		for i, m := range ms {
+			ids[i] = m.MachineID
 		}
-		wg.Wait()
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+		return ids
+	}, s.reconcile)
 }
 
 func (s *Service) reconcile(ctx context.Context, machine int64) {
@@ -221,7 +197,7 @@ func (s *Service) reconcile(ctx context.Context, machine int64) {
 func (s *Service) deliver(ctx context.Context, machine int64) (Machine, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*callTimeout)
 	defer cancel()
-	defer s.lock(machine)()
+	defer s.lanes.Lock(machine)()
 	m, err := s.store.GetMachineInstructions(ctx, machine)
 	if err != nil {
 		return Machine{}, err
@@ -232,18 +208,14 @@ func (s *Service) deliver(ctx context.Context, machine int64) (Machine, error) {
 		return out, nil
 	}
 	st, err := s.send(ctx, machine, wanted(m), "")
-	var re *workerchan.RemoteError
-	switch {
-	case err == nil:
+	if err == nil {
 		return s.answered(m, st), nil
-	case errors.Is(err, workerchan.ErrReplyTimeout), errors.Is(err, context.DeadlineExceeded), errors.Is(err, errNoFiles), errors.As(err, &re):
-		out := view(m)
-		out.Status, out.Reason = StatusFailed, err.Error()
-		return out, nil
-	case errors.Is(err, workerchan.ErrOffline), errors.Is(err, workerchan.ErrNegotiating), errors.Is(err, workerchan.ErrLostReply):
-		return s.away(m), nil
 	}
-	return Machine{}, err
+	status, reason, ok := delivery.Missed(err)
+	if !ok {
+		return Machine{}, err
+	}
+	return s.without(m, status, reason), nil
 }
 
 // send applies w on machine and returns what its files are then. use is an
@@ -252,7 +224,7 @@ func (s *Service) send(ctx context.Context, machine int64, w agentfiles.Wanted, 
 	if machine == db.LocalMachine {
 		switch {
 		case s.local == nil:
-			return nil, errNoFiles
+			return nil, delivery.ErrNoFiles
 		case use == "":
 			return s.local.Apply(w), nil
 		}
@@ -277,8 +249,6 @@ func (s *Service) send(ctx context.Context, machine int64, w agentfiles.Wanted, 
 	return out.Instructions, nil
 }
 
-var errNoFiles = errors.New("this server keeps no instructions files")
-
 // known is m as its machine last reported it. settled is false while asking the
 // machine could change that.
 func (s *Service) known(m db.MachineInstructions) (out Machine, settled bool) {
@@ -286,17 +256,11 @@ func (s *Service) known(m db.MachineInstructions) (out Machine, settled bool) {
 	if m.MachineID == db.LocalMachine {
 		st = s.local.State()
 	} else {
-		ready, _ := s.hub.Advertisement(m.MachineID)
-		out = view(m)
-		switch {
-		case ready == nil:
-			return s.away(m), true
-		case !slices.Contains(ready.ChannelKinds, workerchan.KindWorkerAgentFiles):
-			out.Status = StatusWorkerOutdated
-			return out, true
-		case ready.AgentFiles != nil:
-			st = ready.AgentFiles.Instructions
+		files, status := delivery.Reported(s.hub, m.MachineID, workerchan.KindWorkerAgentFiles)
+		if status != "" {
+			return s.without(m, status, ""), true
 		}
+		st = files.Instructions
 	}
 	if st == nil || st.Wanted != wanted(m).Digest() {
 		out = view(m)
@@ -314,18 +278,6 @@ func (s *Service) owned(ctx context.Context, user, machine int64) (db.MachineIns
 	return m, err
 }
 
-func (s *Service) lock(machine int64) (unlock func()) {
-	s.mu.Lock()
-	l := s.machines[machine]
-	if l == nil {
-		l = &sync.Mutex{}
-		s.machines[machine] = l
-	}
-	s.mu.Unlock()
-	l.Lock()
-	return l.Unlock
-}
-
 func wanted(m db.MachineInstructions) agentfiles.Wanted {
 	if !m.On {
 		return agentfiles.Wanted{}
@@ -337,21 +289,18 @@ func view(m db.MachineInstructions) Machine {
 	return Machine{MachineID: m.MachineID, Label: m.Label, On: m.On, Extra: m.Extra, Files: []agentfiles.File{}}
 }
 
-func (s *Service) away(m db.MachineInstructions) Machine {
+// without is m while its machine did not answer, or not now.
+func (s *Service) without(m db.MachineInstructions, status, reason string) Machine {
 	out := view(m)
-	out.Status = StatusOffline
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if files := s.files[m.MachineID]; files != nil {
-		out.Files = files
+	out.Status, out.Reason = status, reason
+	if status == StatusOffline {
+		out.Files = s.last.Get(m.MachineID, m.OwnerUserID)
 	}
 	return out
 }
 
 func (s *Service) answered(m db.MachineInstructions, st *agentfiles.State) Machine {
-	s.mu.Lock()
-	s.files[m.MachineID] = st.Files
-	s.mu.Unlock()
+	s.last.Set(m.MachineID, m.OwnerUserID, st.Files)
 	out := view(m)
 	out.Status, out.Files = StatusUpdated, st.Files
 	if st.Failed() {

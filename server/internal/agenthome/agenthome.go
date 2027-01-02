@@ -56,10 +56,15 @@ type Problem struct {
 }
 
 // Explain explains err, met while writing what (such as "the skill") below
-// dir.
+// dir. The same error reads the same each time: the system's own words, without
+// the temporary file it happened to.
 func Explain(home, dir, what string, err error) *Problem {
 	at := Tilde(home, dir)
-	p := &Problem{Summary: "can't write its folder", Message: fmt.Sprintf("Stage couldn't write to %s: %s", at, strings.ReplaceAll(err.Error(), home, "~"))}
+	why := strings.ReplaceAll(err.Error(), home, "~")
+	if errno := syscall.Errno(0); errors.As(err, &errno) {
+		why = errno.Error()
+	}
+	p := &Problem{Summary: "can't write its folder", Message: fmt.Sprintf("Stage couldn't write to %s: %s", at, why)}
 	switch {
 	case errors.Is(err, fs.ErrPermission):
 		p.Summary = "no permission to write"
@@ -73,6 +78,9 @@ func Explain(home, dir, what string, err error) *Problem {
 	case errors.Is(err, syscall.EROFS):
 		p.Summary = "its folder is read-only"
 		p.Message = fmt.Sprintf("%s is read-only. If another tool manages it, add %s there.", at, what)
+	case errors.Is(err, syscall.EDQUOT):
+		p.Summary = "your disk quota is used up"
+		p.Message = "Your disk quota is used up. Free some space."
 	case errors.Is(err, syscall.ENOSPC):
 		p.Summary = "the disk is full"
 		p.Message = "The disk is full. Free some space."

@@ -87,8 +87,10 @@ func (r teamScopes) SetRegistration(ctx context.Context, machineID, teamID, owne
 		 WHERE o.team_id = $2 AND o.identity_key = machine_registrations.identity_key) THEN identity_key ELSE '' END
 		WHERE machine_id = $1`, machineID, teamID, owner)
 	if err == nil && current.OwnerUserID != owner {
-		// The shared instructions were the former owner's (ADR 0052).
-		_, err = r.Exec(ctx, `DELETE FROM machine_instructions WHERE machine_id = $1`, machineID)
+		// The shared instructions and skills were the former owner's (ADR 0052).
+		if _, err = r.Exec(ctx, `DELETE FROM machine_instructions WHERE machine_id = $1`, machineID); err == nil {
+			_, err = r.Exec(ctx, `DELETE FROM machine_skills WHERE machine_id = $1`, machineID)
+		}
 	}
 	return err
 }

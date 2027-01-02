@@ -234,6 +234,9 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	110: {{name: "no machine uses shared instructions yet", seed: seedV0032(), check: func(t *testing.T, pool *sql.DB) {
 		wantTeamRows(t, pool, `SELECT (SELECT count(*) FROM instructions) + (SELECT count(*) FROM machine_instructions)`, "0")
 	}}},
+	111: {{name: "no machine uses shared skills yet", seed: seedV0032(), check: func(t *testing.T, pool *sql.DB) {
+		wantTeamRows(t, pool, `SELECT (SELECT count(*) FROM skills) + (SELECT count(*) FROM machine_skills)`, "0")
+	}}},
 }
 
 // v0104Goals has a done goal with items, a private one, and a deleted goal 7.

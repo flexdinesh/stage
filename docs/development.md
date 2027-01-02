@@ -192,8 +192,10 @@ curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/unins
 ```
 
 From a checkout: `scripts/uninstall-dev.sh [--purge] [--yes]`. `--purge` deletes
-Stage Dev's database, backups, config, pairing, logs and preferences. Stable
-Stage is never touched.
+Stage Dev's database, backups, config, pairing, logs and preferences. It keeps
+`own-skills/` in the data dir: your own skill folders that a
+[shared skill](install.md#shared-skills) took the place of. Stable Stage is never
+touched.
 
 ## Stage Dev vs stable vs dev runs
 

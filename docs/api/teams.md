@@ -155,7 +155,8 @@ and `capabilities` and `resolve` ([starts](shared-work.md#starts), #898):
 - Requirements:
   - Owner: `PATCH` and `DELETE /api/machines/{id}`, `POST
     /api/machines/{id}/update` and `/skill`, every
-    `/api/machines/{id}/instructions` route ([instructions](instructions.md)), `DELETE /api/connections/{id}` (forget or
+    `/api/machines/{id}/instructions` and `/skills` route
+    ([instructions](instructions.md), [skills](skills.md)), `DELETE /api/connections/{id}` (forget or
     retire), and, under the setup lock, disconnect, destructive setup
     actions and any settings change or setup action while the machine has a
     configured active connection of that kind (`403 owner_required` for a

@@ -69,6 +69,7 @@ type Tx interface {
 	Jobs() Jobs
 	MachineLoad() MachineLoad
 	Instructions() InstructionsRows
+	Skills() SkillRows
 }
 
 // Migrator applies the engine's embedded migrations (same version numbers
