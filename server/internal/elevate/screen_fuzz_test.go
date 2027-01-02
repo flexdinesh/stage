@@ -51,8 +51,9 @@ func FuzzScreenChunks(f *testing.F) {
 }
 
 // secretRunes are only in the secrets of FuzzScreenHidesReply, so that any
-// of them in the output is a leak. C and D are left out: they end movements.
-const secretRunes = "ABEFHIJLMNOQRSTUVWXYZ01ΣΩ\t"
+// of them in the output is a leak. Digits, C and D are left out: movements
+// need them.
+const secretRunes = "ABEFHIJLMNOQRSTUVWXYZΛΨΣΩ\t"
 
 func secretOf(b []byte) string {
 	runes := []rune(secretRunes + " ")
