@@ -3,13 +3,13 @@ import type { Machine } from "../api/types.ts";
 
 export const MACHINES_PATH = "/machines";
 
-export type MachineTab = "overview" | "harnesses" | "commands" | "settings";
+export type MachineTab = "overview" | "harnesses" | "setup" | "commands" | "settings";
 
 export const machinePath = (id: number, tab: MachineTab = "overview"): string => `${MACHINES_PATH}/${id}${tab === "overview" ? "" : `/${tab}`}`;
 
 /** The tab a machine page's last path step names; null for one it has not. */
 export function machineTab(step: string | undefined): MachineTab | null {
-  return step === undefined ? "overview" : step === "harnesses" || step === "commands" || step === "settings" ? step : null;
+  return step === undefined ? "overview" : step === "harnesses" || step === "setup" || step === "commands" || step === "settings" ? step : null;
 }
 
 /** A connection's row on its machine, for a link that knows only the connection: Machines leads on to it (`connectionRowPath`). */

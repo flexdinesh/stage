@@ -773,6 +773,35 @@ export interface ElevatedCommands {
 export interface MachineCommands extends ElevatedCommands {
   support: { available: boolean; root: boolean; reason?: string; user: string; home: string };
 }
+/** A package a person can install on a machine, as it stands there now (docs/api/machines.md, docs/adr/0051-machine-packages.md). */
+export interface MachinePackage {
+  id: string;
+  name: string;
+  maker: string;
+  /** The harness it brings; "": none. */
+  kind: Harness;
+  /** One line to read before installing. */
+  note: string;
+  /** It names the next step: missing install, stopped start, signed_out sign in, ready none. unknown: found, but the check failed. */
+  state: "missing" | "stopped" | "signed_out" | "ready" | "unknown";
+  /** Why the state is unknown. */
+  problem: string;
+  path: string;
+  version: string;
+  /** Null: it has no such step. start and signIn have an empty command while it is missing. */
+  steps: { install: PackageStep; update: PackageStep | null; start: PackageStep | null; signIn: PackageSignIn | null };
+}
+/** A shell line that the machine gave. Show it as text only. */
+export interface PackageStep {
+  command: string;
+}
+export interface PackageSignIn extends PackageStep {
+  /** device: enter the code it prints on `host`; paste: bring a code back from there. */
+  how: "device" | "paste";
+  host: string;
+  /** A regular expression for the printed code; "" for paste. */
+  code: string;
+}
 export interface MachineSkill {
   /** The worst of `places`. none: no agents there; removed: by the user; worker_outdated: its worker is too old. */
   status: "current" | "edited" | "failed" | "removed" | "none" | "worker_outdated";

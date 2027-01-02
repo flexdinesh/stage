@@ -5,6 +5,7 @@ import { ApiError, type ArchivedFilter, type HarnessApi } from "./client.ts";
 import { useHarnessApi, useScopedKey } from "./harnessScope.tsx";
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
 import { commandOpen } from "../lib/elevated.ts";
+import { serviceStarting } from "../lib/packages.ts";
 import { loadSlots, loadWindow, type LoadView } from "../lib/loadHistory.ts";
 import { tickNote, tickSummary } from "../lib/notes.ts";
 import { PAGE_SIZE } from "../lib/pages.ts";
@@ -29,6 +30,8 @@ export const keys = {
   machineRuns: ["machine-runs"],
   /** Elevated commands: `[...commands, "task"|"machine", id]`. */
   commands: ["commands"],
+  /** `[...machinePackages, machineId, the command that ended last]`. */
+  machinePackages: ["machine-packages"],
   harnesses: ["harnesses"],
   projects: ["projects"],
   workspaces: ["workspaces"],
@@ -337,6 +340,22 @@ export function useMachineCommands(machineId: number) {
     queryFn: () => api.machineCommands(machineId),
     gcTime: 0,
     refetchInterval: (query) => commandsPoll(query.state.data?.commands, POLL.slow),
+  });
+}
+
+/**
+ * A machine's packages, read again once a command there ended (`last`, null: none): until then the earlier list is
+ * placeholder data. `enabled`: that is known and the machine can answer.
+ */
+export function useMachinePackages(machineId: number, last: ElevatedCommand | null, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.machinePackages, machineId, last?.id ?? ""],
+    queryFn: () => api.machinePackages(machineId),
+    enabled,
+    retry: false,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => (query.state.data?.packages.some((p) => serviceStarting(p, last, Date.now())) ? 2000 : false),
   });
 }
 

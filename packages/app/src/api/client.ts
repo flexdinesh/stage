@@ -28,7 +28,7 @@ import type {
   TreeTargetRequest,
   TreeTargetResponse,
   Attachment,
-  ElevatedCommand, ElevatedCommands, ElevatedPolicy, HostReview, MachineCommands, SecretStatus, SessionRef, VaultApproval, VaultChange, VaultList,
+  ElevatedCommand, ElevatedCommands, ElevatedPolicy, HostReview, MachineCommands, MachinePackage, SecretStatus, SessionRef, VaultApproval, VaultChange, VaultList,
   Badge,
   CreateProjectRequest,
   CreateTaskRequest,
@@ -368,6 +368,8 @@ export function createApi(transport: Transport) {
     setMachineElevated: (id: number, elevated: ElevatedPolicy) => apiFetch<Machine>(`/machines/${id}`, patch({elevated})),
     /** Its latest elevated commands and what it can run (docs/reference/exec.md). */
     machineCommands: (id: number) => apiFetch<MachineCommands>(`/machines/${id}/elevated`),
+    /** What a person can install there and its state now. The machine checks when asked: seconds, at most about 45. */
+    machinePackages: (id: number) => apiFetch<{ packages: MachinePackage[] }>(`/machines/${id}/packages`),
     /** `password` is for root. Never through a mutation: its variables would keep it. */
     runMachineCommand: (id: number, body: { command: string; root: boolean; dir: string; password?: string }) =>
       apiFetch<ElevatedCommand>(`/machines/${id}/elevated`, post(body)),
