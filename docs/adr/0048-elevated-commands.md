@@ -85,7 +85,10 @@ A page on plain HTTP can't send a password.
 - **A wrong password can count twice towards an account lockout.** `sudo` has
   asked again by the time Stage knows, and `pam_faillock` counts the broken-off
   question too. The user can't end `sudo` any sooner.
-- Redaction removes the exact value, not an encoding of it.
+- Redaction removes the exact value, however the cursor moves along the line
+  while it is printed, not an encoding of it.
+- The output is lines, not a screen. A program that moves up and redraws part of
+  a line adds a line, with spaces where it kept what was there.
 
 ## Rejected
 

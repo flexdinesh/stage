@@ -1,6 +1,7 @@
 go test fuzz v1
 []byte("\r")
-[]byte("0g2")
+[]byte("/43")
 []byte("0")
 []byte("0")
 uint16(59)
+[]byte("")

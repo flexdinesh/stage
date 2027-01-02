@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -13,64 +15,184 @@ const (
 	// at twice the size.
 	keepOutput = 256 << 10
 	maxLine    = 8 << 10
+	columns    = 120 // of the command's terminal
 	// A shorter value would blank ordinary output and give itself away.
 	minRedacted = 4
 	redacted    = "••••••"
 )
 
 // screen turns terminal output into lines: it drops control sequences and
-// applies carriage returns, so a redrawn progress line stays one line.
+// applies carriage returns and the cursor movements within a line, so a
+// redrawn progress line stays one line and skipped cells read as spaces.
 // It is not a terminal: cursor movement between lines is ignored.
 type screen struct {
 	done    []byte // finished lines, redacted
 	dropped int64  // bytes cut from the front of done
-	line    []rune
+	line    []cell
 	col     int
+	printed int64  // characters so far
 	esc     []byte // an unfinished control sequence
 	tail    []byte // an unfinished UTF-8 character
 	alt     bool   // the alternate screen is open
-	secrets []string
+	secrets []*secret
+	changed bool // line may show a secret that is not hidden yet
+}
+
+type cell struct {
+	r      rune
+	hidden bool  // it was part of a secret, and stays hidden until it is overwritten
+	at     int64 // when it was printed, in characters
+}
+
+// secret is a value to hide, and how far the output is into printing it. It
+// counts as printed whatever movements are between its characters, and a
+// movement can stand for its spaces and tabs.
+type secret struct {
+	text  string
+	runes []rune
+	from  []int64 // from[n]: when the output that ends with its first n characters began, or 0
+	top   int     // the highest n in use
+}
+
+func (v *secret) print(r rune, now int64) {
+	v.from[0] = now
+	top := 0
+	for n := min(v.top, len(v.runes)-1); n >= 0; n-- {
+		v.from[n+1] = 0
+		if v.runes[n] == r && v.from[n] != 0 {
+			v.from[n+1] = v.from[n]
+			top = max(top, n+1)
+		}
+	}
+	v.top = top
+}
+
+func (v *secret) skip(next int64) {
+	v.from[0] = next
+	for n := 0; n <= v.top && n < len(v.runes); n++ {
+		if v.from[n] != 0 && unicode.IsSpace(v.runes[n]) && (v.from[n+1] == 0 || v.from[n] < v.from[n+1]) {
+			v.from[n+1] = v.from[n]
+			v.top = max(v.top, n+1)
+		}
+	}
+}
+
+func (v *secret) reset() {
+	clear(v.from)
+	v.top = 0
 }
 
 func (s *screen) hide(v string) {
 	if len(v) >= minRedacted {
-		s.secrets = append(s.secrets, v)
-		// A secret can contain another: the longest is replaced first.
-		slices.SortStableFunc(s.secrets, func(a, b string) int { return len(b) - len(a) })
+		runes := []rune(v)
+		s.secrets = append(s.secrets, &secret{text: v, runes: runes, from: make([]int64, len(runes)+1)})
+		s.changed = true
 	}
 }
 
-// printing is the end of t that is a secret, or the start of one.
-func (s *screen) printing(t string) string {
-	n := 0
+func (s *screen) text() string {
+	var t strings.Builder
+	for _, c := range s.line {
+		t.WriteRune(c.r)
+	}
+	return t.String()
+}
+
+// span is where on the line the characters printed since from are.
+func (s *screen) span(from int64) (i, j int) {
+	for n, c := range s.line {
+		if c.at >= from {
+			if j == 0 {
+				i = n
+			}
+			j = n + 1
+		}
+	}
+	return i, j
+}
+
+func conceal(cells []cell) {
+	for i := range cells {
+		cells[i].hidden = true
+	}
+}
+
+// hidePrinted hides the secrets whose last character was just printed or
+// skipped, with everything between their first and last one.
+func (s *screen) hidePrinted() {
 	for _, v := range s.secrets {
-		for i := min(len(v), len(t)); i > n; i-- {
-			if strings.HasSuffix(t, v[:i]) {
-				n = i
+		if from := v.from[len(v.runes)]; from != 0 {
+			i, j := s.span(from)
+			conceal(s.line[i:j])
+		}
+	}
+}
+
+// hideShown hides the secrets the line shows, in whatever order they were
+// drawn. It runs before anything printed can be overwritten.
+func (s *screen) hideShown() {
+	if !s.changed || len(s.secrets) == 0 {
+		return
+	}
+	s.changed = false
+	t := s.text()
+	for _, v := range s.secrets {
+		for rest, col := t, 0; ; {
+			before, after, found := strings.Cut(rest, v.text)
+			if !found {
+				break
+			}
+			col += utf8.RuneCountInString(before)
+			conceal(s.line[col : col+len(v.runes)])
+			rest, col = after, col+len(v.runes)
+		}
+	}
+}
+
+// unfinished calls f with each part of the line that is the start of a
+// secret, of at least least bytes, and can still become all of it.
+func (s *screen) unfinished(least int, f func(i, j int)) {
+	if len(s.secrets) == 0 {
+		return
+	}
+	t := s.text()
+	for _, v := range s.secrets {
+		for n, size := 1, 0; n < len(v.runes) && n <= v.top; n++ {
+			size += utf8.RuneLen(v.runes[n-1])
+			if v.from[n] != 0 && size >= least {
+				if i, j := s.span(v.from[n]); i < j {
+					f(i, j)
+				}
+			}
+		}
+		for n := min(len(v.text)-1, len(t)); n >= least; n-- {
+			if strings.HasSuffix(t, v.text[:n]) {
+				f(len(s.line)-utf8.RuneCountInString(v.text[:n]), len(s.line))
+				break
 			}
 		}
 	}
-	return t[len(t)-n:]
 }
 
-func (s *screen) redact(t string) string {
-	for _, v := range s.secrets {
-		t = strings.ReplaceAll(t, v, redacted)
+func show(line []cell) string {
+	var t strings.Builder
+	for i, c := range line {
+		switch {
+		case !c.hidden:
+			t.WriteRune(c.r)
+		case i == 0 || !line[i-1].hidden:
+			t.WriteString(redacted)
+		}
 	}
-	return t
+	return t.String()
 }
 
-// current is the unfinished line. A secret still being printed is cut.
+// current is the unfinished line. A secret still being printed is hidden.
 func (s *screen) current() string {
-	t := s.redact(strings.TrimRight(string(s.line), "\x00"))
-	for _, v := range s.secrets {
-		for n := len(v) - 1; n >= minRedacted; n-- {
-			if strings.HasSuffix(t, v[:n]) {
-				return t[:len(t)-n] + redacted
-			}
-		}
-	}
-	return t
+	s.hideShown()
+	line := slices.Clone(s.line)
+	s.unfinished(minRedacted, func(i, j int) { conceal(line[i:j]) })
+	return show(line)
 }
 
 // last is the last line with text.
@@ -83,9 +205,19 @@ func (s *screen) last() string {
 }
 
 func (s *screen) newline() {
-	s.done = append(s.done, s.redact(string(s.line))...)
+	s.finish(len(s.line))
+	for _, v := range s.secrets {
+		v.reset()
+	}
+}
+
+// finish ends the line at n. What follows starts the next one.
+func (s *screen) finish(n int) {
+	s.hideShown()
+	s.done = append(s.done, show(s.line[:n])...)
 	s.done = append(s.done, '\n')
-	s.line, s.col = s.line[:0], 0
+	s.line = slices.Delete(s.line, 0, n)
+	s.col = len(s.line)
 	if over := len(s.done) - keepOutput; over > keepOutput {
 		if i := bytes.IndexByte(s.done[over:], '\n'); i >= 0 {
 			over += i + 1
@@ -96,22 +228,45 @@ func (s *screen) newline() {
 }
 
 func (s *screen) put(r rune) {
+	s.printed++
 	for len(s.line) < s.col {
-		s.line = append(s.line, ' ')
+		s.line = append(s.line, cell{r: ' ', at: s.printed})
 	}
+	c := cell{r: r, at: s.printed}
 	if s.col < len(s.line) {
-		s.line[s.col] = r
+		s.line[s.col] = c
 	} else {
-		s.line = append(s.line, r)
+		s.line = append(s.line, c)
 	}
 	s.col++
-	if len(s.line) >= maxLine {
-		// A secret is never split: it moves to the next line.
-		rest := []rune(s.printing(string(s.line)))
-		s.line = s.line[:len(s.line)-len(rest)]
-		s.newline()
-		s.line, s.col = append(s.line, rest...), len(rest)
+	s.changed = true
+	for _, v := range s.secrets {
+		v.print(r, s.printed)
 	}
+	s.hidePrinted()
+	if len(s.line) >= maxLine {
+		// A secret is never split: its start moves to the next line, or is
+		// hidden if it is too far back.
+		end := len(s.line)
+		s.unfinished(1, func(i, j int) {
+			if len(s.line)-i > MaxInput {
+				conceal(s.line[i:j])
+			} else {
+				end = min(end, i)
+			}
+		})
+		s.finish(end)
+	}
+}
+
+// move puts the cursor elsewhere on the line.
+func (s *screen) move(col int) {
+	s.hideShown()
+	s.col = col
+	for _, v := range s.secrets {
+		v.skip(s.printed + 1)
+	}
+	s.hidePrinted()
 }
 
 func (s *screen) write(p []byte) {
@@ -130,14 +285,14 @@ func (s *screen) write(p []byte) {
 		case b == '\n':
 			s.newline()
 		case b == '\r':
-			s.col = 0
+			s.move(0)
 		case b == '\b':
-			s.col = max(0, s.col-1)
+			s.move(max(0, s.col-1))
 		case b == '\t':
 			// One character, so that a secret with a tab is found. Redrawn, it
 			// takes the place of the tab that is there and the text before it.
 			if s.col < len(s.line) {
-				if i := slices.Index(s.line[s.col:min(s.col+8, len(s.line))], '\t'); i > 0 {
+				if i := slices.IndexFunc(s.line[s.col:min(s.col+8, len(s.line))], func(c cell) bool { return c.r == '\t' }); i > 0 {
 					s.line = slices.Delete(s.line, s.col, s.col+i)
 				}
 			}
@@ -195,15 +350,30 @@ func (s *screen) csi(args string, final byte) {
 		case "2":
 			s.line = s.line[:0]
 		}
+	case 'C':
+		// It stops at the right edge, of the row it is on if the line wraps.
+		edge := s.col - s.col%columns + columns - 1
+		s.move(min(s.col+count(args), edge, maxLine-1))
+	case 'D':
+		s.move(max(0, s.col-count(args)))
 	case 'G':
-		if args == "" || args == "1" {
-			s.col = 0
-		}
+		s.move(min(count(args), columns) - 1)
+	case 'm':
 	case 'h', 'l':
 		if args == "?1049" || args == "?47" || args == "?1047" {
 			s.alt = final == 'h'
 		}
+	default:
+		// Ignored, but a movement between lines can stand for a space of a
+		// secret too.
+		s.move(s.col)
 	}
+}
+
+// count is how far a sequence moves the cursor.
+func count(args string) int {
+	n, _ := strconv.ParseUint(args, 10, 16) // out of range: the most it can hold
+	return max(1, int(n))
 }
 
 // since is the finished output from cursor on.

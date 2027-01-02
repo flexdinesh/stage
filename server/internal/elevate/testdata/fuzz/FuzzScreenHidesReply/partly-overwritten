@@ -1,0 +1,7 @@
+go test fuzz v1
+[]byte("token is ")
+[]byte(":*$)8'01")
+[]byte("\x1b[12Gx\x1b[2Dy\n")
+[]byte("")
+uint16(0)
+[]byte("")

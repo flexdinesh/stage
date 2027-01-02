@@ -338,7 +338,7 @@ func (r *run) start(password []byte) error {
 		r.cmd.ExtraFiles, r.keep = []*os.File{in}, out
 	}
 	r.cmd.Dir, r.cmd.Env = r.c.Dir, environ(path, r.c.Dir)
-	tty, err := pty.StartWithSize(r.cmd, &pty.Winsize{Rows: 40, Cols: 120})
+	tty, err := pty.StartWithSize(r.cmd, &pty.Winsize{Rows: 40, Cols: columns})
 	if err != nil {
 		if r.keep != nil {
 			r.keep.Close()
@@ -425,7 +425,7 @@ func (r *run) echo() (off, hidden bool) {
 // asked: sudo's password question is the line it stopped at (sudo-rs wraps
 // it). A line that only contains the marker is not it.
 func (r *run) asked() bool {
-	line := strings.TrimSpace(string(r.out.line))
+	line := strings.TrimSpace(r.out.text())
 	return r.marker != "" && (line == r.marker || strings.HasPrefix(line, "[sudo: "+r.marker))
 }
 

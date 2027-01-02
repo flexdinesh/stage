@@ -13,8 +13,14 @@ func TestScreen(t *testing.T) {
 		"erase line":          {"downloading\r\x1b[Kdone\n", "done\n"},
 		"backspace":           {"ab\bc\n", "ac\n"},
 		"multibyte":           {"é→\n", "é→\n"},
+		"installer": {
+			"\x1b[?25h\r\r\nSetting\x1b[1Cup\x1b[1CClaude\x1b[1CCode\r\r\n\x1b[3GVersion:\x1b[12G2.1.358\r\r\n" +
+				"\x1b[3GNext:\x1b[9GRun\x1b[13Gclaude\x1b[20Gto\x1b[23Gget\x1b[27Gstartet\x1b[1Dd\x1b[999C\r\r\n",
+			"\nSetting up Claude Code\n  Version: 2.1.358\n  Next: Run claude to get started\n",
+		},
 		"secret":              {"token is hunter22 ok\nhunter22", "token is •••••• ok\n••••••"},
 		"secret half shown":   {"hunter2", "••••••"},
+		"secret out of order": {"xunter22\rh\x1b[3Cz\n", "••••••z••••••\n"},
 		"secret beside text":  {"xhunter22x\n", "x••••••x\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
