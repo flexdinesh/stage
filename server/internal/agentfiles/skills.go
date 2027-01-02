@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -111,7 +112,10 @@ type Skills struct {
 	missed map[string]string
 	// seen are the files that held what Stage wrote at the last look, by path.
 	seen map[string]seenFile
-	last atomic.Pointer[SkillsState]
+	// clashes are the file names of the skills that had no room at the last
+	// look, by hash: they need not be fetched again to tell.
+	clashes map[string][]string
+	last    atomic.Pointer[SkillsState]
 	// rename is os.Rename (tests stop it halfway).
 	rename func(from, to string) error
 }
@@ -314,8 +318,8 @@ func (m *Skills) run(w *[]WantedSkill, use UseSkill, got *fetched) (*SkillsState
 			m.missed[got.hash] = got.err.Error()
 		}
 	}
-	p := &skillPass{m: m, got: got, rename: m.rename, seen: map[string]seenFile{}}
-	defer func() { m.seen = p.seen }()
+	p := &skillPass{m: m, got: got, rename: m.rename, seen: map[string]seenFile{}, clashes: map[string][]string{}}
+	defer func() { m.seen, m.clashes = p.seen, p.clashes }()
 	if p.rename == nil {
 		p.rename = os.Rename
 	}
@@ -376,8 +380,9 @@ type skillPass struct {
 	got    *fetched
 	rec    skillsRecord
 	rename func(from, to string) error
-	// seen becomes the next Skills.seen.
-	seen map[string]seenFile
+	// seen and clashes become the next ones of Skills.
+	seen    map[string]seenFile
+	clashes map[string][]string
 }
 
 // set records e for the folder key (nil: nothing) and saves it.
@@ -432,7 +437,7 @@ func (p *skillPass) on(w WantedSkill, r skillRoot, key string, use bool) (string
 		}
 		e = nil
 	}
-	cur, err := p.lookAt(key, e)
+	cur, err := lookAt(key, e, p.isSeen)
 	if err != nil {
 		return "", err
 	}
@@ -448,12 +453,16 @@ func (p *skillPass) on(w WantedSkill, r skillRoot, key string, use bool) (string
 			return "", p.set(key, nil)
 		}
 		return StatusRemoved, nil
-	case cur.missing:
-		return p.put(w, r, key, e, false)
 	case cur.ours && e.Files.Hash() == w.Hash:
 		return StatusCurrent, nil
-	case cur.ours, use:
-		return p.put(w, r, key, e, !cur.ours)
+	case cur.missing, cur.ours:
+		status, err := p.put(w, r, key, e, false)
+		if use && err == nil && (status == StatusOwn || status == StatusEdited) {
+			return p.put(w, r, key, e, true)
+		}
+		return status, err
+	case use:
+		return p.put(w, r, key, e, true)
 	case e != nil:
 		return StatusEdited, nil
 	}
@@ -461,26 +470,30 @@ func (p *skillPass) on(w WantedSkill, r skillRoot, key string, use bool) (string
 }
 
 // put writes the skill to key. What is there moves away first: aside for the
-// person, else it is Stage's own and goes.
+// person, else Stage's own files in it go and the others move along.
 func (p *skillPass) put(w WantedSkill, r skillRoot, key string, e *skillEntry, aside bool) (string, error) {
-	files := p.files(w.Hash)
-	if files == nil {
-		return StatusWaiting, nil
+	files, names := p.files(w.Hash), p.m.clashes[w.Hash]
+	if files != nil {
+		names = slices.Collect(maps.Keys(skillpack.ManifestOf(files)))
 	}
-	next := skillEntry{Name: w.Name, Path: filepath.Join(r.dir, w.Name)}
+	next, theirs := skillEntry{Name: w.Name, Path: filepath.Join(r.dir, w.Name)}, StatusOwn
 	if e != nil {
-		next = *e
+		next, theirs = *e, StatusEdited
 	}
 	next.Added, next.Next, next.Keep = w.Added, skillpack.ManifestOf(files), aside
 	replace := agenthome.Exists(key) && !aside
 	if replace {
-		extra, err := extras(key, e.Files)
+		extra, err := extras(key, next.Files)
 		if err != nil {
 			return "", err
 		}
-		if a, _ := skillpack.Clash(append(slices.Collect(maps.Keys(next.Next)), extra...)); a != "" {
-			return StatusEdited, nil // the new version has a file of the same name
+		if a, _ := skillpack.Clash(slices.Concat(names, extra)); a != "" {
+			p.clashes[w.Hash] = names
+			return theirs, nil // the skill has a file of the same name
 		}
+	}
+	if files == nil {
+		return StatusWaiting, nil
 	}
 	made := missingTop(r.real)
 	if next.Made == "" {
@@ -526,11 +539,11 @@ func (p *skillPass) put(w WantedSkill, r skillRoot, key string, e *skillEntry, a
 			return undo(err)
 		}
 		// Look again now that nobody finds it under its name.
-		if same, err := unchanged(next.Old, e.Files, isFile); err != nil || !same {
+		if cur, err := lookAt(next.Old, e, isFile); err != nil || !cur.missing && !cur.ours {
 			if _, err := undo(err); err != nil {
 				return "", err
 			}
-			return StatusEdited, nil
+			return theirs, nil
 		}
 	}
 	if err := p.rename(filepath.Join(temp, "new"), key); err != nil {
@@ -673,7 +686,7 @@ func (p *skillPass) off(key string) (string, error) {
 		return "", err
 	}
 	if !e.Removing {
-		cur, err := p.lookAt(key, e)
+		cur, err := lookAt(key, e, p.isSeen)
 		if err != nil {
 			return "", err
 		}
@@ -758,19 +771,39 @@ func (p *skillPass) dropEmptyAside(path string) {
 type at struct{ missing, ours bool }
 
 // lookAt looks at key. It is ours while it is a folder, not a link, with every
-// file Stage wrote as Stage wrote it. Anything else in it does not count.
-func (p *skillPass) lookAt(key string, e *skillEntry) (at, error) {
+// file Stage wrote as Stage wrote it, by isFile. Anything else in it does not
+// count, so what others left in a folder without a skill is no skill either.
+func lookAt(key string, e *skillEntry, isFile func(string, skillpack.Entry) (bool, error)) (at, error) {
 	st, err := os.Lstat(key)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return at{missing: true}, nil
 	case err != nil:
 		return at{}, err
-	case e == nil || !st.IsDir():
+	case !st.IsDir():
 		return at{}, nil
 	}
-	same, err := unchanged(key, e.Files, p.isSeen)
-	return at{ours: same}, err
+	var files skillpack.Manifest
+	if e != nil {
+		files = e.Files
+	}
+	if same, err := unchanged(key, files, isFile); err != nil || same {
+		return at{ours: same}, err
+	}
+	entries, err := os.ReadDir(key)
+	if err != nil {
+		return at{}, err
+	}
+	// In any case: some disks don't tell skill.md from SKILL.md.
+	if slices.ContainsFunc(entries, func(d fs.DirEntry) bool { return strings.EqualFold(d.Name(), skillpack.MainFile) }) {
+		return at{}, nil
+	}
+	for path := range files {
+		if agenthome.Exists(filepath.Join(key, path)) {
+			return at{}, nil
+		}
+	}
+	return at{missing: true}, nil
 }
 
 // unchanged reports whether dir has every one of files as it was written, by

@@ -92,7 +92,9 @@ turning it on can never lose one.
     of them is unchanged, whatever else is in it. Agents and systems leave caches
     and the like, and a list of their names would never be complete. Added files
     move along with an update and are never deleted. When an update has a file of
-    that name, the folder reads `edited`.
+    that name, the folder reads `edited`. What they leave in a folder without a
+    `SKILL.md` and without Stage's files is no skill of the person's: a skill is
+    written into it the same way, and reads `own` only when a name clashes.
 21. **The person's own folder moves into Stage's data folder** (`own-skills/`), not
     beside its old place, where agents would read it as another skill. It comes
     back when the shared skill goes.

@@ -143,6 +143,7 @@ is followed.
 - A folder is edited when a file Stage wrote changed or is gone. Stage leaves it
   until you ask for the shared one. Files that you or an agent add (caches,
   `.DS_Store`) never count: they stay through an update and are never deleted.
+  Left behind alone, they don't keep the skill from being added again.
 - A folder you delete stays away until you add the skill to the machine again.
 - Removing the skill, `stage uninstall`, `stage worker leave` and removing the
   machine take Stage's files away and put yours back. An edited folder stays, and

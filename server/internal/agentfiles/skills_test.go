@@ -253,7 +253,9 @@ func TestSkillsAddedFiles(t *testing.T) {
 	wantFile(t, home, notes, "my notes")
 
 	// A version with a file of the same name does not replace theirs.
-	wantFolders(t, s.apply(t, m, s.want(t, 1, "three", "Notes.md")), StatusEdited)
+	three := s.want(t, 1, "three", "Notes.md")
+	wantFolders(t, s.apply(t, m, three), StatusEdited)
+	wantFolders(t, m.Skills.Sync(), StatusEdited)
 	wantFile(t, home, notes, "my notes")
 	wantFile(t, home, claudeSkill+"/SKILL.md", "two")
 
@@ -266,6 +268,64 @@ func TestSkillsAddedFiles(t *testing.T) {
 	if entries, err := os.ReadDir(filepath.Join(home, claudeSkill)); err != nil || len(entries) != 1 {
 		t.Fatalf("their folder: %v %v", entries, err)
 	}
+}
+
+// TestSkillsAddedAgain: what an agent left behind in a removed skill's folder is
+// no skill of the person's, so it does not keep the skill from coming back.
+func TestSkillsAddedAgain(t *testing.T) {
+	m, home := skillHome(t, map[string]string{".claude/": ""})
+	var s shop
+	s.apply(t, m, s.want(t, 1, "one"))
+	cache := claudeSkill + "/scripts/__pycache__/run.pyc"
+	put(t, home, cache, "cache")
+	wantFolders(t, s.apply(t, m, nil))
+	left := tree(t, home)
+	wantFolders(t, s.apply(t, m, s.want(t, 2, "one")), StatusCurrent)
+	wantFile(t, home, claudeSkill+"/SKILL.md", "one")
+	wantFile(t, home, cache, "cache")
+	wantFolders(t, s.apply(t, m, nil))
+	sameTree(t, home, left)
+
+	// Deleted by the person, and an agent wrote its cache again.
+	s.apply(t, m, s.want(t, 3, "one"))
+	if err := os.RemoveAll(filepath.Join(home, claudeSkill)); err != nil {
+		t.Fatal(err)
+	}
+	put(t, home, cache, "cache")
+	wantFolders(t, m.Skills.Sync(), StatusRemoved)
+	wantFolders(t, s.apply(t, m, s.want(t, 4, "one")), StatusCurrent)
+	wantFile(t, home, cache, "cache")
+	wantFolders(t, s.apply(t, m, nil))
+	noData(t, m)
+
+	// A name the skill needs, or a skill in any case, is left alone until asked.
+	clash := s.want(t, 5, "one", "scripts/__pycache__")
+	left = tree(t, home)
+	wantFolders(t, s.apply(t, m, clash), StatusOwn)
+	asked := s.asked
+	wantFolders(t, m.Skills.Sync(), StatusOwn)
+	if wantFolders(t, s.apply(t, m, clash), StatusOwn); s.asked != asked {
+		t.Fatal("asked for the files again")
+	}
+	sameTree(t, home, left)
+	wantFolders(t, s.apply(t, m, clash, "claude"), StatusCurrent)
+	wantFolders(t, s.apply(t, m, nil))
+	wantFile(t, home, cache, "cache")
+	put(t, home, claudeSkill+"/skill.md", "mine")
+	asked = s.asked
+	if wantFolders(t, s.apply(t, m, s.want(t, 6, "one")), StatusOwn); s.asked != asked {
+		t.Fatal("asked for files there is no place for")
+	}
+
+	// Without its SKILL.md, but with Stage's other files, it is edited.
+	if err := os.RemoveAll(filepath.Join(home, claudeSkill)); err != nil {
+		t.Fatal(err)
+	}
+	wantFolders(t, s.apply(t, m, s.want(t, 7, "one")), StatusCurrent)
+	if err := os.Remove(filepath.Join(home, claudeSkill, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	wantFolders(t, m.Skills.Sync(), StatusEdited)
 }
 
 // TestSkillsThroughLinks: a folder inside the skill that became a link is not
@@ -295,19 +355,25 @@ func TestSkillsStopHalfway(t *testing.T) {
 		at          int
 		done, crash bool
 		added       bool // a file of someone else is in the folder
+		left        bool // only such a file was there before
 	}
 	var stops []stop
 	for at := range 8 {
 		for _, added := range []bool{false, true} {
 			stops = append(stops, stop{at: at, added: added}, stop{at: at, crash: true, added: added}, stop{at: at, done: true, crash: true, added: added})
 		}
+		stops = append(stops, stop{at: at, left: true}, stop{at: at, crash: true, left: true}, stop{at: at, done: true, crash: true, left: true})
 	}
 	crashed := errors.New("crashed")
 	for _, c := range stops {
 		t.Run(fmt.Sprintf("%+v", c), func(t *testing.T) {
 			// Their own has a file that is just like one of the skill's.
-			m, home := skillHome(t, map[string]string{claudeSkill + "/SKILL.md": "mine", claudeSkill + "/scripts/run.sh": "#!/bin/sh\n"})
-			if err := os.Chmod(filepath.Join(home, claudeSkill, "scripts/run.sh"), 0o755); err != nil {
+			had := map[string]string{claudeSkill + "/SKILL.md": "mine", claudeSkill + "/scripts/run.sh": "#!/bin/sh\n"}
+			if c.left {
+				had = map[string]string{claudeSkill + "/scripts/added": "added"}
+			}
+			m, home := skillHome(t, had)
+			if err := os.Chmod(filepath.Join(home, claudeSkill, "scripts/run.sh"), 0o755); err != nil && !c.left {
 				t.Fatal(err)
 			}
 			before := tree(t, home)

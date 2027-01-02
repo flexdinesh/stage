@@ -129,7 +129,7 @@ Errors: 409 `skill_not_on_machine`, `agent_not_found`, `machine_offline`, `machi
 |---|---|
 | `current` | has the shared skill |
 | `waiting` | its files are on the way; `problem` when getting them failed |
-| `own` | the person's own folder, or a link; `use` replaces it |
+| `own` | the person's own folder, or a link, or added files in the way of the skill's; `use` replaces it |
 | `edited` | a file Stage wrote changed, or an added one is in the way of an update; `use` replaces it |
 | `removed` | deleted after Stage wrote it; adding the skill again or `use` writes it |
 | `failed` | see `problem` |
