@@ -35,13 +35,13 @@ func TestDeclaredOperations(t *testing.T) {
 			t.Errorf("%s declares no operation", c.Name)
 		}
 		for _, op := range c.Operations {
-			tool := c.Name + "_" + op.Verb
+			tool := c.Tool(op)
 			for _, name := range append([]string{tool}, op.Formerly...) {
 				if code, out := run("tools", name); code != 0 || !strings.HasPrefix(out, tool) {
 					t.Errorf("stage tools %s is not %s: %d %.80s", name, tool, code, out)
 				}
 			}
-			if code, out := run(c.Name, op.Verb, "--help"); code != 0 || out != c.Help {
+			if code, out := run(append(append([]string{c.Name}, strings.Fields(op.Verb)...), "--help")...); code != 0 || out != c.Help {
 				t.Errorf("stage %s %s --help: %d %.80s", c.Name, op.Verb, code, out)
 			}
 			if !strings.HasPrefix(routes[op.Route], "agent/") {
