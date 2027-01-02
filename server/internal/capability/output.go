@@ -3,6 +3,7 @@ package capability
 import (
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -60,6 +61,18 @@ func Line(w io.Writer, t Tone, format string, a ...any) {
 	fmt.Fprintf(w, "%s %s\n", t.glyph(), fmt.Sprintf(format, a...))
 }
 
+// StateTone is a state word's tone: live states are ok, transitional or
+// unset ones warn, broken ones bad.
+func StateTone(state string) Tone {
+	switch state {
+	case "online", "connected", "ready", "running", "active", "paired", "ok":
+		return ToneOK
+	case "offline", "revoked", "failed", "error", "unreachable", "unavailable", "rejected", "disconnected":
+		return ToneBad
+	}
+	return ToneWarn
+}
+
 // Success prints "✓ msg".
 func Success(w io.Writer, format string, a ...any) { Line(w, ToneOK, format, a...) }
 
@@ -71,6 +84,18 @@ func Bold(s string) string { return boldStyle.Render(s) }
 
 // Dim is secondary text.
 func Dim(s string) string { return dimStyle.Render(s) }
+
+// kvWidth is the label column of a status block.
+const kvWidth = 11
+
+// KV prints an indented status row: a dim label padded to kvWidth, then value.
+func KV(w io.Writer, label, format string, a ...any) { KVPad(w, kvWidth, label, format, a...) }
+
+// KVPad is KV with a label column of width.
+func KVPad(w io.Writer, width int, label, format string, a ...any) {
+	pad := max(width-len(label), 0)
+	fmt.Fprintf(w, "  %s%s %s\n", Dim(label), strings.Repeat(" ", pad), fmt.Sprintf(format, a...))
+}
 
 // Table prints rows of tab-separated cells under header, aligned.
 func Table(w io.Writer, header string, rows func(tw io.Writer)) {

@@ -28,7 +28,7 @@ type Input struct {
 	Model   string `json:"model,omitempty"`
 	Options []struct {
 		ID    string `json:"id"`
-		Value any    `json:"value" jsonschema:"a value the connection declares in list_models (harness-wide options and the model's own): one of a choice's values, true or false for a boolean, any text for a text option (e.g. a worktree base ref)"`
+		Value any    `json:"value" jsonschema:"a value the connection declares in harness_models (harness-wide options and the model's own): one of a choice's values, true or false for a boolean, any text for a text option (e.g. a worktree base ref)"`
 	} `json:"options,omitempty"`
 	Permission string `json:"permission,omitempty"`
 	Mode       string `json:"mode,omitempty"`
@@ -71,7 +71,7 @@ var Schemas = capability.Schemas{
 }
 
 // DestinationHelp says how to choose where work launches.
-const DestinationHelp = "select connectionId and workspaceId from list_projects, or use projects ls to find values for --connection and --workspace-id"
+const DestinationHelp = "select connectionId and workspaceId from project_list, or use stage project list to find values for --connection and --workspace-id"
 
 // ValidateWorkspace refuses an empty workspaceId.
 func ValidateWorkspace(workspaceID *string) error {
@@ -94,9 +94,9 @@ func Capabilities(ctx context.Context, api *capability.API, connectionID int64, 
 
 // Args is the run configuration of a new task or schedule.
 type Args struct {
-	ConnectionID    int64    `json:"connectionId,omitempty" jsonschema:"destination connection from list_projects; required with workspaceId. Omit it to plan backlog with no harness: any agent can claim it, and Start needs a connection and workspace first"`
-	WorkspaceID     *string  `json:"workspaceId,omitempty" jsonschema:"exact destination workspace on the selected connection from list_projects, including unbound workspaces"`
-	ExecutionConfig *Input   `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from list_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them), and an option left out takes its declared default; omitted = the connection's pinned model when the workspace offers it, else the harness defaults"`
+	ConnectionID    int64    `json:"connectionId,omitempty" jsonschema:"destination connection from project_list; required with workspaceId. Omit it to plan backlog with no harness: any agent can claim it, and Start needs a connection and workspace first"`
+	WorkspaceID     *string  `json:"workspaceId,omitempty" jsonschema:"exact destination workspace on the selected connection from project_list, including unbound workspaces"`
+	ExecutionConfig *Input   `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from harness_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them), and an option left out takes its declared default; omitted = the connection's pinned model when the workspace offers it, else the harness defaults"`
 	Project         string   `json:"project,omitempty" jsonschema:"Stage project id or unambiguous exact title; optional with workspaceId. Sets historical context and can use the caller's Stage project for backlog"`
 	Title           string   `json:"title" jsonschema:"short task title"`
 	Prompt          string   `json:"prompt,omitempty" jsonschema:"the full prompt the agent session starts with; self-contained. Optional: a launch with no prompt sends the title"`
@@ -305,9 +305,9 @@ func Resolve(ctx context.Context, api *capability.API, a Args, c agentctx.Caller
 // Edit changes a run configuration (nil = unchanged). Outside backlog only
 // a task's title changes.
 type Edit struct {
-	ConnectionID    contract.Optional[int64]  `json:"connectionId,omitzero" jsonschema:"destination connection from list_projects; null removes the harness, its workspace and executionConfig (backlog any agent can claim; a schedule must be paused)"`
-	WorkspaceID     contract.Optional[string] `json:"workspaceId,omitzero" jsonschema:"exact destination workspace from list_projects; null clears the pin"`
-	ExecutionConfig contract.Optional[Input]  `json:"executionConfig,omitzero" jsonschema:"replaces the stored model, options, permission and mode (list_models); null clears it (the harness defaults)"`
+	ConnectionID    contract.Optional[int64]  `json:"connectionId,omitzero" jsonschema:"destination connection from project_list; null removes the harness, its workspace and executionConfig (backlog any agent can claim; a schedule must be paused)"`
+	WorkspaceID     contract.Optional[string] `json:"workspaceId,omitzero" jsonschema:"exact destination workspace from project_list; null clears the pin"`
+	ExecutionConfig contract.Optional[Input]  `json:"executionConfig,omitzero" jsonschema:"replaces the stored model, options, permission and mode (harness_models); null clears it (the harness defaults)"`
 	ID              int64                     `json:"id"`
 	Project         *string                   `json:"project,omitempty" jsonschema:"move to project (id or title)"`
 	Title           *string                   `json:"title,omitempty"`

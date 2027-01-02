@@ -157,9 +157,9 @@ func TestTeamsRequestScopeThroughHTTPSProxy(t *testing.T) {
 			return err
 		}
 		defer s.Close()
-		out, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_projects", Arguments: map[string]any{}})
+		out, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "project_list", Arguments: map[string]any{}})
 		if err == nil && out.IsError {
-			err = fmt.Errorf("list_projects: %s", mcpText(out))
+			err = fmt.Errorf("project_list: %s", mcpText(out))
 		}
 		return err
 	}

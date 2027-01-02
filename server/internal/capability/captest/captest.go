@@ -31,23 +31,46 @@ type Env struct {
 	t *testing.T
 	// REST is a person's plain client.
 	REST   *client.Client
+	Store  *db.Store
 	Engine *engine.Engine
 	fake   *t3.Fake
 	url    string
 	mcp    *mcp.ClientSession
 }
 
+// Option changes the server New starts.
+type Option func(*options)
+
+type options struct {
+	adapter execution.Adapter
+	deps    []func(*api.Deps)
+}
+
+// WithAdapter is the T3 connection's adapter, in place of the fake T3's.
+func WithAdapter(a execution.Adapter) Option { return func(o *options) { o.adapter = a } }
+
+// WithDeps changes the REST handler's dependencies.
+func WithDeps(f func(*api.Deps)) Option {
+	return func(o *options) { o.deps = append(o.deps, f) }
+}
+
 // New starts a server on testDB.
-func New(t *testing.T, testDB *dbtest.DB) *Env {
+func New(t *testing.T, testDB *dbtest.DB, opts ...Option) *Env {
 	store := db.NewStore(testDB.Reset(t))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	kinds := harness.MustRegistry(t3.Descriptor)
 	fake := t3.NewFake()
-	eng := engine.NewWithAdapters(store, kinds, map[int64]execution.Adapter{dbtest.T3Connection: t3.NewAdapter(fake)}, log)
+	o := options{adapter: t3.NewAdapter(fake)}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	eng := engine.NewWithAdapters(store, kinds, map[int64]execution.Adapter{dbtest.T3Connection: o.adapter}, log)
 	t.Cleanup(eng.Coordinator.StopDispatches)
-	srv := httptest.NewServer(api.NewRouter(api.Deps{
-		Store: store, Engine: eng, Push: notify.New(store, "https://stage.test", log), Logger: log, Harnesses: kinds,
-	}))
+	deps := api.Deps{Store: store, Engine: eng, Push: notify.New(store, "https://stage.test", log), Logger: log, Harnesses: kinds}
+	for _, f := range o.deps {
+		f(&deps)
+	}
+	srv := httptest.NewServer(api.NewRouter(deps))
 	t.Cleanup(srv.Close)
 	rest := client.New(srv.URL)
 	st, ct := mcp.NewInMemoryTransports()
@@ -59,7 +82,7 @@ func New(t *testing.T, testDB *dbtest.DB) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	return &Env{t: t, REST: rest, Engine: eng, fake: fake, url: srv.URL, mcp: cs}
+	return &Env{t: t, REST: rest, Store: store, Engine: eng, fake: fake, url: srv.URL, mcp: cs}
 }
 
 // Workspace adds a project directory on the T3 connection and returns its
@@ -131,6 +154,16 @@ func StageJSON[Out any](e *Env, session, stdin string, args ...string) (out Out)
 		e.t.Fatalf("stage %v: %v\n%s", args, err, stdout)
 	}
 	return out
+}
+
+// SameJSON checks that a command's --json is what the tool returns.
+func (e *Env) SameJSON(tool string, args map[string]any, command ...string) {
+	e.t.Helper()
+	fromTool, _ := json.Marshal(Tool[any](e, tool, args))
+	fromCLI, _ := json.Marshal(StageJSON[any](e, "", "", command...))
+	if !bytes.Equal(fromTool, fromCLI) {
+		e.t.Errorf("stage %v --json\n%s\n%s\n%s", command, fromCLI, tool, fromTool)
+	}
 }
 
 // Command is one CLI command and what it must print.

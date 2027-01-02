@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	capharness "github.com/flexdinesh/stage/server/internal/capabilities/harness"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/harness"
@@ -23,9 +24,9 @@ type ListFlag []string
 func (l *ListFlag) String() string     { return strings.Join(*l, ",") }
 func (l *ListFlag) Set(v string) error { *l = append(*l, v); return nil }
 
-// runHarness is `stage harness [list]` and `stage harness KIND
-// status|set|run|disconnect`: the server's harnesses and their connection
-// setup, described by each harness's setup schema (GET /api/harnesses).
+// runHarness is `stage harness KIND status|set|run|disconnect`: a harness's
+// connection setup on the server, described by its setup schema (GET
+// /api/harnesses). The verbs that are not a kind are the harness capability.
 func runHarness(ctx context.Context, env Env, args []string) error {
 	return harnessCommand(ctx, env, args, false)
 }
@@ -107,7 +108,7 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 		if err != nil {
 			return err
 		}
-		return c.out(hs, func(w io.Writer) { printHarnesses(w, hs, env.CLIName()) })
+		return c.out(hs, func(w io.Writer) { capharness.PrintList(w, hs, env.CLIName()) })
 	}
 	var d client.HarnessDescriptor
 	var st client.HarnessStatus
@@ -310,30 +311,6 @@ func assignments(fs []client.SetupField, args []string) (map[string]any, error) 
 	return out, nil
 }
 
-func printHarnesses(w io.Writer, hs client.Harnesses, cli string) {
-	p := hs.Machine.Profile
-	local := "no local harness processes"
-	if p.LocalProcesses {
-		local = "local harness processes allowed"
-	}
-	fmt.Fprintf(w, "machine %s %s\n", hs.Machine.Label, Dim("("+p.Kind+"; "+local+")"))
-	for _, d := range hs.Harnesses {
-		state := ToneOK.Paint("available")
-		if !d.Available {
-			state = ToneBad.Paint("unavailable:") + " " + d.Reason
-		}
-		setup := ""
-		if d.Connectable {
-			setup = Dim("; " + cli + " harness " + d.Kind + " status")
-		}
-		placement := string(d.Sessions) + " sessions"
-		if d.LocalProcesses {
-			placement += ", requires local processes"
-		}
-		KV(w, d.Kind, "%s, %s, %s%s", d.Name, placement, state, setup)
-	}
-}
-
 // printHarnessStatus prints a registered panel for the kind (slots), else
 // the generic status from the setup schema.
 func printHarnessStatus(w io.Writer, d client.HarnessDescriptor, st client.HarnessStatus, cli string) {
@@ -342,28 +319,7 @@ func printHarnessStatus(w io.Writer, d client.HarnessDescriptor, st client.Harne
 			return
 		}
 	}
-	t := StateTone(st.State)
-	Line(w, t, "%s %s", d.Kind, t.Paint(st.State))
-	const width = 20
-	for _, f := range st.Fields {
-		label := f.ID
-		if sf, ok := field(d.Setup.Fields, f.ID); ok {
-			label = sf.Label
-		}
-		val := f.Value
-		if val == "" && f.Set {
-			val = Dim("(set)")
-		}
-		kvPad(w, width, label, "%s", val)
-	}
-	for _, a := range st.Actions {
-		if !a.Available && a.Reason != "" {
-			kvPad(w, width, a.ID, "%s %s", ToneWarn.Paint("unavailable"), Dim("("+a.Reason+")"))
-		}
-	}
-	if st.Reason != "" && !st.Connected {
-		kvPad(w, width, "error", "%s", ToneBad.Paint(st.Reason))
-	}
+	capharness.PrintStatus(w, d, st)
 }
 
 // statusPrinters are harness-specific status panels (slots_*.go); an error

@@ -15,7 +15,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machineload"
 )
 
-// Machine capacity and Auto placement (docs/api/machines.md "Capacity", ADR
+// Machine capacity and Auto placement (docs/reference/machine.md "Capacity", ADR
 // 0040).
 
 // loadedReason says why l reads busy ("": it does not).

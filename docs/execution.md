@@ -165,7 +165,7 @@ catalog row's native workspace ID and directory. It may change an
 action's availability but keeps every action `Features` declares, in
 order (`execution.ScopedActions`, checked in each adapter's tests): task
 sessions read their session actions from it.
-[Capabilities API](api/capabilities.md#get-apiconnectionsconnectionidcapabilities)
+[Capabilities API](reference/harness.md#models-and-launch-options)
 
 ### Inventory
 
@@ -1074,7 +1074,7 @@ T3 ([T3 workspace sources](#t3-workspace-sources)) adds folders, clones and
 new projects. OpenCode adds existing folders ([Adding folders](#adding-folders)).
 Codex trusts folders ([Codex adapter](#codex-adapter)). Claude Code declares
 the source `trust` ([Trust in Claude Code](#claude-code-adapter)).
-[Workspace add API](api/projects.md#add-a-workspace)
+[Workspace add API](reference/project.md#add-a-workspace)
 
 ### Folder browsing
 
@@ -1230,7 +1230,7 @@ other action. Project actions change the
 harness's project only: Stage group titles stay as they are. Stage resolves that scope, checks caller policy and schema, and
 reaches the owner through `execution.As[execution.Actor]`. The owner
 validates semantic input. `ActionRequest.confirmed` tells the owner the
-caller sent `Stage-Action-Confirmed: 1` (MCP `run_action` `confirmed`); an
+caller sent `Stage-Action-Confirmed: 1` (MCP `harness_action_run` `confirmed`); an
 owner may require it, as Claude Code's `trust` does.
 Workers advertise the `actor` trait and receive `adapter.act`.
 A lost reply leaves the outcome uncertain. Stage does not replay the action.
@@ -1298,7 +1298,7 @@ A successful session action records a redacted journal event. Dispatch runs
 outside the journal transaction, so a storage retry cannot repeat the action.
 `execution.Fact` carries display data in status, observations or action
 results. Stage filters malformed or duplicate facts and clears unsafe links.
-[Actions and facts API](api/capabilities.md#declared-actions-and-facts)
+[Actions and facts API](reference/harness.md#declared-actions-and-facts)
 
 #### Session facts
 

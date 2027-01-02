@@ -869,8 +869,8 @@ adapters and delivers batches to the main server.
 ## Worker process
 
 [Stage Worker](install.md#join-a-worker) (`server/cmd/stage-worker`) installs
-its own `stage` CLI. Use `stage worker` on the worker and `stage machine`
-on the main server. CLI and MCP agent commands on the worker reach the
+its own `stage` CLI. Use `stage worker` on the worker, and administer
+machines with `stage machine` on the main server. CLI and MCP agent commands on the worker reach the
 main server through its [agent gateway](#agent-gateway).
 
 | Command | Does |

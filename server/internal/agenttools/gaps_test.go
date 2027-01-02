@@ -200,20 +200,4 @@ func TestListFilterTools(t *testing.T) {
 	if msg := call(t, cs, "list_tasks", map[string]any{"from": "yesterday"}, nil); !strings.Contains(msg, "invalid from") {
 		t.Fatalf("bad from: %q", msg)
 	}
-
-	projects := func(archived string) agenttools.ProjectsOut {
-		t.Helper()
-		var out agenttools.ProjectsOut
-		mustCall(t, cs, "list_projects", map[string]any{"archived": archived}, &out)
-		return out
-	}
-	if out := projects("all"); len(out.Groups) != 1 {
-		t.Fatalf("archived all %+v", out.Groups)
-	}
-	if out := projects("true"); len(out.Groups) != 0 || len(out.Projects) != 0 {
-		t.Fatalf("archived true %+v", out)
-	}
-	if msg := call(t, cs, "list_projects", map[string]any{"archived": "nope"}, nil); !strings.Contains(msg, "invalid archived") {
-		t.Fatalf("bad archived: %q", msg)
-	}
 }

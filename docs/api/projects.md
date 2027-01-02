@@ -1,6 +1,8 @@
-# Projects and workspaces
+# Projects and workspaces for people
 
 Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes.
+
+What the app reads and only a person may do. The operations agents and the CLI use, destinations, [moving](../reference/project.md#move-a-workspace) and [adding](../reference/project.md#add-a-workspace) a workspace and [choosing one](../reference/project.md#task-and-schedule-workspace-selection) for a task are in [project](../reference/project.md).
 
 ## Projects
 
@@ -21,23 +23,12 @@ Workspace `facts` use the declared fact shape. Stage adds an archive fact
 when the harness archived the workspace.
 
 - `GET /api/projects?archived=false|true|all` returns `{projects: Project[], imports: [{connectionId, harness, count, at}]}`. `imports` counts, per connection, projects discovery created in the last seven days.
-- `POST /api/projects` takes only `{title}` and returns 201 Project. The trimmed title is required. The old `bindings` field returns 400. To add a workspace, preview and confirm a separate [membership edit](#logical-project-groups).
-- `GET /api/projects/:id` returns Project or 404.
-- `PATCH /api/projects/:id` takes `{title?, archived?}` and returns Project. An omitted field keeps its value; a present `title` must be nonblank.
-- Scoped agent callers get the project summary from create and update.
+- `GET /api/projects/:id` returns Project or 404. `POST /api/projects` and `PATCH /api/projects/:id` return Project and take what [project](../reference/project.md#wire-shapes) says. The old `bindings` field returns 400.
 
-Scoped agent reads return project summaries and the scoped destination
-projection. Human callers get the same projection with
-`GET /api/projects?view=destinations`. It includes `destinations`, an array
-of `{connectionId, workspaceId, title, connectionLabel, machineLabel,
-discriminator?, groupProjectId?, available, reason?}`. Use the exact
-pair of an available destination for selection. A listed workspace its harness
-will not launch in (for example, a folder not trusted in Claude Code) has
-`available: false` and `reason` in the harness's words. A short discriminator distinguishes repeated display
-labels. The projection includes eligible rows without historical bindings
-and omits paths, native IDs, evidence and discovery diagnostics. Project
-summaries include identity and aliases. Human project history retains
-recorded binding fields for provenance.
+Agents get the project summary from these routes instead, and the scoped
+destinations from the list. People get the same with
+`?view=destinations`. Human project history retains recorded binding
+fields for provenance.
 
 ### Project icons
 
@@ -78,7 +69,6 @@ See [storage](../storage.md#project-identity) for persisted values.
 | Route | Request | Result |
 | --- | --- | --- |
 | `GET /api/connections/:connectionId/workspaces` | Live refresh by default, or `?refresh=false` for a cached read | 200 `{workspaces: Workspace[], inventory: {state, refreshedAt, lastError}}`. 404 for unknown or forgotten connections. |
-| `GET /api/projects/:id/events` | Latest project identity events | 200 `{events: [{id, type, text, createdAt, createdBy, actor, cause, sourceMachineId}]}`, newest first, up to 100. `type` is `workspace_moved`, `project_merged`, `project_split` or `workspace_added`. `actor` and `cause` follow [work attribution](access.md#work-attribution); events recorded before migration 0049 have a null actor and cause. |
 
 Each `workspaceId` names the exact connection, native ID and reported
 location. It stays stable across refreshes and membership edits. A
@@ -99,53 +89,6 @@ images still requires a live capability check. Starting a pinned task returns
 recent complete refresh and `lastError` records the most recent failure
 until a refresh succeeds. Live refresh can return 409 `connection_retired`
 or `connection_unavailable`, or 502 on a harness inventory failure.
-
-### Add a workspace
-
-`POST /api/connections/:connectionId/workspaces` asks the connection's
-harness to add a workspace ([ADR 0012](../adr/0012-harness-workspace-add.md)).
-Humans and scoped agents may call it. The body is
-`{sourceId, input?, requestId, projectId?, confirmed?}`:
-
-- `sourceId` names one of the connection's `workspaceSources` from
-  [capabilities](capabilities.md#get-apiconnectionsconnectionidcapabilities). Each source is
-  `{id, label, help?, input: Field[], confirm?, availability}`, where a field
-  uses the declared action field shape and may have kind `path`.
-- `input` is an object validated against the source's fields (omitted or
-  null: `{}`).
-- `requestId` (required, at most 256 bytes) is the caller's retry key.
-  Reuse it to retry the same request.
-- `projectId` moves the added workspace into that project with the same
-  membership edit as `POST /api/project-groups/membership`.
-- `confirmed: true` is required when the source has `confirm` text.
-
-Stage checks the request before the harness sees it:
-
-| Status | When |
-| --- | --- |
-| 400 | missing `requestId` or `sourceId`, invalid input, missing confirmation, or a harness validation error |
-| 404 | unknown or forgotten connection, unknown source, or unknown `projectId` |
-| 409 | retired or unavailable connection, `workspaceAdd` or the source unavailable (`operation_unavailable` with the reason), `harness_busy` (the harness changed nothing, for example Claude Code holding its state lock; retry), or `membership_failed` |
-| 502 | harness failure, or `workspace_not_listed` when the next inventory refresh does not list the returned workspace |
-| 504 | `outcome_uncertain`: a lost worker reply, the 5-minute deadline, or the harness could not confirm |
-
-After the harness answers, Stage refreshes the connection's inventory,
-resolves the row by native ID and root, and groups it like any discovered
-workspace. 201 returns `{workspace, group: {id, title}, existing,
-message?, facts?}`. `workspace` is the destination projection
-(`connectionId`, `workspaceId`, `title`, `connectionLabel`,
-`machineLabel`, `groupProjectId?`, `available`) plus `path`
-for humans. `existing` is true when the harness already had the target.
-Agent responses omit `path`, `message` and `facts`.
-
-Each success records a `workspace_added` project event on the group with
-the actor and a `workspace_add` cause carrying `requestId` and the caller
-session. A `membership_failed` 409 means the workspace was added but not
-moved; retrying with the same `requestId` is safe. T3 adds folders, clones
-and new projects ([T3 workspace sources](../execution.md#t3-workspace-sources)).
-OpenCode adds existing folders ([source `folder`](../execution.md#adding-folders)).
-Codex trusts folders ([source `trust`](../execution.md#codex-adapter)). Claude
-Code trusts folders ([source `trust`](../execution.md#claude-code-adapter)).
 
 ### Browse folders
 
@@ -225,55 +168,13 @@ scope. Declared actions also enforce their caller policy.
   start a session in a listed member, `""` when nothing known stops it).
   These are stored catalog observations.
   Current destination eligibility comes from the destination projection.
-- Scoped agent group reads return the shared `id`, `title`,
-  `archivedAt` and `aliases`. The destination response on
-  `GET /api/projects?view=destinations` and MCP `list_projects` includes
-  these summaries in `groups`. Destination summaries and human catalog
-  rows include `groupProjectId`, the workspace's project. Destination
-  summaries omit the legacy binding's project, which a membership edit
-  leaves behind. Human catalog rows keep it as `projectId`.
-- `POST /api/project-groups/membership` lets an active member or a
-  scoped agent preview an edit with `{connectionId, workspaceId, targetProjectId}`.
-  Supply an existing project ID to group the row there. Use null to
-  separate the row into a new project. The preview names the source and
-  target (or suggested new title) and returns a `previewToken`. Repeat the
-  same request with that token to apply atomically. A 409
-  `preview_changed` includes the updated preview. A successful edit
-  returns `applied: true` and both project IDs. Agent responses omit the
-  workspace `path`, also in the 409 preview.
+- Agents get the [group summary](../reference/project.md#wire-shapes) from both.
+  Human catalog rows include `groupProjectId`, the workspace's project, and
+  keep the legacy binding's project, which a membership edit leaves behind,
+  as `projectId`.
+- `POST /api/project-groups/membership` is [Move a workspace](../reference/project.md#move-a-workspace).
+  Human answers also carry the workspace `path`.
 
 Task and schedule filters and snippet scopes use the project IDs on their
 records. Group edits operate on one catalog row at a time. Existing project
 IDs, aliases and recorded work stay addressable.
-
-## Task and schedule workspace selection
-
-Send `connectionId` and `workspaceId` from
-`GET /api/projects?view=destinations` or the connection inventory. The
-exact pair is required for immediate start and an unpaused
-schedule. A backlog task can provide `projectId` with or without
-`connectionId` for planning and omit the workspace; with neither it has no
-harness until one is chosen. With an exact pair, an optional
-`projectId` organizes the work. When omitted, Stage resolves the
-workspace's project context. Task and schedule reads return `workspaceId`
-when a pin is present.
-
-On update, omitting both selectors and keeping the same connection preserves
-the pin. For an untimed backlog task, `workspaceId: null` clears the pin.
-Send the new workspace and execution configuration when changing
-connections. `connectionId: null` removes the harness and the pin. Duplication copies the saved workspace. Each schedule fire
-uses its template's pair. A cron fire with an unavailable pin records a
-skipped run and its reason.
-
-Older clients should replace `bindingId` and project-only launch requests
-with an exact pair selected from the destination summary. A project-only
-request still translates the project's primary legacy binding on that
-connection, unless its workspace now belongs to another project's group: a
-moved workspace is never pinned through the binding it left. Use
-`stage projects ls --json` or MCP `list_projects`, then pass
-`--connection ID --workspace-id ID` in the CLI or
-`{connectionId, workspaceId}` in MCP. Capabilities take `workspaceId`
-on that connection. Review the saved repair reason and explicitly choose
-a replacement if an older saved destination is unresolved. Task detail
-retains historical workspace fields, including the frozen location on a
-claimed attempt.

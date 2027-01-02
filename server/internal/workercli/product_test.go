@@ -20,7 +20,7 @@ func TestProductCommands(t *testing.T) {
 		run             func(context.Context, []string, cli.Env) int
 		present, absent []string
 	}{
-		{"worker", workercli.Run, []string{"worker join", "worker service", "worker harness"}, []string{"serve", "db", "owner", "service", "machine", "harness"}},
+		{"worker", workercli.Run, []string{"worker join", "worker service", "worker harness"}, []string{"serve", "db", "owner", "service", "machine pair", "machine key", "machine rename", "machine rm", "machine update", "machine policy", "harness KIND"}},
 		{"stage", cli.Run, []string{"serve", "service", "machine", "harness"}, []string{"worker"}},
 	} {
 		t.Run(tc.product, func(t *testing.T) {
@@ -45,7 +45,10 @@ func TestProductCommands(t *testing.T) {
 				if strings.Contains(help, "\n  stage "+cmd+" ") {
 					t.Errorf("%s advertised in help", cmd)
 				}
-				run(2, cmd)
+				run(2, strings.Fields(cmd)...)
+				if tc.product == "worker" && !strings.Contains(stderr.String(), "requires a full Stage installation") {
+					t.Errorf("%s: %s", cmd, &stderr)
+				}
 			}
 			if got := run(0, "licenses"); got != notices.Text || got == "" {
 				t.Error("licenses must print the third-party notices")

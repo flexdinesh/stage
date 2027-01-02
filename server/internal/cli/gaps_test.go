@@ -64,7 +64,4 @@ func TestEditImagesConfigAndListFilters(t *testing.T) {
 	if rows := decode[agenttools.TasksOut](t, mustRun("task", "ls", "--to", "2999-01-01", "--completed-from", "2000-01-01", "--json")); rows.Total != 0 {
 		t.Fatalf("ls --completed-from %+v", rows)
 	}
-	if out := decode[agenttools.ProjectsOut](t, mustRun("projects", "ls", "--archived", "true", "--json")); len(out.Groups) != 0 {
-		t.Fatalf("projects ls --archived true %+v", out.Groups)
-	}
 }

@@ -53,18 +53,6 @@ func FixLine(w io.Writer, s string) {
 	fmt.Fprintf(w, "  %s %s\n", Dim("fix:"), s)
 }
 
-// kvWidth is the label column of a status block.
-const kvWidth = 11
-
-// KV prints an indented status row: a dim label padded to kvWidth, then value.
-func KV(w io.Writer, label, format string, a ...any) { kvPad(w, kvWidth, label, format, a...) }
-
-// kvPad is kv with a label column of width.
-func kvPad(w io.Writer, width int, label, format string, a ...any) {
-	pad := max(width-len(label), 0)
-	fmt.Fprintf(w, "  %s%s %s\n", Dim(label), strings.Repeat(" ", pad), fmt.Sprintf(format, a...))
-}
-
 // Step is one next-step command and why to run it.
 type Step struct{ Cmd, Why string }
 
@@ -89,18 +77,6 @@ func nextStepsOn(w io.Writer, where string, steps ...Step) {
 		}
 		fmt.Fprintf(w, "  %s%s   %s\n", CmdText(s.Cmd), strings.Repeat(" ", width-len(s.Cmd)), Dim(s.Why))
 	}
-}
-
-// StateTone is a state word's tone: live states are ok, transitional or
-// unset ones warn, broken ones bad.
-func StateTone(state string) Tone {
-	switch state {
-	case "online", "connected", "ready", "running", "active", "paired", "ok":
-		return ToneOK
-	case "offline", "revoked", "failed", "error", "unreachable", "unavailable", "rejected", "disconnected":
-		return ToneBad
-	}
-	return ToneWarn
 }
 
 // inlineCmds bolds `backticked` commands and drops the backticks; an

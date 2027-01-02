@@ -178,7 +178,7 @@ func listSome(items []string) string {
 // serverCommands are the commands that reach the server's agent API: a
 // usage error there may be a command, flag or tool this CLI lacks.
 var serverCommands = []string{
-	"context", "show", "projects", "models", "workspaces", "workspace", "action", "task", "tasks",
+	"context", "show", "task", "tasks",
 	"schedule", "schedules", "tree", "trees", "next", "sudo", "tools", "call", "mcp",
 }
 
@@ -193,6 +193,9 @@ var localCommands = []string{
 func checksNewerServer(args []string) bool {
 	if len(args) == 0 {
 		return false
+	}
+	if _, ok := capabilityOf(args); ok {
+		return true
 	}
 	return slices.Contains(serverCommands, args[0]) || !slices.Contains(localCommands, args[0])
 }

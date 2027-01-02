@@ -85,8 +85,8 @@ Normalize SSH, HTTPS, HTTP and Git network origin URLs to `host[:port]/repositor
 Select a connection and an exact workspace on it. The human catalog at
 `GET /api/connections/:connectionId/workspaces` and the scoped destination
 summary at `GET /api/projects?view=destinations` expose `workspaceId`.
-The summary is also available through `stage projects ls --json` and MCP
-`list_projects`. Use the same pair when fetching workspace capabilities
+The summary is also available through `stage project list --json` and MCP
+`project_list`. Use the same pair when fetching workspace capabilities
 and creating a task or schedule. The selector distinguishes different
 roots under the same native workspace ID. A pathless row keeps its
 connection-scoped native identity.
@@ -95,7 +95,7 @@ A new root or replacement connection can appear in the same group while
 an existing pin still names the old row. Use the repair reason to choose
 the exact workspace for future launches. The recorded launch, session,
 project and attribution stay with the original work. See
-[workspace selection](api/projects.md#task-and-schedule-workspace-selection) and
+[workspace selection](reference/project.md#task-and-schedule-workspace-selection) and
 [retired routes](api/projects.md#retired-workspace-routes).
 
 ### Eligibility

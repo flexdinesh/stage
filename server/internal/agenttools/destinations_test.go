@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	capharness "github.com/flexdinesh/stage/server/internal/capabilities/harness"
+	"github.com/flexdinesh/stage/server/internal/capabilities/project"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -37,8 +39,8 @@ func TestMCPExactDestinations(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs := connect(t, &agenttools.Ops{Client: e.client})
-	var catalog agenttools.ProjectsOut
-	mustCall(t, cs, "list_projects", nil, &catalog)
+	var catalog project.ListOut
+	mustCall(t, cs, "project_list", nil, &catalog)
 	workspace, group := map[string]string{}, map[string]int64{}
 	for _, d := range catalog.Destinations {
 		if d.ConnectionID != 7 {
@@ -53,18 +55,18 @@ func TestMCPExactDestinations(t *testing.T) {
 	if one == "" || two == "" || one == two || group["Root one"] == group["Root two"] {
 		t.Fatalf("same native ID needs distinct exact selectors and groups: %+v, %+v", workspace, group)
 	}
-	var connectionModels agenttools.ModelsOut
-	mustCall(t, cs, "list_models", map[string]any{"connectionId": 7}, &connectionModels)
+	var connectionModels capharness.ModelsOut
+	mustCall(t, cs, "harness_models", map[string]any{"connectionId": 7}, &connectionModels)
 	if connectionModels.Capabilities == nil || !slices.ContainsFunc(connectionModels.Capabilities.Models, func(m execution.Model) bool {
 		return m.ID == "remote-model"
 	}) {
 		t.Fatalf("connection-wide models: %+v", connectionModels.Capabilities)
 	}
 	for selector, want := range map[string]string{one: "one", two: "two"} {
-		var models agenttools.ModelsOut
-		mustCall(t, cs, "list_models", map[string]any{"connectionId": 7, "workspaceId": selector}, &models)
+		var models capharness.ModelsOut
+		mustCall(t, cs, "harness_models", map[string]any{"connectionId": 7, "workspaceId": selector}, &models)
 		if models.Capabilities == nil || len(models.Capabilities.Models) != 1 || models.Capabilities.Models[0].ID != want {
-			t.Fatalf("list_models for %s = %+v, want %s", selector, models.Capabilities, want)
+			t.Fatalf("harness_models for %s = %+v, want %s", selector, models.Capabilities, want)
 		}
 	}
 

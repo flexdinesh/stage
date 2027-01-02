@@ -41,7 +41,7 @@ func (s ActionScope) Validate() error {
 			return errors.New("a project action requires a positive on-connection ID")
 		}
 		if strings.TrimSpace(s.WorkspaceID) == "" {
-			return errors.New("a project action requires workspaceId from list_projects or projects ls")
+			return errors.New("a project action requires workspaceId from project_list or stage project list")
 		}
 	} else if s.OnConnectionID != nil || s.WorkspaceID != "" {
 		return errors.New("on-connection and workspaceId are only for project actions")

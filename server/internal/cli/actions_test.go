@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/flexdinesh/stage/server/internal/agenttools"
+	capharness "github.com/flexdinesh/stage/server/internal/capabilities/harness"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -115,7 +115,7 @@ func TestActionCommandsForUsers(t *testing.T) {
 			t.Fatalf("invalid command %v exited %d", args, code)
 		}
 	}
-	if code, _, stderr := h.run("", "action", "ls", "--project", "3", "--on-connection", "2"); code != 2 || !strings.Contains(stderr, "workspaceId from list_projects or projects ls") {
+	if code, _, stderr := h.run("", "action", "ls", "--project", "3", "--on-connection", "2"); code != 2 || !strings.Contains(stderr, "workspaceId from project_list or stage project list") {
 		t.Fatalf("missing project workspace: %d, %s", code, stderr)
 	}
 	if got := requests.Load(); got != 5 {
@@ -169,11 +169,16 @@ func TestActionCommandsDetectAgentsAndStageCallAlwaysUsesAgentPolicy(t *testing.
 	}
 	h.env = nil
 	code, out, stderr = h.run("", "call", "list_actions", `{"taskId":4}`)
-	if code != 0 || decode[agenttools.ActionsOut](t, out).Actions == nil {
+	if code != 0 || decode[capharness.ActionListOut](t, out).Actions == nil {
 		t.Fatalf("stage call list %d %s %s", code, out, stderr)
 	}
 	code, _, stderr = h.run("", "call", "run_action", `{"taskId":4,"actionId":"user-only"}`)
 	if code != 1 || !strings.Contains(stderr, "only to users") {
 		t.Fatalf("stage call run %d %s", code, stderr)
+	}
+	// A tool's callerSession and confirmation reach the server.
+	code, _, stderr = h.run("", "call", "harness_action_run", `{"taskId":4,"actionId":"known","confirmed":true,"callerSession":{"connectionId":7,"externalSessionId":"known"}}`)
+	if code != 1 || !strings.Contains(stderr, "only to users") {
+		t.Fatalf("stage call with a caller %d %s", code, stderr)
 	}
 }

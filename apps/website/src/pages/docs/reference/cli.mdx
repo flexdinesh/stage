@@ -8,7 +8,7 @@ showAskAi: false
 
 Run `stage help` for syntax and flags, `stage guide` for agent instructions or `stage status` to check the server. Use `--json` for scripts.
 
-Stage and [Stage Worker](/docs/guides/machines#4-add-a-worker) share the agent CLI and MCP. Run server administration and `stage machine` commands on Stage. Run `stage worker` commands on Stage Worker. Check `stage version --json` for the installed product.
+Stage and [Stage Worker](/docs/guides/machines#4-add-a-worker) share the agent CLI and MCP. Run server administration, including adding machines and setting up harnesses, on Stage. Run `stage worker` commands on Stage Worker. Check `stage version --json` for the installed product.
 
 ## Projects and workspaces
 
@@ -16,14 +16,15 @@ Stage and [Stage Worker](/docs/guides/machines#4-add-a-worker) share the agent C
 |---|---|
 | `stage context` | Show the calling session, project, task and tree. |
 | `stage show REF` | Resolve a Stage link, session link or quoted task number. |
-| `stage projects ls` | Find projects, connection IDs and workspace IDs. |
-| `stage projects add --title T` | Create an empty project. |
-| `stage projects edit ID` | Change `--title` or `--archived`. |
-| `stage models ls --connection ID` | List models and launch options. Add `--workspace-id` to narrow the list. |
-| `stage workspaces sources --connection ID` | List ways to add a workspace. |
-| `stage workspaces add --connection ID --source S` | Ask the harness to add one. Supply `--input` as JSON when needed. |
-| `stage action ls TARGET` | List harness actions on a connection, task or workspace. |
-| `stage action run ACTION_ID TARGET` | Run an action with its declared input and confirmation. |
+| `stage project list` | Find projects, connection IDs and workspace IDs. |
+| `stage project create --title T` | Create an empty project. |
+| `stage project edit ID` | Change `--title` or `--archived`. |
+| `stage project events ID` | Read its merges, splits and added workspaces. |
+| `stage project membership preview` / `set` | Move a workspace to another project. Preview first, then pass `--preview-token`. |
+| `stage project workspace sources --connection ID` | List ways to add a workspace. |
+| `stage project workspace add --connection ID --source S` | Ask the harness to add one. Supply `--input` as JSON when needed. |
+
+`stage projects` and `stage workspaces` still work.
 
 ## Tasks
 
@@ -153,7 +154,18 @@ Saved prompt text, for every project or one. Type `/` in a task prompt to insert
 
 ## Harnesses
 
-`stage harness list` shows availability. Use `stage harness KIND` with `claude`, `codex`, `opencode` or `t3` and one of these operations.
+| Command | Purpose |
+|---|---|
+| `stage harness list` / `status KIND` | Show availability, or one harness’s connection. Add `--machine ID` for another machine. |
+| `stage harness connections` | List connection IDs. |
+| `stage harness models --connection ID` | List models and launch options. Add `--workspace-id` to narrow the list. |
+| `stage harness action list TARGET` | List harness actions on a connection, task or workspace. |
+| `stage harness action run ACTION_ID TARGET` | Run an action with its declared input and confirmation. |
+| `stage harness preferences` | Show the default connection and your notifications. |
+
+`stage models` and `stage action` still work.
+
+On the server, use `stage harness KIND` with `claude`, `codex`, `opencode` or `t3` and one of these operations.
 
 | Operation | Purpose |
 |---|---|
@@ -181,8 +193,9 @@ Saved prompt text, for every project or one. Type `/` in a task prompt to insert
 
 | Command | Purpose |
 |---|---|
-| `stage capacity` | Show what each machine can take now. Use `--project P` for where a project can run. |
-| `stage machine ls` / `ping ID` | List machines or check a worker. |
+| `stage machine capacity` | Show what each machine can take now. Use `--project P` for where a project can run. |
+| `stage machine list` / `show ID` | List machines or read one. |
+| `stage machine ping ID` | Check a worker. |
 | `stage machine pair` | Issue a one-time [join link](/docs/guides/machines#4-add-a-worker). |
 | `stage machine key add` | Issue a reusable key. Limit with `--expires` or `--max-uses`. Save with `--out`. |
 | `stage machine key ls` / `rm ID` | List or revoke enrollment keys. |

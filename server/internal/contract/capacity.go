@@ -82,6 +82,6 @@ func (c Capacity) Discovery(cli string) string {
 	if len(labels) < 2 || c.Project == nil {
 		return ""
 	}
-	return fmt.Sprintf("%d machines can run %s: %s. Before you plan or start Stage tasks, see what each can take: %s capacity --project %d (get_capacity).",
+	return fmt.Sprintf("%d machines can run %s: %s. Before you plan or start Stage tasks, see what each can take: %s capacity --project %d (machine_capacity).",
 		len(labels), c.Project.Title, strings.Join(labels, ", "), cmp.Or(cli, "stage"), c.Project.ID)
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	"github.com/flexdinesh/stage/server/internal/capabilities/project"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -209,16 +210,16 @@ func TestToolList(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	want := []string{
-		"get_context", "list_projects", "list_models", "list_tasks", "get_task", "create_task", "update_task",
+		"get_context", "project_list", "harness_models", "list_tasks", "get_task", "create_task", "update_task",
 		"delete_task", "archive_task", "start_task", "stop_task", "pause_task", "resume_task", "duplicate_task",
 		"wait_task", "read_ref", "set_needs",
-		"list_actions", "run_action",
-		"get_project", "list_project_groups", "get_project_group", "list_connections",
-		"list_machines", "get_machine", "list_harnesses", "get_harness_status", "get_preferences",
-		"create_project", "update_project", "get_project_events", "preview_membership", "set_membership",
+		"harness_action_list", "harness_action_run",
+		"project_show", "project_group_list", "project_group_show", "harness_connections",
+		"machine_list", "machine_show", "harness_list", "harness_status", "harness_preferences",
+		"project_create", "project_edit", "project_events", "project_membership_preview", "project_membership_set",
 		"delete_attachment",
 		"reopen_task", "list_requests", "get_session_activity", "queued_messages",
-		"list_workspace_sources", "add_workspace",
+		"project_workspace_sources", "project_workspace_add",
 	}
 	// Every expected tool is registered once; other tools may join.
 	slices.Sort(names)
@@ -787,11 +788,11 @@ func TestHTTPHandler(t *testing.T) {
 	}
 	defer cs.Close()
 	res, err := cs.ListTools(ctx, nil)
-	if err != nil || !slices.ContainsFunc(res.Tools, func(tool *mcp.Tool) bool { return tool.Name == "list_projects" }) {
+	if err != nil || !slices.ContainsFunc(res.Tools, func(tool *mcp.Tool) bool { return tool.Name == "project_list" }) {
 		t.Fatalf("tools %v %v", res, err)
 	}
-	var out agenttools.ProjectsOut
-	mustCall(t, cs, "list_projects", nil, &out)
+	var out project.ListOut
+	mustCall(t, cs, "project_list", nil, &out)
 	if len(out.Groups) != 1 || len(out.Destinations) != 1 ||
 		out.Destinations[0].GroupProjectID == nil || *out.Destinations[0].GroupProjectID != out.Groups[0].ID {
 		t.Fatalf("project destinations %+v", out)
