@@ -19,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/capabilities/project"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -423,7 +424,7 @@ func TestLifecycleWaitTools(t *testing.T) {
 	if err := e.engine.Observe.PollActive(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	var w agenttools.WaitOut
+	var w capability.WaitOut
 	mustCall(t, cs, "wait_task", map[string]any{"id": a.ID, "timeoutSeconds": 5}, &w)
 	if !w.Reached || w.Task.State != db.StateDone {
 		t.Fatalf("wait %+v", w)

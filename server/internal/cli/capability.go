@@ -85,6 +85,7 @@ var (
 
 	printTask        = capability.PrintTask
 	printWorkDetails = capability.PrintWorkDetails
+	printQuestion    = capability.PrintQuestion
 	needLabels       = capability.NeedLabels
 )
 

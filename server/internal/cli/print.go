@@ -140,24 +140,6 @@ func printInbox(w io.Writer, in *contract.AgentInbox) {
 	printMessages(w, in.Messages)
 }
 
-// printQuestion: "question 3  answered  <question>" and its answer.
-func printQuestion(w io.Writer, q contract.AgentQuestion) {
-	status := "pending"
-	switch {
-	case q.Answer != nil:
-		status = "answered"
-	case q.CloseReason != nil:
-		status = "withdrawn (" + *q.CloseReason + ")"
-	}
-	fmt.Fprintf(w, "  question %d  %s  %s\n", q.ID, status, q.Question)
-	if len(q.Options) > 0 {
-		fmt.Fprintf(w, "    options: %s\n", strings.Join(q.Options, " | "))
-	}
-	if q.Answer != nil {
-		fmt.Fprintf(w, "    answer: %s\n", *q.Answer)
-	}
-}
-
 // printMessages: the user's messages for the agent, oldest first.
 func printMessages(w io.Writer, ms []contract.AgentMessage) {
 	for _, m := range ms {

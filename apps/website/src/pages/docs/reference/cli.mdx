@@ -59,7 +59,8 @@ Stage and [Stage Worker](/docs/guides/machines#4-add-a-worker) share the agent C
 | `stage next --claim` | Take the oldest ready task and read its brief. |
 | `stage task claim ID` | Take one task. Claims are exclusive unless shared with `--shared`. |
 | `stage task attach ID` | Identify another session working on a claimed task. |
-| `stage task ask ID --question TEXT` | Stage records questions and answers. [Never ask for secrets](/docs/guides/agents#hand-it-a-task). Repeat `--option` for choices. Use `--wait` for the answer. |
+| `stage ask user --question TEXT` | Ask about the task the session works, or `--task ID`. Repeat `--option` for choices. Stage records questions and answers. [Never ask for secrets](/docs/guides/agents#hand-it-a-task). |
+| `stage ask wait QUESTION_ID` | Wait for the answer and print it. |
 | `stage task complete ID --summary TEXT` | Report the result. Add `--no-complete` to leave it for review. |
 | `stage task close ID --reason TEXT` | End work without releasing dependents. |
 | `stage task fail ID --reason TEXT` | Record a failure. |

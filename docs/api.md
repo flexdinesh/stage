@@ -22,7 +22,8 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [sessions.md](api/sessions.md) | A task's session: requests, messages, queue, activity, past attempts |
 | [completion.md](api/completion.md) | Accepting, completing, closing and reopening work; what a dependent task receives |
 | [tree.md](reference/tree.md) | Tree routes, targets, needs, `runBy` and readiness rules, with the CLI and MCP tools |
-| [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, agent questions, review policy, discarding a run |
+| [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, review policy, discarding a run |
+| [ask.md](reference/ask.md) | Questions an agent asks the user, their answers and `agentInbox`, with the CLI and MCP tools |
 | [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles, `GET /api/refs/resolve` |
 | [schedule.md](reference/schedule.md) | Schedule routes, preview, fire rules, with the CLI and MCP tools |
 | [note.md](reference/note.md) | `/api/notes`, with its CLI and MCP tools |
@@ -114,7 +115,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | Elevated commands | [exec.md](reference/exec.md) | [Agent routes](reference/exec.md#agent-routes), [person routes](reference/exec.md#person-routes) |
 | Journals | [journal.md](reference/journal.md) |  |
 | Trees | [tree.md](reference/tree.md) |  |
-| Agent-run tasks | [agent-run.md](api/agent-run.md#agent-run-tasks) | Ready work, Claim brief, Pickup brief, Tree brief, Agent questions, Reporters and claim sessions, Review policy, Takeover and observation |
+| Agent-run tasks | [agent-run.md](api/agent-run.md#agent-run-tasks) | Ready work, Claim brief, Pickup brief, Tree brief, [Agent questions](reference/ask.md), Reporters and claim sessions, Review policy, Takeover and observation |
 | Schedules | [schedule.md](reference/schedule.md) | Schedule rules |
 | Images | [tasks.md](api/tasks.md#images) |  |
 | Explicit session lookup | [connections.md](api/connections.md#explicit-session-lookup) |  |
