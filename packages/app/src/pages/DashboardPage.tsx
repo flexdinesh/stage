@@ -115,9 +115,11 @@ function Dashboard() {
   const recent = useTasks({ completedFrom: recentFrom, ...scope.query });
   const trees = useTrees(scope.query);
   const dueSchedules = useSchedules({ dueWithin: "24h", ...scope.query });
-  // Manual steps agents left on tasks; other notes stay on the Notes page.
-  const notes = useNotes({ unticked: true, ...scope.query });
-  const stepNotes = (notes.data?.notes ?? []).filter((n) => n.taskId !== null);
+  // Manual steps agents left on tasks; other notes stay on the Notes page. Read for every project: folding the section
+  // under one project also records the others' steps.
+  const notes = useNotes({ unticked: true });
+  const allStepNotes = (notes.data?.notes ?? []).filter((n) => n.taskId !== null);
+  const stepNotes = allStepNotes.filter((n) => scope.projectId === null || n.projectId === scope.projectId);
   const steps = stepNotes.reduce((sum, n) => sum + n.unticked, 0);
   const fold = useGroupFold(FOLD_KEY);
   const { lingering } = useCompletionLinger();
@@ -236,7 +238,7 @@ function Dashboard() {
         <div className="panel-stack">
           {/* Steps for you sits under Needs input, or leads when nothing does. */}
           {groups.filter((g) => g.key === "needs").map(panel)}
-          <StepsForYou notes={stepNotes} />
+          <StepsForYou notes={stepNotes} all={allStepNotes} />
           {groups.filter((g) => g.key !== "needs").map(panel)}
         </div>
         <InFlight cells={inFlight(true)} />

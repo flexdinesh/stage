@@ -122,10 +122,10 @@ export function GroupPanel({
   actions,
   children,
 }: {
-  info: GroupMeta;
+  info: Pick<GroupMeta, "title" | "tone" | "live" | "halted" | "waits">;
   count: number;
   /** Extra mono meta after the count. */
-  meta?: string | undefined;
+  meta?: ReactNode;
   collapsed?: boolean;
   onToggle?: (() => void) | undefined;
   actions?: ReactNode;
@@ -160,7 +160,7 @@ export function GroupPanel({
       meta={
         <span className="tabular">
           {count}
-          {meta === undefined ? null : ` · ${meta}`}
+          {meta === undefined ? null : <> · {meta}</>}
         </span>
       }
       {...(collapsed || actions === undefined ? {} : { actions })}
