@@ -297,7 +297,7 @@ func runTarget(ctx context.Context, c *capability.Command, parseID func() (int64
 	if c.Given("machine") && strings.EqualFold(strings.TrimSpace(machine), "auto") {
 		a.AutoMachine = new(true)
 	} else if c.Given("machine") {
-		m, err := targetMachine(ctx, c.API(), machine)
+		m, err := c.API().MachineID(ctx, c.Flags.Name(), machine)
 		if err != nil {
 			return err
 		}
@@ -311,31 +311,6 @@ func runTarget(ctx context.Context, c *capability.Command, parseID func() (int64
 		return err
 	}
 	return c.Out(res, func(w io.Writer) { printTarget(w, res) })
-}
-
-// targetMachine resolves a --machine value: an id, else a label.
-func targetMachine(ctx context.Context, api *capability.API, v string) (int64, error) {
-	v = strings.TrimSpace(v)
-	if id, err := capability.ParseID(v); err == nil {
-		return id, nil
-	}
-	machines, err := api.Client.Machines(ctx)
-	if err != nil {
-		return 0, err
-	}
-	var found []int64
-	for _, m := range machines {
-		if strings.EqualFold(m.Label, v) {
-			found = append(found, m.ID)
-		}
-	}
-	switch len(found) {
-	case 1:
-		return found[0], nil
-	case 0:
-		return 0, capability.Usagef("tree target: no machine %q (stage machine list)", v)
-	}
-	return 0, capability.Usagef("tree target: %d machines are labeled %q: pass its id", len(found), v)
 }
 
 func printRows(w io.Writer, res ListOut) {

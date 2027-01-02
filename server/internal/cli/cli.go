@@ -331,7 +331,7 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
   stage show REF                      the task, tree, schedule, note, project, journal entry or
                                       session a stage link, harness session link or #TASK_ID names
   stage next [--claim] [flags]        short for stage task next, with --claim stage task claim next
-  stage sudo [--as-me] [--reason TEXT] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
+  stage sudo [--as-me] [--machine ID|LABEL] [--reason TEXT] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
                                       short for stage exec run --root (--as-me: without --root)
   stage sudo status ID [--wait DUR]   short for stage exec status
 `

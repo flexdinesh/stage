@@ -19,12 +19,15 @@ type Status struct {
 	// State is pending (waits for the user's approval), running, asking
 	// (waits for the user's reply), succeeded, failed, denied, expired,
 	// stopped or lost.
-	State    string    `json:"state"`
-	Command  string    `json:"command"`
-	ExitCode *int      `json:"exitCode,omitempty"`
-	Output   string    `json:"output"`
-	Expires  time.Time `json:"expires"`
-	Message  string    `json:"message"`
+	State string `json:"state"`
+	// Where it runs.
+	MachineID    int64     `json:"machineId"`
+	MachineLabel string    `json:"machineLabel"`
+	Command      string    `json:"command"`
+	ExitCode     *int      `json:"exitCode,omitempty"`
+	Output       string    `json:"output"`
+	Expires      time.Time `json:"expires"`
+	Message      string    `json:"message"`
 }
 
 // Ended: the state no longer changes.
@@ -44,13 +47,14 @@ type View struct {
 	// question and output are left out.
 	Private bool `json:"private,omitempty"`
 	// By is whose command it is, in a machine's list on a shared server.
-	By        *db.ElevatedPerson `json:"by,omitempty"`
-	MachineID int64              `json:"machineId"`
-	Command   string             `json:"command"`
-	Root      bool               `json:"root"`
-	User      string             `json:"user"`
-	Dir       string             `json:"dir"`
-	Reason    string             `json:"reason"`
+	By           *db.ElevatedPerson `json:"by,omitempty"`
+	MachineID    int64              `json:"machineId"`
+	MachineLabel string             `json:"machineLabel"`
+	Command      string             `json:"command"`
+	Root         bool               `json:"root"`
+	User         string             `json:"user"`
+	Dir          string             `json:"dir"`
+	Reason       string             `json:"reason"`
 	// State is the agent's Status.State, and screen.
 	State string `json:"state"`
 	// Rejected: the last password was wrong and nothing ran.
@@ -69,7 +73,7 @@ type View struct {
 }
 
 func (s *Service) viewOf(e db.Elevated) View {
-	v := View{ID: e.ID, TaskID: e.TaskID, MachineID: e.MachineID, Command: Display(e), Root: e.Root, User: e.User, Dir: visible(e.Dir), Reason: e.Reason,
+	v := View{ID: e.ID, TaskID: e.TaskID, MachineID: e.MachineID, MachineLabel: e.MachineLabel, Command: Display(e), Root: e.Root, User: e.User, Dir: visible(e.Dir), Reason: e.Reason,
 		State: e.State, Overtime: e.Overtime, ExitCode: e.ExitCode, CreatedAt: e.Created, ExpiresAt: e.Expires, StartedAt: e.Started, EndedAt: e.Ended}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -119,13 +123,6 @@ func (s *Service) views(es []db.Elevated) []View {
 // may answer them.
 func (s *Service) ForTask(ctx context.Context, task int64) ([]View, error) {
 	run, err := s.Store.ElevatedRun(ctx, task, db.LiveInteract)
-	if err != nil {
-		return nil, err
-	}
-	access, err := s.Store.ElevatedAccess(ctx, run.MachineID)
-	if err == nil && !access.Use {
-		err = db.ErrSessionUnavailable
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +194,7 @@ func (s *Service) Await(ctx context.Context, caller db.CallerSession, id string,
 
 func (s *Service) status(e db.Elevated) Status {
 	v := s.viewOf(e)
-	st := Status{ID: v.ID, State: v.State, Command: v.Command, ExitCode: v.ExitCode, Output: v.Output, Expires: v.ExpiresAt}
+	st := Status{ID: v.ID, State: v.State, MachineID: v.MachineID, MachineLabel: v.MachineLabel, Command: v.Command, ExitCode: v.ExitCode, Output: v.Output, Expires: v.ExpiresAt}
 	if st.State == string(elevate.Screen) {
 		st.State = "asking"
 	}
@@ -245,7 +242,7 @@ func (s *Service) message(e db.Elevated, access bool) string {
 	if !access {
 		st = withheld(st)
 	}
-	text := fmt.Sprintf("Stage: the command you asked for has ended.\n\n%s\n\n%s", indent(st.Command), st.Message)
+	text := fmt.Sprintf("Stage: the command you asked for on %s has ended.\n\n%s\n\n%s", strings.TrimSpace(fmt.Sprintf("%s (machine %d)", visible(st.MachineLabel), st.MachineID)), indent(st.Command), st.Message)
 	out := strings.TrimSpace(st.Output)
 	if out == "" {
 		return text

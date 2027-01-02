@@ -12,7 +12,10 @@ import (
 
 // ElevatedRequest asks the user to run one exact command (ADR 0048).
 type ElevatedRequest struct {
-	RequestID string   `json:"requestId"`
+	RequestID string `json:"requestId"`
+	// MachineID is where it runs (nil: the session's machine). Left out then,
+	// and refused by a server that does not know it.
+	MachineID *int64   `json:"machineId,omitempty"`
 	Command   []string `json:"command"`
 	Root      bool     `json:"root"`
 	Dir       string   `json:"dir"`
@@ -21,13 +24,16 @@ type ElevatedRequest struct {
 
 // ElevatedStatus is where it stands. Output is the end of what it printed.
 type ElevatedStatus struct {
-	ID       string    `json:"id"`
-	State    string    `json:"state"`
-	Command  string    `json:"command"`
-	ExitCode *int      `json:"exitCode,omitempty"`
-	Output   string    `json:"output"`
-	Expires  time.Time `json:"expires"`
-	Message  string    `json:"message"`
+	ID    string `json:"id"`
+	State string `json:"state"`
+	// Where it runs.
+	MachineID    int64     `json:"machineId"`
+	MachineLabel string    `json:"machineLabel"`
+	Command      string    `json:"command"`
+	ExitCode     *int      `json:"exitCode,omitempty"`
+	Output       string    `json:"output"`
+	Expires      time.Time `json:"expires"`
+	Message      string    `json:"message"`
 }
 
 // Ended: the state no longer changes.

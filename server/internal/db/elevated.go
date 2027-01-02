@@ -36,8 +36,11 @@ const (
 const keepElevated = 90 * 24 * time.Hour
 
 var (
-	ErrElevatedOff      = &ConflictError{Code: "elevated_off", Msg: "Commands are off for this machine. Turn them on in its settings."}
-	ErrElevatedBusy     = &ConflictError{Code: "elevated_busy", Msg: "This run already has a command waiting or running."}
+	ErrElevatedOff  = &ConflictError{Code: "elevated_off", Msg: "Commands are off for this machine. Turn them on in its settings."}
+	ErrElevatedBusy = &ConflictError{Code: "elevated_busy", Msg: "This run already has a command waiting or running."}
+	// ErrElevatedMachine is one answer for a machine that does not exist and
+	// one the run's account may not use, so it reveals neither.
+	ErrElevatedMachine  = &UnavailableError{Code: "machine_unavailable", Msg: "There is no such machine that this run's account can use."}
 	ErrElevatedConflict = &ConflictError{Code: "elevated_conflict", Msg: "This command changed or was already answered."}
 	ErrElevatedAccess   = &ConflictError{Code: "elevated_unavailable", Msg: "This run's account cannot run commands on this machine. Its owner can share the whole machine with them."}
 )
@@ -54,7 +57,8 @@ func (s *Store) SetMachineElevated(ctx context.Context, id int64, policy string)
 	return err
 }
 
-// ElevatedRun is the task run a command belongs to and its machine.
+// ElevatedRun is the task run a command belongs to. MachineID is where its
+// session is, which a command may name another than.
 type ElevatedRun struct {
 	TaskID    int64
 	Attempt   int
@@ -197,7 +201,7 @@ func authorizeElevated(ctx context.Context, tx store.Tx, e Elevated) error {
 	if e.TaskID != nil {
 		run, err := elevatedRun(ctx, tx, *e.TaskID, LiveInteract)
 		var forbidden *ForbiddenError
-		if errors.Is(err, ErrNotFound) || errors.As(err, &forbidden) || err == nil && (run.Attempt != e.Attempt || run.MachineID != e.MachineID) {
+		if errors.Is(err, ErrNotFound) || errors.As(err, &forbidden) || err == nil && run.Attempt != e.Attempt {
 			return ErrSessionUnavailable
 		}
 		if err != nil {
@@ -227,6 +231,7 @@ func (s *Store) AddElevated(ctx context.Context, e Elevated) (Elevated, error) {
 		if ms[0].Elevated == ElevatedOff {
 			return e, ErrElevatedOff
 		}
+		e.MachineLabel = ms[0].Label
 		repo := tx.ElevatedCommands()
 		if e.TaskID != nil {
 			if err := tx.Tasks().Lock(ctx, *e.TaskID); err != nil {
@@ -274,10 +279,28 @@ func (s *Store) ElevatedCommand(ctx context.Context, id string) (Elevated, error
 	return read(ctx, s, func(tx store.Tx) (Elevated, error) { return tx.ElevatedCommands().Get(ctx, id) })
 }
 
-// ElevatedForRun are a run's commands, newest first.
+// ElevatedForRun are a run's commands, newest first, on the machines ctx's
+// viewer may use.
 func (s *Store) ElevatedForRun(ctx context.Context, r ElevatedRun) ([]Elevated, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Elevated, error) {
-		return tx.ElevatedCommands().ForAttempt(ctx, r.TaskID, r.Attempt)
+		es, err := tx.ElevatedCommands().ForAttempt(ctx, r.TaskID, r.Attempt)
+		if err != nil {
+			return nil, err
+		}
+		may, out := map[int64]bool{}, []Elevated{}
+		for _, e := range es {
+			if _, known := may[e.MachineID]; !known {
+				access, err := elevatedAccess(ctx, tx, e.MachineID)
+				if err != nil {
+					return nil, err
+				}
+				may[e.MachineID] = access.Use
+			}
+			if may[e.MachineID] {
+				out = append(out, e)
+			}
+		}
+		return out, nil
 	})
 }
 

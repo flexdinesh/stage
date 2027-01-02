@@ -183,11 +183,13 @@ func TestElevatedAccessRevoked(t *testing.T) {
 		{method: "POST", path: decision(pending), body: allow},
 		{method: "POST", path: "/api/elevated/" + typed.ID + "/reply", body: `{"text":"y","hidden":false}`},
 		{method: "POST", path: "/api/elevated/" + id + "/stop"},
-		{method: "GET", path: fmt.Sprintf("/api/tasks/%d/elevated", task)},
 		{method: "GET", path: machineCommands},
 	} {
 		r.cookie = c.bob
 		c.runsEnv.do(t, r, 404, nil)
+	}
+	if got := c.runsEnv.do(t, call{method: "GET", path: fmt.Sprintf("/api/tasks/%d/elevated", task), cookie: c.bob}, 200, nil); fmt.Sprint(got["commands"]) != "[]" {
+		t.Errorf("their task still lists %v", got["commands"])
 	}
 	c.request(t, waiting, 409, "id")
 	running.method, running.path = "GET", "/api/elevated/"+id
@@ -207,4 +209,83 @@ func TestElevatedAccessRevoked(t *testing.T) {
 	c.service.Sweep(time.Now())
 	c.reaches(t, id, "stopped")
 	c.reaches(t, typed.ID, "stopped")
+}
+
+// A run's command on another machine: one its account may not use answers
+// like one that does not exist, an approval starts it there and nowhere else,
+// and losing that machine ends it while the run goes on.
+func TestElevatedOtherMachine(t *testing.T) {
+	c := newSharedCommands(t)
+	task, agent := c.launch(t, c.bob, "Bob's", "")
+	agent.method, agent.path = "POST", "/api/elevated"
+	requestID := uuid.NewString()
+	ask := func(want int, requestID string, machine int64) map[string]any {
+		t.Helper()
+		agent.body = fmt.Sprintf(`{"requestId":%q,"machineId":%d,"command":["sleep","300"],"root":false,"dir":"/","reason":"because"}`, requestID, machine)
+		return c.runsEnv.do(t, agent, want, nil)
+	}
+	grants := fmt.Sprintf("/api/machines/%d/grants", c.machine)
+	bob := fmt.Sprintf(`{"subject":{"kind":"member","userId":%d}}`, c.bobID)
+	absent := fmt.Sprint(ask(404, requestID, 999_999))
+	if got := fmt.Sprint(ask(404, requestID, 0)); got != absent {
+		t.Errorf("machine 0: %s, want %s", got, absent)
+	}
+	if got := fmt.Sprint(ask(404, requestID, c.machine)); got != absent {
+		t.Errorf("a machine of someone else: %s, want %s", got, absent)
+	}
+	c.runsEnv.do(t, call{method: "PUT", path: fmt.Sprintf("/api/connections/%d/grants", c.c1), body: bob, cookie: c.alice}, 201, nil)
+	if got := fmt.Sprint(ask(404, requestID, c.machine)); got != absent {
+		t.Errorf("a connection grant: %s, want %s", got, absent)
+	}
+	var grant struct{ ID int64 }
+	c.runsEnv.do(t, call{method: "PUT", path: grants, body: bob, cookie: c.alice}, 201, &grant)
+
+	settings := fmt.Sprintf("/api/machines/%d", c.machine)
+	c.runsEnv.do(t, call{method: "PATCH", path: settings, body: `{"elevated":"off"}`, cookie: c.alice}, 200, nil)
+	if got := ask(409, requestID, c.machine); got["code"] != "elevated_off" || !strings.HasPrefix(fmt.Sprint(got["error"]), "alice-laptop: ") {
+		t.Errorf("turned off there: %v", got)
+	}
+	c.runsEnv.do(t, call{method: "PATCH", path: settings, body: `{"elevated":"ask"}`, cookie: c.alice}, 200, nil)
+	got := ask(200, requestID, c.machine)
+	if got["machineId"] != float64(c.machine) || got["machineLabel"] != "alice-laptop" {
+		t.Fatalf("asked: %v", got)
+	}
+	id := fmt.Sprint(got["id"])
+	if again := ask(200, requestID, c.machine); again["id"] != id {
+		t.Errorf("an identical retry: %v", again)
+	}
+	if got := ask(409, requestID, db.LocalMachine); got["code"] != "elevated_conflict" {
+		t.Errorf("the retry on another machine: %v", got)
+	}
+	if got := ask(409, uuid.NewString(), db.LocalMachine); got["code"] != "elevated_busy" {
+		t.Errorf("a second command of the run: %v", got)
+	}
+
+	c.runsEnv.do(t, call{method: "POST", path: decision(id), body: allow, cookie: c.alice}, 404, nil)
+	c.runsEnv.do(t, call{method: "POST", path: decision(id), body: allow, cookie: c.bob}, 200, nil)
+	c.mu.Lock()
+	opened := fmt.Sprint(c.opened)
+	c.mu.Unlock()
+	if opened != fmt.Sprintf("[%d]", c.machine) {
+		t.Fatalf("approved for machine %d, started on %s", c.machine, opened)
+	}
+	if n := len(c.listed(t, c.alice)); n != 0 {
+		t.Errorf("the run's own machine lists %d commands", n)
+	}
+	c.service.Sweep(time.Now())
+	c.runsEnv.do(t, call{method: "DELETE", path: fmt.Sprintf("%s/%d", grants, grant.ID), cookie: c.alice}, 200, nil)
+	c.service.Sweep(time.Now())
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		e, err := c.runsEnv.store.ElevatedCommand(t.Context(), id)
+		if err != nil || time.Now().After(end) {
+			t.Fatal("still running after the grant ended", err)
+		}
+		if e.State == db.ElevatedStopped {
+			break
+		}
+	}
+	if got := c.runsEnv.do(t, call{method: "GET", path: fmt.Sprintf("/api/tasks/%d", task), cookie: c.bob}, 200, nil); got["state"] != "running" {
+		t.Errorf("the run is %v", got["state"])
+	}
+	c.request(t, agent, 200, "id") // and may ask on its own machine
 }

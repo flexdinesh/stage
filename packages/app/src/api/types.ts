@@ -729,7 +729,10 @@ export interface ElevatedCommand {
   private?: boolean;
   /** In a machine's list on a shared server: whose it is. */
   by?: { userId: number; displayName: string };
+  /** Where it runs, which may be another machine than its task's. */
   machineId: number;
+  /** That machine's name. Older servers omit it. */
+  machineLabel?: string;
   /** As shown for review: each argument quoted, `sudo …` for root. */
   command: string;
   root: boolean;

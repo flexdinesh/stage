@@ -216,7 +216,9 @@ func (s *Service) announce(e db.Elevated) {
 // Request is a command to run.
 type Request struct {
 	// RequestID makes a retry return the first request.
-	RequestID string   `json:"requestId"`
+	RequestID string `json:"requestId"`
+	// MachineID is where it runs (nil: the session's machine).
+	MachineID *int64   `json:"machineId"`
 	Command   []string `json:"command"`
 	Root      bool     `json:"root"`
 	Dir       string   `json:"dir"`
@@ -282,10 +284,8 @@ func (s *Service) Ask(ctx context.Context, caller db.CallerSession, in Request) 
 	if err != nil {
 		return Status{}, err
 	}
-	if access, err := s.Store.ElevatedAccess(ctx, run.MachineID); err != nil || !access.Use {
-		if err == nil {
-			err = db.ErrElevatedAccess // nobody could approve it
-		}
+	machine, err := s.target(ctx, run, in.MachineID)
+	if err != nil {
 		return Status{}, err
 	}
 	task := caller.TaskID
@@ -295,14 +295,47 @@ func (s *Service) Ask(ctx context.Context, caller db.CallerSession, in Request) 
 	if _, err := uuid.Parse(in.RequestID); err != nil {
 		return Status{}, db.Invalid("requestId must be a UUID")
 	}
-	e, added, err := s.add(ctx, db.Elevated{TaskID: &task, Attempt: run.Attempt, MachineID: run.MachineID}, in)
+	e, added, err := s.add(ctx, db.Elevated{TaskID: &task, Attempt: run.Attempt, MachineID: machine.ID, MachineLabel: machine.Label}, in)
 	if err != nil {
-		return Status{}, err
+		return Status{}, onMachine(e, err)
 	}
 	if added {
 		s.announce(e)
 	}
 	return s.status(e), nil
+}
+
+// target is the machine a run's command goes to: the one it names, else the
+// run's own. Only one its account may use, since nobody could approve it
+// elsewhere.
+func (s *Service) target(ctx context.Context, run db.ElevatedRun, named *int64) (db.MachineInfo, error) {
+	id, refused := run.MachineID, error(db.ErrElevatedAccess)
+	if named != nil {
+		if id, refused = *named, db.ErrElevatedMachine; id < 1 {
+			return db.MachineInfo{}, refused
+		}
+	}
+	access, err := s.Store.ElevatedAccess(ctx, id)
+	if err != nil {
+		return db.MachineInfo{}, err
+	}
+	if !access.Use {
+		return db.MachineInfo{}, refused
+	}
+	m, err := s.Store.GetMachineInfo(ctx, id)
+	if errors.Is(err, db.ErrNotFound) {
+		err = refused
+	}
+	return m, err
+}
+
+// onMachine names e's machine in a refusal: the run may use several.
+func onMachine(e db.Elevated, err error) error {
+	var ce *db.ConflictError
+	if e.TaskID == nil || e.MachineLabel == "" || !errors.As(err, &ce) || ce.Code != "elevated_unavailable" && ce.Code != db.ErrElevatedOff.Code {
+		return err
+	}
+	return &db.ConflictError{Code: ce.Code, Msg: e.MachineLabel + ": " + ce.Msg}
 }
 
 func (s *Service) add(ctx context.Context, e db.Elevated, in Request) (db.Elevated, bool, error) {
@@ -393,7 +426,7 @@ func (s *Service) Decide(ctx context.Context, id string, allow bool, password []
 		err = s.end(e, db.ElevatedDenied)
 	}
 	if err != nil {
-		return View{}, err
+		return View{}, onMachine(e, err)
 	}
 	return s.view(ctx, id)
 }
@@ -471,7 +504,7 @@ func (s *Service) Reply(ctx context.Context, id string, text []byte, hidden bool
 	st := s.entry(e).status
 	s.mu.Unlock()
 	if len(st.Key) == 0 {
-		return View{}, unavailable("The machine has not answered yet. Try again.")
+		return View{}, onMachine(e, unavailable("The machine has not answered yet. Try again."))
 	}
 	ctx, cancel := context.WithTimeout(ctx, hostTimeout)
 	defer cancel()
@@ -480,7 +513,7 @@ func (s *Service) Reply(ctx context.Context, id string, text []byte, hidden bool
 		err = h.Send(ctx, in)
 	}
 	if err != nil {
-		return View{}, hostError(err)
+		return View{}, onMachine(e, hostError(err))
 	}
 	s.update(e, func(l *live) {
 		l.status.Seq = max(l.status.Seq, st.Seq+1)
@@ -509,7 +542,7 @@ func (s *Service) Stop(ctx context.Context, id string) (View, error) {
 	ctx, cancel := context.WithTimeout(ctx, hostTimeout)
 	defer cancel()
 	if err := h.Stop(ctx, e.RunID); err != nil {
-		return View{}, hostError(err)
+		return View{}, onMachine(e, hostError(err))
 	}
 	if e, err = s.Store.ElevatedCommand(ctx, id); err != nil {
 		return View{}, err
@@ -524,7 +557,7 @@ func (s *Service) running(e db.Elevated) (elevate.Host, error) {
 	}
 	h, ok := s.Host(e.MachineID)
 	if !ok {
-		return nil, hostError(workerchan.ErrOffline)
+		return nil, onMachine(e, hostError(workerchan.ErrOffline))
 	}
 	return h, nil
 }
