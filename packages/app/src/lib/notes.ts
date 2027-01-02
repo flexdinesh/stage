@@ -22,6 +22,50 @@ export const allTicked = (n: Ticks): boolean => n.items.length > 0 && n.unticked
 /** The first open step's text, or null. */
 export const nextStep = (n: Pick<NoteSummary, "items">): string | null => n.items.find((it) => !it.done)?.text ?? null;
 
+/**
+ * The Dashboard's Steps for you fold, kept per device. Steps never block work, so new ones are counted in the folded
+ * header instead of reopening it (as a new question reopens Needs input).
+ */
+export interface StepsFold {
+  folded: boolean;
+  /** Folded: how many items each note had then, by note id. */
+  seen: Readonly<Record<string, number>>;
+  /** Open: the steps each note had gained when it was opened, by note id. */
+  fresh: Readonly<Record<string, number>>;
+}
+
+export const DEFAULT_STEPS_FOLD: StepsFold = { folded: false, seen: {}, fresh: {} };
+
+const counts = (v: unknown): Record<string, number> =>
+  typeof v !== "object" || v === null ? {} : Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === "number"));
+
+/** Reads a stored fold; missing or malformed storage reads as open. */
+export function parseStepsFold(raw: string | null): StepsFold {
+  if (raw === null) return DEFAULT_STEPS_FOLD;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return DEFAULT_STEPS_FOLD;
+  }
+  if (typeof v !== "object" || v === null || !("folded" in v) || typeof v.folded !== "boolean") return DEFAULT_STEPS_FOLD;
+  return { folded: v.folded, seen: counts("seen" in v ? v.seen : null), fresh: counts("fresh" in v ? v.fresh : null) };
+}
+
+type StepsNote = Ticks & Pick<NoteSummary, "id">;
+
+/** Open steps a note gained while the section was folded. A note first listed since counts whole. */
+export function newSteps(fold: StepsFold, n: StepsNote): number {
+  const gained = fold.folded ? n.items.length - (fold.seen[n.id] ?? 0) : (fold.fresh[n.id] ?? 0);
+  return Math.min(Math.max(gained, 0), n.unticked);
+}
+
+/** Folds or opens the section. `notes` is every project's, so a fold made under one project covers the rest. */
+export function toggleStepsFold(fold: StepsFold, notes: readonly StepsNote[]): StepsFold {
+  const byId = (count: (n: StepsNote) => number) => Object.fromEntries(notes.map((n) => [n.id, count(n)]));
+  return fold.folded ? { folded: false, seen: {}, fresh: byId((n) => newSteps(fold, n)) } : { folded: true, seen: byId((n) => n.items.length), fresh: {} };
+}
+
 /** The first line of a note's text without its block markers, or null. */
 export function firstLine(body: string): string | null {
   for (const line of body.split("\n")) {

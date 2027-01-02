@@ -7,7 +7,7 @@ import { Link, useBlocker, useNavigate } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { keys, useNote, useNoteWrite, useProjects, useTasks, useTickNote } from "../api/queries.ts";
 import type { Note, NoteSummary, Visibility } from "../api/types.ts";
-import { allTicked, continueList, firstLine, makeChecklistItem, nextStep, noteMarkdown, noteProgress, type TextEdit } from "../lib/notes.ts";
+import { allTicked, continueList, firstLine, makeChecklistItem, newSteps, nextStep, noteMarkdown, noteProgress, parseStepsFold, toggleStepsFold, type TextEdit } from "../lib/notes.ts";
 import { paletteHits } from "../lib/palette.ts";
 import { PRIVATE_TITLE, VISIBILITY_LABELS, createVisibility, privateWord, visibilityHint } from "../lib/visibility.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
@@ -17,6 +17,7 @@ import { ProjectLabel } from "./ProjectLabel.tsx";
 import { ProjectCombobox } from "./ProjectSelect.tsx";
 import { CopyLinkItem, subjectLinks } from "./StageLinks.tsx";
 import { TaskFormModal } from "./TaskForm.tsx";
+import { GroupPanel } from "./TaskGroups.tsx";
 import {
   Alert, Button, Checkbox, Chip, Combobox, ConfirmDialog, DisclosureButton, EmptyState, ErrorText, Field, FieldGroup, IconButton, Input, Menu, MenuItem, MenuSeparator, Panel,
   PhoneActionBar, PhoneMenuItem, PhonePageMenu, RelTime, RowList, Segmented, Skeleton, SkeletonBar, TextLink, Textarea, activeRowClass, copyStatusText, cx,
@@ -432,14 +433,18 @@ function useNoteFolds(notes: readonly NoteSummary[]) {
       if (!next.delete(id)) next.add(id);
       return next;
     }),
+    close: () => setOpen(new Set()),
     foldAll: notes.length < 2 ? null : (
       <Button variant="ghost" small onClick={() => setOpen(new Set(allOpen ? [] : notes.map((n) => n.id)))}>{allOpen ? "Collapse all" : "Expand all"}</Button>
     ),
   };
 }
 
+/** Steps added since the Dashboard's section was folded. */
+const NewSteps = ({ count }: { count: number }) => <span className="text-fg">{count} new</span>;
+
 /** A note that opens in place. Folded: its title, what is left and one line of `preview`. The body stays mounted, so a tick on its way survives a fold. */
-function NoteFold({ note, open, onToggle, preview, children }: { note: NoteSummary; open: boolean; onToggle: () => void; preview: ReactNode; children: ReactNode }) {
+function NoteFold({ note, fresh = 0, open, onToggle, preview, children }: { note: NoteSummary; fresh?: number; open: boolean; onToggle: () => void; preview: ReactNode; children: ReactNode }) {
   const bodyId = useId();
   return (
     <li className={rowRuleClass}>
@@ -456,7 +461,7 @@ function NoteFold({ note, open, onToggle, preview, children }: { note: NoteSumma
               <span className="min-w-0 wrap-anywhere">{note.title}</span>
             </DisclosureButton>
           </h3>
-          {noteProgress(note) === null ? null : <span className="flex h-lh shrink-0 items-center font-mono text-muted tabular"><span className="text-meta">{noteProgress(note)}</span></span>}
+          {noteProgress(note) === null ? null : <span className="flex h-lh shrink-0 items-center font-mono text-muted tabular"><span className="text-meta">{fresh === 0 ? null : <><NewSteps count={fresh} /> · </>}{noteProgress(note)}</span></span>}
         </div>
         {open || preview === null ? null : <div className="flex min-w-0 items-baseline gap-1.5 pl-4.5 text-small text-muted">{preview}</div>}
       </div>
@@ -498,7 +503,7 @@ export function TaskNotesPanel({ notes, action }: { notes: readonly NoteSummary[
 
 const stepKey = (note: NoteSummary, text: string) => `${note.id}:${text}`;
 
-function StepsRow({ note, open, onToggle, ticked, onTicked }: { note: NoteSummary; open: boolean; onToggle: () => void; ticked: ReadonlySet<string>; onTicked: (note: NoteSummary, text: string) => void }) {
+function StepsRow({ note, fresh, open, onToggle, ticked, onTicked }: { note: NoteSummary; fresh: number; open: boolean; onToggle: () => void; ticked: ReadonlySet<string>; onTicked: (note: NoteSummary, text: string) => void }) {
   const tick = useTickNote(note.id);
   const steps = note.items.filter((it) => !it.done || ticked.has(stepKey(note, it.text)));
   const project = note.projectId === null || note.projectTitle === null ? null : [{ id: note.projectId, title: note.projectTitle }];
@@ -506,6 +511,7 @@ function StepsRow({ note, open, onToggle, ticked, onTicked }: { note: NoteSummar
   return (
     <NoteFold
       note={note}
+      fresh={fresh}
       open={open}
       onToggle={onToggle}
       preview={project === null && step === null ? null : (
@@ -544,8 +550,16 @@ function StepsRow({ note, open, onToggle, ticked, onTicked }: { note: NoteSummar
   );
 }
 
-/** Manual steps left on task notes. One ticked here stays, muted, until the page is left, so a wrong tick is easy to undo. */
-export function StepsForYou({ notes }: { notes: readonly NoteSummary[] }) {
+const STEPS_FOLD_KEY = "stage-dashboard-steps";
+const STEPS_GROUP = { title: "Steps for you", tone: "idle" } as const;
+
+/**
+ * Manual steps left on task notes, a Dashboard group that folds as the rest do. `all` is the same list before the project
+ * scope. A step ticked here stays, muted, until the page is left, so a wrong tick is easy to undo.
+ */
+export function StepsForYou({ notes, all }: { notes: readonly NoteSummary[]; all: readonly NoteSummary[] }) {
+  const { storage } = usePlatform();
+  const [fold, setFold] = useState(() => parseStepsFold(storage.get(STEPS_FOLD_KEY)));
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [kept, setKept] = useState<readonly NoteSummary[]>([]);
   // A finished note leaves the unticked list; the last one seen here stands in for it.
@@ -556,13 +570,29 @@ export function StepsForYou({ notes }: { notes: readonly NoteSummary[] }) {
   const folds = useNoteFolds(shown);
   if (shown.length === 0) return null;
   const left = notes.reduce((sum, n) => sum + n.unticked, 0);
+  const added = shown.reduce((sum, n) => sum + newSteps(fold, n), 0);
+  const toggle = () => {
+    const next = toggleStepsFold(fold, all);
+    setFold(next);
+    storage.set(STEPS_FOLD_KEY, JSON.stringify(next));
+    if (next.folded) folds.close();
+  };
   return (
-    <Panel title="Steps for you" meta={<span className="tabular">{left}</span>} actions={folds.foldAll ?? undefined} flush>
+    <GroupPanel
+      info={STEPS_GROUP}
+      count={shown.length}
+      meta={<>{left} {left === 1 ? "step" : "steps"}{fold.folded && added > 0 ? <> · <NewSteps count={added} /></> : null}</>}
+      collapsed={fold.folded}
+      onToggle={toggle}
+      // Phone: the button's padding hangs in the margin, so its label ends where the rows do and the bar fits one line.
+      actions={folds.foldAll === null ? undefined : <div className="max-md:-mr-2.5">{folds.foldAll}</div>}
+    >
       <RowList label="Steps for you">
         {shown.map((n) => (
           <StepsRow
             key={n.id}
             note={n}
+            fresh={newSteps(fold, n)}
             open={folds.isOpen(n.id)}
             onToggle={() => folds.toggle(n.id)}
             ticked={ticked}
@@ -573,6 +603,6 @@ export function StepsForYou({ notes }: { notes: readonly NoteSummary[] }) {
           />
         ))}
       </RowList>
-    </Panel>
+    </GroupPanel>
   );
 }
