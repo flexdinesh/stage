@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -113,6 +114,45 @@ func TestConnectionAndExecutionConfigOnT3(t *testing.T) {
 	e.must("POST", "/api/schedules", map[string]any{"projectId": p.ID, "title": "s", "prompt": "p", "cron": "0 2 * * *", "tz": "UTC", "connectionId": dbtest.T3Connection, "workspaceId": p.workspaceID(), "executionConfig": cfg}, 201, &sc)
 	if sc.ConnectionID != dbtest.T3Connection || sc.Config == nil || sc.Config.Model != t3.ModelKey("claude", "claude-haiku-5-5") {
 		t.Fatalf("schedule %+v", sc)
+	}
+}
+
+// An edit refuses what a create refuses inside executionConfig, and takes back
+// the stored one as the API returned it.
+func TestEditRefusesUnknownExecutionConfigFields(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/strict")
+	for path, body := range map[string]map[string]any{
+		"/api/tasks":     {},
+		"/api/schedules": {"cron": "0 2 * * *", "tz": "UTC"},
+	} {
+		maps.Copy(body, map[string]any{
+			"projectId": p.ID, "title": "A", "prompt": "p", "connectionId": dbtest.T3Connection, "workspaceId": p.workspaceID(),
+			"executionConfig": map[string]any{"model": t3.ModelKey("claude", "claude-haiku-5-5"), "options": []map[string]any{{"id": "effort", "value": "low"}}},
+		})
+		var made struct {
+			ID     int64           `json:"id"`
+			Config json.RawMessage `json:"executionConfig"`
+		}
+		e.must("POST", path, body, 201, &made)
+		item := fmt.Sprintf("%s/%d", path, made.ID)
+		for _, config := range []map[string]any{
+			{"modle": "x"},
+			{"options": []map[string]any{{"id": "effort", "value": "low", "label": "Low"}}},
+		} {
+			body["executionConfig"] = config
+			want := e.refused("POST", path, body, 400)
+			if got := e.refused("PATCH", item, map[string]any{"executionConfig": config}, 400); got != want || !strings.Contains(got, "unknown field") {
+				t.Errorf("PATCH %s %v: %q, want %q", item, config, got, want)
+			}
+		}
+		var kept struct {
+			Config json.RawMessage `json:"executionConfig"`
+		}
+		e.must("PATCH", item, map[string]any{"executionConfig": made.Config}, 200, &kept)
+		if string(kept.Config) != string(made.Config) {
+			t.Errorf("PATCH %s: %s, want %s", item, kept.Config, made.Config)
+		}
 	}
 }
 
