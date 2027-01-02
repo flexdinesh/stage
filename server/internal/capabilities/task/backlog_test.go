@@ -121,7 +121,7 @@ func TestBacklogContract(t *testing.T) {
 	if a = edit(args{"workspaceId": nil}); a.WorkspaceID != "" || a.ConnectionID == nil {
 		t.Fatalf("task_edit clears the workspace %+v", a)
 	}
-	refused(e, t, "start_task", args{"id": a.ID}, "Choose a connection and workspace before launching")
+	refused(e, t, "task_start", args{"id": a.ID}, "Choose a connection and workspace before launching")
 	refused(e, t, "task_edit", args{"id": a.ID, "runBy": "soon"}, "invalid runBy")
 	refused(e, t, "task_edit", args{"id": a.ID, "notes": "x"}, "notes")
 	refused(e, t, "task_edit", args{"id": a.ID, "initialNote": "x"}, "initialNote")

@@ -13,6 +13,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,15 +29,15 @@ const newerServerTimeout = 3 * time.Second
 // serverToolSession connects to the server's own HTTP MCP endpoint (full
 // profile) the way the CLI reaches its API, naming the CLI's caller.
 // named: send the caller (a tool call; listing needs none).
-func serverToolSession(ctx context.Context, ops *agenttools.Ops, named bool) (*mcp.ClientSession, error) {
+func serverToolSession(ctx context.Context, api *capability.API, named bool) (*mcp.ClientSession, error) {
 	header := http.Header{}
 	if named {
-		if s, err := ops.CallerSession(ctx); err == nil && s != nil {
+		if s, err := api.CallerSession(ctx); err == nil && s != nil {
 			header.Set(agentctx.CallerHeader, fmt.Sprintf("%d:%s", s.ConnectionID, s.ExternalSessionID))
 		}
 	}
 	t := &mcp.StreamableClientTransport{
-		Endpoint: ops.Client.MCPEndpoint(), HTTPClient: ops.Client.MCPHTTPClient(header),
+		Endpoint: api.Client.MCPEndpoint(), HTTPClient: api.Client.MCPHTTPClient(header),
 		MaxRetries: -1, DisableStandaloneSSE: true,
 	}
 	return mcp.NewClient(&mcp.Implementation{Name: "stage-cli", Version: agenttools.Version}, nil).Connect(ctx, t, nil)
@@ -44,8 +45,8 @@ func serverToolSession(ctx context.Context, ops *agenttools.Ops, named bool) (*m
 
 // serverTool connects to the server's MCP endpoint when it lists name and
 // this CLI (local) does not, returning the session and the gap.
-func serverTool(ctx context.Context, ops *agenttools.Ops, local []*mcp.Tool, name string) (*mcp.ClientSession, toolGap, bool) {
-	ss, err := serverToolSession(ctx, ops, true)
+func serverTool(ctx context.Context, api *capability.API, local []*mcp.Tool, name string) (*mcp.ClientSession, toolGap, bool) {
+	ss, err := serverToolSession(ctx, api, true)
 	if err != nil {
 		return nil, toolGap{}, false
 	}
@@ -112,10 +113,10 @@ func inputFields(t *mcp.Tool) []string {
 
 // newerServerGap lists both tool sets and compares them. Any failure
 // (unreachable, older server without /mcp) is no gap: the check is advice.
-func newerServerGap(ctx context.Context, ops *agenttools.Ops) (toolGap, client.Health) {
+func newerServerGap(ctx context.Context, api *capability.API) (toolGap, client.Health) {
 	ctx, cancel := context.WithTimeout(ctx, newerServerTimeout)
 	defer cancel()
-	cs, err := toolSession(ctx, ops)
+	cs, err := toolSession(ctx, api, agenttools.ProfileFull)
 	if err != nil {
 		return toolGap{}, client.Health{}
 	}
@@ -124,7 +125,7 @@ func newerServerGap(ctx context.Context, ops *agenttools.Ops) (toolGap, client.H
 	if err != nil {
 		return toolGap{}, client.Health{}
 	}
-	ss, err := serverToolSession(ctx, ops, false)
+	ss, err := serverToolSession(ctx, api, false)
 	if err != nil {
 		return toolGap{}, client.Health{}
 	}
@@ -133,7 +134,7 @@ func newerServerGap(ctx context.Context, ops *agenttools.Ops) (toolGap, client.H
 	if err != nil {
 		return toolGap{}, client.Health{}
 	}
-	h, _ := ops.Client.Health(ctx)
+	h, _ := api.Client.Health(ctx)
 	return gapOf(local, server), h
 }
 
@@ -175,13 +176,6 @@ func listSome(items []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(items[:5], ", "), len(items)-5)
 }
 
-// serverCommands are the commands that reach the server's agent API: a
-// usage error there may be a command, flag or tool this CLI lacks.
-var serverCommands = []string{
-	"context", "show", "task", "tasks",
-	"schedule", "schedules", "tree", "trees", "next", "sudo", "tools", "call", "mcp",
-}
-
 // localCommands never reach the agent API.
 var localCommands = []string{
 	"help", "-h", "--help", "guide", "status", "auth", "harness", "machine", "machines", "worker",
@@ -197,7 +191,7 @@ func checksNewerServer(args []string) bool {
 	if _, ok := capabilityOf(args); ok {
 		return true
 	}
-	return slices.Contains(serverCommands, args[0]) || !slices.Contains(localCommands, args[0])
+	return !slices.Contains(localCommands, args[0])
 }
 
 // urlFlag is the --url a command line passes, else "".

@@ -12,20 +12,25 @@ import (
 )
 
 // Capability declares task. The operations are beside their functions:
-// planning in backlog.go, an agent's own work in work.go. A run and its
-// session are in agenttools.Ops until they move.
+// planning in backlog.go, an agent's own work in work.go, a run and its
+// session in runs.go.
 var Capability = capability.Capability{
 	Name:       "task",
 	Aliases:    []string{"tasks"},
 	Summary:    "saved work, its run, report and session",
 	Help:       help,
 	Run:        run,
-	Operations: slices.Concat(backlogOperations, workOperations),
+	Operations: slices.Concat(backlogOperations, workOperations, runOperations),
 }
 
 // IDArgs names one task.
 type IDArgs struct {
 	ID int64 `json:"id" jsonschema:"task id"`
+}
+
+// SessionArgs names the task whose session to read.
+type SessionArgs struct {
+	TaskID int64 `json:"taskId" jsonschema:"task whose session to read"`
 }
 
 // Row is a compact task for lists.

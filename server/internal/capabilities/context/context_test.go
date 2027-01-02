@@ -45,7 +45,7 @@ func TestContextContract(t *testing.T) {
 	if cx := captest.Tool[context.ShowOut](e, "context_show", args{"cwd": "/w/app/pkg"}); cx.Session != nil || cx.Project != nil || cx.Cwd != "/w/app/pkg" || !strings.Contains(cx.ProjectError, "No caller session") {
 		t.Fatalf("no caller %+v", cx)
 	}
-	launched := captest.Tool[client.Task](e, "start_task", args{"id": task.ID})
+	launched := captest.Tool[client.Task](e, "task_start", args{"id": task.ID})
 	e.Engine.Coordinator.WaitDispatches()
 	session := *launched.Session
 	for _, name := range []string{"context_show", "get_context"} { // the old name still runs the tool

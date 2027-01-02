@@ -264,7 +264,7 @@ func setupCaller(ctx context.Context, env Env, url, file string, shared bool) (c
 			}
 		}
 	}
-	return contextcap.Show(ctx, &(&cmd{env: env, url: url}).ops().API, capability.CallerArgs{})
+	return contextcap.Show(ctx, (&cmd{env: env, url: url}).api(), capability.CallerArgs{})
 }
 
 func shellArg(s string) string {

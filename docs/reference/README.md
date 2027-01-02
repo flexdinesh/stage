@@ -19,20 +19,19 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | harness | connections, models and actions | [harness](harness.md) |
 | snippet | saved prompt text | [snippet](snippet.md) |
 
-Context, tree, schedule, journal, note, ask, notify, secret, exec, snippet, project, machine and harness have moved to this shape. Task is moving: planning and working a task have, its run has not. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability. `stage machine` and `stage harness` hold both: the verbs on the capability's page, and a person's administration.
+Every capability has this shape. What they share (MCP profiles, older CLIs, the caller) is in the [agent interface](../api/agent-interface.md). Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability. `stage machine` and `stage harness` hold both: the verbs on the capability's page, and a person's administration.
 
 ## Names
 
 Operation = capability + verb: `stage note create`, `note_create`. Common verbs are `list`, `show`, `create`, `edit`, `delete` and `archive`. A verb on a part of the noun is two words: `stage project group list`, `project_group_list`. Older spellings stay as CLI aliases, and a renamed tool keeps its old name, unlisted, for one minor release. When the new tool takes other arguments, declare `FormerInput`, so a call by the old name keeps its old meaning.
 
-## Add or move a capability
+## Add a capability
 
 1. Write `server/internal/capabilities/NAME`: the declaration and typed functions in `NAME.go`, the command and its help in `cli.go`. Copy `note`. Shared parts are in `server/internal/capability` (`runconfig`: the run configuration a task and a schedule take). Never import another capability.
 2. Add it to the list in `capabilities.go`.
-3. Moving one: delete its operations from `agenttools` (functions, `add` calls, names in `RunnerTools`) and its case, command file and usage lines from `cli`.
-4. Write `docs/reference/NAME.md` from the template, delete the page it replaces, and fix its links and its row here.
-5. Update every text that names a renamed tool: the guide, the runner instructions, launch and claim briefs and the website's CLI and MCP pages.
-6. Write one contract test over MCP and the CLI, on the server `capability/captest` starts. The declaration itself is checked by `TestDeclaredOperations`.
+3. Write `docs/reference/NAME.md` from the template and add its row here.
+4. Name its tools where agents read about them: the guide, the runner instructions, launch and claim briefs and the website's CLI and MCP pages.
+5. Write one contract test over MCP and the CLI, on the server `capability/captest` starts. The declaration itself is checked by `TestDeclaredOperations`.
 
 ## Page template
 

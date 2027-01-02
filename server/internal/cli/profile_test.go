@@ -12,6 +12,8 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capabilities"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,7 +26,7 @@ func TestMCPProfileFlags(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("tools --profile runner: %d %s", code, stderr)
 	}
-	for _, name := range agenttools.RunnerTools {
+	for _, name := range capabilities.RunnerTools() {
 		if !strings.Contains(out, name+" ") {
 			t.Fatalf("runner tools lack %s:\n%s", name, out)
 		}
@@ -143,7 +145,7 @@ func TestNewerServerWarningAndCallFallback(t *testing.T) {
 	}
 
 	// The same tools as this CLI: nothing newer, plain usage.
-	same := startNewerServer(t, agenttools.NewServer(&agenttools.Ops{Client: client.New("http://127.0.0.1:1")}))
+	same := startNewerServer(t, agenttools.NewServer(&capability.API{Client: client.New("http://127.0.0.1:1")}, agenttools.ProfileFull))
 	h = &harness{t: t, url: same.URL}
 	if code, _, stderr := h.run("", "frob"); code != 2 || strings.Contains(stderr, "older than") || !strings.Contains(stderr, "Usage:") {
 		t.Fatalf("same server: %d %s", code, stderr)

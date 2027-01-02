@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 	capharness "github.com/flexdinesh/stage/server/internal/capabilities/harness"
 	"github.com/flexdinesh/stage/server/internal/capabilities/project"
 	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -39,7 +39,7 @@ func TestMCPExactDestinations(t *testing.T) {
 	if _, err := e.client.Workspaces(t.Context(), 7); err != nil {
 		t.Fatal(err)
 	}
-	cs := connect(t, &agenttools.Ops{Client: e.client})
+	cs := connect(t, &capability.API{Client: e.client})
 	var catalog project.ListOut
 	mustCall(t, cs, "project_list", nil, &catalog)
 	workspace, group := map[string]string{}, map[string]int64{}
@@ -76,7 +76,7 @@ func TestMCPExactDestinations(t *testing.T) {
 	if root.ProjectID != p.ID || root.Connection() != 1 || root.WorkspaceID != "" || root.State != db.StateBacklog {
 		t.Fatalf("unresolved backlog: %+v", root)
 	}
-	if msg := call(t, cs, "start_task", map[string]any{"id": root.ID}, nil); !strings.Contains(msg, "Choose a connection and workspace before launching") {
+	if msg := call(t, cs, "task_start", map[string]any{"id": root.ID}, nil); !strings.Contains(msg, "Choose a connection and workspace before launching") {
 		t.Fatalf("unresolved backlog launch: %q", msg)
 	}
 	var tree client.TreeDetail
@@ -157,7 +157,7 @@ func TestCreateTaskSkipsUnavailableDefault(t *testing.T) {
 	if _, err := e.store.SetNewTaskConfig(t.Context(), 7, &execution.Config{Model: "one"}); err != nil {
 		t.Fatal(err)
 	}
-	cs := connect(t, &agenttools.Ops{Client: e.client})
+	cs := connect(t, &capability.API{Client: e.client})
 	for root, want := range map[string]string{"volume://remote/one": "one", "volume://remote/two": ""} {
 		args := map[string]any{"project": fmt.Sprint(p.ID), "connectionId": 7, "workspaceId": db.WorkspaceID(7, "external", root), "title": root, "prompt": "p"}
 		var task client.Task

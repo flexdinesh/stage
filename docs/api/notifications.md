@@ -59,6 +59,8 @@ Groups whose current state is `needs_input` come first, then other groups; each 
 
 Expandable history uses `GET /api/notifications?group=...`; it contains only that group's recorded notifications. Unknown current state displays as unavailable rather than falling back to an old event.
 
+It also returns `waitingSessions: [{connectionId, externalSessionId, title, projectTitle, projectId, directory, links}]`. These are current external needs-input sessions with no recorded notification up to `latestId`. `directory` is the session's working folder when its harness reports one (null for T3); `links` may hold only a `command` (Claude Code) or nothing (a session answered where it runs). A harness whose attention policy is `silent` (Claude Code) never records events for sessions no task owns, so its waiting sessions appear only here and in the needs-input count. They have no notification ID, timestamp or read state. Resolving input or receiving a real event removes the silent row; a waiting row has no Track action. Startup suppression and delivery preferences remain unchanged.
+
 ### `POST /api/notifications/read`
 Body `{ "upTo": number }` marks the recipient's entries through `id <= upTo` read. Alternatively, `{ "groups": string[] }` marks their entries in 1 to 20 groups, such as `task:12` or `session:<connectionId>:<externalSessionId>`. 204 on success. 400 when neither or both are sent, `upTo` < 1, or `groups` is empty, too long or has an empty key.
 

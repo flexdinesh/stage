@@ -945,7 +945,7 @@ claim open and moves the task to `needs_input`; the transition drives the
 usual needs-input notification, push and dashboard row. The question is
 served as a session request (`Kind: "question"`, id `q<id>`, one
 question `answer` with the options and a free-text answer), so the app's
-Requests panel and `list_requests` read it with no harness behind it.
+Requests panel and `task_requests` read it with no harness behind it.
 `Requests` and `Respond` take this path first whenever the task has an
 open agent claim. An answer (a person, through the human-only respond
 route, [ADR 0021](adr/0021-agent-session-reads.md)) is stored with a
@@ -956,7 +956,7 @@ launched for a task, which Stage keeps following when it reports
 (self-report), is refused (`self_session_question`): it asks through its
 harness, whose request Stage shows, unless it claims the task first. The agent reads the
 answer and any notes people left since the claim from task detail's
-`agentInbox`; `ask_wait`, and `wait_task` with `messageAfter`, return on
+`agentInbox`; `ask_wait`, and `task_wait` with `messageAfter`, return on
 them. A message is a plain task note, never a `send_message`.
 [Ask reference](reference/ask.md)
 

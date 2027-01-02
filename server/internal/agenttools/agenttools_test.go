@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
@@ -144,12 +143,17 @@ func (e *env) session(p db.Project, title string) string {
 	return out.ThreadID
 }
 
-// connect starts an in-memory MCP session over ops.
-func connect(t *testing.T, o *agenttools.Ops) *mcp.ClientSession {
+// connect starts an in-memory MCP session over api with the full profile.
+func connect(t *testing.T, api *capability.API) *mcp.ClientSession {
+	t.Helper()
+	return connectAs(t, api, agenttools.ProfileFull)
+}
+
+func connectAs(t *testing.T, api *capability.API, p agenttools.Profile) *mcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
-	if _, err := agenttools.NewServer(o).Connect(ctx, st, nil); err != nil {
+	if _, err := agenttools.NewServer(api, p).Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
@@ -201,7 +205,7 @@ func mustCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 }
 
 func TestToolList(t *testing.T) {
-	cs := connect(t, &agenttools.Ops{Client: client.New("http://127.0.0.1:1")})
+	cs := connect(t, &capability.API{Client: client.New("http://127.0.0.1:1")})
 	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -212,14 +216,14 @@ func TestToolList(t *testing.T) {
 	}
 	want := []string{
 		"project_list", "harness_models", "task_list", "task_show", "task_create", "task_edit",
-		"task_delete", "task_archive", "start_task", "stop_task", "pause_task", "resume_task", "task_duplicate",
-		"wait_task", "task_needs",
+		"task_delete", "task_archive", "task_start", "task_stop", "task_pause", "task_resume", "task_duplicate",
+		"task_wait", "task_needs",
 		"harness_action_list", "harness_action_run",
 		"project_show", "project_group_list", "project_group_show", "harness_connections",
 		"machine_list", "machine_show", "harness_list", "harness_status", "harness_preferences",
 		"project_create", "project_edit", "project_events", "project_membership_preview", "project_membership_set",
 		"task_attachment_delete",
-		"task_reopen", "list_requests", "get_session_activity", "queued_messages",
+		"task_reopen", "task_requests", "task_activity", "task_queue",
 		"project_workspace_sources", "project_workspace_add",
 	}
 	// Every expected tool is registered once; other tools may join.
@@ -247,73 +251,6 @@ func TestToolList(t *testing.T) {
 		strings.Contains(init.Instructions, "afterMe") {
 		t.Fatalf("instructions missing: %+v", init)
 	}
-}
-
-func TestWaitTaskRejectsSettled(t *testing.T) {
-	cs := connect(t, &agenttools.Ops{Client: client.New("http://127.0.0.1:1")})
-	args := map[string]any{"id": 1, "until": []string{"done", "settled"}}
-	if msg := call(t, cs, "wait_task", args, nil); msg != "until: settled was removed in API v9; wait for done" {
-		t.Fatalf("wait_task settled: %q", msg)
-	}
-	args["until"] = []string{"unknown"}
-	if msg := call(t, cs, "wait_task", args, nil); msg != `until: invalid state "unknown" (want one of backlog, launching, running, needs_input, done, failed, interrupted, cancelled)` {
-		t.Fatalf("wait_task unknown: %q", msg)
-	}
-	if msg := call(t, cs, "task_list", map[string]any{"states": []string{"settled"}}, nil); msg != "state settled was removed in API v9; use state done (completedAt marks acceptance)" {
-		t.Fatalf("task_list settled: %q", msg)
-	}
-}
-
-func TestLifecycleWaitTools(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/life")
-	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/life"}, PollEvery: 10 * time.Millisecond})
-
-	var a, b client.Task
-	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "a", "prompt": "x", "start": true}, &a)
-	if a.State == db.StateBacklog || a.ExternalSessionID == nil || a.WorkspaceID != workspace {
-		t.Fatalf("start=true %+v", a)
-	}
-	var caller contextcap.ShowOut
-	mustCall(t, cs, "context_show", map[string]any{"callerSession": e.t3(*a.ExternalSessionID)}, &caller)
-	if caller.WorkspaceID != workspace || caller.CallerTaskID == nil || *caller.CallerTaskID != a.ID {
-		t.Fatalf("launched caller context: %+v", caller)
-	}
-	if msg := call(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "b", "prompt": "y", "needs": []int64{a.ID}, "start": true}, nil); !strings.Contains(msg, "cannot also start now") {
-		t.Fatalf("needs with start=true: %q", msg)
-	}
-	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "b", "prompt": "y", "needs": []int64{a.ID}}, &b)
-	if !slices.Equal(b.Needs, []int64{a.ID}) || b.TreeID == nil {
-		t.Fatalf("needs %+v", b)
-	}
-	mustCall(t, cs, "task_edit", map[string]any{"id": b.ID, "title": "b2"}, &b)
-	if b.Title != "b2" {
-		t.Fatalf("update %+v", b)
-	}
-
-	_ = e.fake.SetStatus(*a.ExternalSessionID, t3.StatusCompleted)
-	if err := e.engine.Observe.PollActive(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	var w capability.WaitOut
-	mustCall(t, cs, "wait_task", map[string]any{"id": a.ID, "timeoutSeconds": 5}, &w)
-	if !w.Reached || w.Task.State != db.StateDone {
-		t.Fatalf("wait %+v", w)
-	}
-	mustCall(t, cs, "wait_task", map[string]any{"id": b.ID, "until": []string{"running"}, "timeoutSeconds": 1}, &w)
-	if w.Reached || !w.TimedOut {
-		t.Fatalf("wait timeout %+v", w)
-	}
-
-	var dup client.Task
-	mustCall(t, cs, "task_duplicate", map[string]any{"id": b.ID}, &dup)
-	var del capability.Deleted
-	mustCall(t, cs, "task_delete", map[string]any{"id": dup.ID}, &del)
-	if !del.Deleted {
-		t.Fatal("delete")
-	}
-	mustCall(t, cs, "stop_task", map[string]any{"id": a.ID}, nil)
 }
 
 // acceptTask finishes a launched session, records acceptance and reconciles the tree.
@@ -351,7 +288,7 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/run-by")
 	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/run-by"}})
+	cs := connect(t, &capability.API{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/run-by"}})
 	var root client.Task
 	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "root", "prompt": "root", "start": true}, &root)
 	var tree client.TreeDetail
@@ -395,7 +332,7 @@ func TestLastWordTools(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/word")
 	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/word"}})
+	cs := connect(t, &capability.API{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/word"}})
 	var a client.Task
 	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "a", "prompt": "x", "start": true}, &a)
 	if a.ExternalSessionID == nil {
@@ -433,7 +370,7 @@ func TestLastWordTools(t *testing.T) {
 func TestHTTPHandler(t *testing.T) {
 	e := newEnv(t)
 	e.project("/w/http")
-	srv := httptest.NewServer(agenttools.HTTPHandler(&agenttools.Ops{Client: e.client}))
+	srv := httptest.NewServer(agenttools.HTTPHandler(&capability.API{Client: e.client}))
 	defer srv.Close()
 	ctx := context.Background()
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).
@@ -467,7 +404,7 @@ func TestHTTPMCPWithoutListener(t *testing.T) {
 	p := e.project("/w/http-mcp")
 	mux := http.NewServeMux()
 	mux.Handle("/api/", e.handler)
-	mux.Handle("/mcp", agenttools.HTTPHandler(&agenttools.Ops{Client: client.NewInProcess(e.handler, "unix:///run/stage.sock")}))
+	mux.Handle("/mcp", agenttools.HTTPHandler(&capability.API{Client: client.NewInProcess(e.handler, "unix:///run/stage.sock")}))
 	// Nothing listens here; reaching it would fail the calls below.
 	mux.Handle("/", http.NotFoundHandler())
 

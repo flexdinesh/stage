@@ -64,7 +64,7 @@ func TestGuideNamesWhatExists(t *testing.T) {
 
 	_, tools, _ := h.run("", "tools", "--json")
 	// Status values and codes with an underscore.
-	words := []string{"needs_input", "claim_held", "note_changed", "not_running", "tree_paused", "machines_busy", "reopen_forbidden", "queued_messages"}
+	words := []string{"needs_input", "claim_held", "note_changed", "not_running", "tree_paused", "machines_busy", "reopen_forbidden", "task_queue"}
 	for _, tool := range regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)+\b`).FindAllString(text, -1) {
 		if !strings.Contains(tools, `"`+tool+`"`) && !slices.Contains(words, tool) {
 			t.Errorf("the guide names %s, which is no Stage tool", tool)

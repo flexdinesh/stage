@@ -19,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -79,7 +80,7 @@ func transportClient(t *testing.T, e *env, transport, caller string, extraEnv ..
 	t.Helper()
 	var tr mcp.Transport
 	if transport == "http" {
-		srv := httptest.NewServer(agenttools.HTTPHandler(&agenttools.Ops{Client: e.client, LocalFiles: true}))
+		srv := httptest.NewServer(agenttools.HTTPHandler(&capability.API{Client: e.client, LocalFiles: true}))
 		t.Cleanup(srv.Close)
 		st := &mcp.StreamableClientTransport{Endpoint: srv.URL}
 		if caller != "" {
@@ -323,7 +324,7 @@ func TestDestinationAndScheduleProvenance(t *testing.T) {
 	if _, err := e.store.SetDefaultConnection(ctx, &defaultConnection); err != nil {
 		t.Fatal(err)
 	}
-	cs := connect(t, &agenttools.Ops{Client: e.client})
+	cs := connect(t, &capability.API{Client: e.client})
 	ref := db.SessionRef{ConnectionID: 7, ExternalSessionID: "remote-caller"}
 	args := map[string]any{"project": fmt.Sprint(p.ID), "title": "nightly", "prompt": "test", "callerSession": ref}
 	var backlog client.Task
@@ -395,7 +396,7 @@ func TestAtomicScopedCreateClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs := connect(t, &agenttools.Ops{Client: e.client})
+	cs := connect(t, &capability.API{Client: e.client})
 	ref := db.SessionRef{ConnectionID: 7, ExternalSessionID: "opaque/id"}
 	if msg := call(t, cs, "task_create", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "claim": true, "needs": []int{9999}, "title": "invalid dependency", "prompt": "work"}, nil); msg == "" {
 		t.Fatal("accepted invalid need")

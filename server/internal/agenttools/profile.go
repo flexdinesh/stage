@@ -17,19 +17,14 @@ const (
 	// ProfileFull lists every tool (the default).
 	ProfileFull Profile = "full"
 	// ProfileRunner lists what a working agent needs: find, claim, read,
-	// journal, leave steps for the user, ask, wait and report.
+	// journal, leave steps for the user, ask, wait and report. Each capability
+	// declares its own (Operation.Runner).
 	ProfileRunner Profile = "runner"
 )
 
 // ProfileHeader selects the profile on an HTTP MCP request (also the
 // profile query parameter).
 const ProfileHeader = "Stage-MCP-Profile"
-
-// RunnerTools are the runner profile's tools: each capability declares its
-// own, the others are listed here.
-var RunnerTools = append([]string{
-	"wait_task",
-}, capabilities.RunnerTools()...)
 
 // ParseProfile reads a profile name; empty is full.
 func ParseProfile(v string) (Profile, error) {
@@ -44,5 +39,5 @@ func ParseProfile(v string) (Profile, error) {
 
 // lists reports whether p lists tool name.
 func (p Profile) lists(name string) bool {
-	return p != ProfileRunner || slices.Contains(RunnerTools, name)
+	return p != ProfileRunner || slices.Contains(capabilities.RunnerTools(), name)
 }

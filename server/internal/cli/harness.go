@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 	capharness "github.com/flexdinesh/stage/server/internal/capabilities/harness"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/harness"
@@ -175,7 +175,7 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 			caller := client.ActionCaller{}
 			if !onWorker {
 				var callerErr error
-				if caller, callerErr = c.ops().ActionCaller(ctx, agenttools.CallerArgs{}); callerErr != nil {
+				if caller, callerErr = c.API().ActionCaller(ctx, capability.CallerArgs{}); callerErr != nil {
 					return callerErr
 				}
 			}

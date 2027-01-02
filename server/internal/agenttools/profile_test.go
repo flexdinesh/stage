@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capabilities"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,9 +36,9 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 // 0028).
 func TestRunnerProfile(t *testing.T) {
 	off := client.New("http://127.0.0.1:1")
-	want := slices.Clone(agenttools.RunnerTools)
+	want := slices.Clone(capabilities.RunnerTools())
 	slices.Sort(want)
-	runner := connect(t, &agenttools.Ops{Client: off, Profile: agenttools.ProfileRunner})
+	runner := connectAs(t, &capability.API{Client: off}, agenttools.ProfileRunner)
 	if got := toolNames(t, runner); !slices.Equal(got, want) {
 		t.Fatalf("runner tools %v, want %v", got, want)
 	}
@@ -46,7 +48,7 @@ func TestRunnerProfile(t *testing.T) {
 		!strings.Contains(init.Instructions, "ask_user") || strings.Contains(init.Instructions, "task_create") {
 		t.Fatalf("runner instructions %+v", init)
 	}
-	full := toolNames(t, connect(t, &agenttools.Ops{Client: off}))
+	full := toolNames(t, connect(t, &capability.API{Client: off}))
 	if len(full) != 95 {
 		t.Fatalf("full profile lists %d tools: %v", len(full), full)
 	}
@@ -68,7 +70,7 @@ func TestRunnerProfile(t *testing.T) {
 // HTTP MCP selects the profile with the profile query parameter or the
 // Stage-MCP-Profile header; an unknown or conflicting choice is 400.
 func TestHTTPProfile(t *testing.T) {
-	srv := httptest.NewServer(agenttools.HTTPHandler(&agenttools.Ops{Client: client.New("http://127.0.0.1:1")}))
+	srv := httptest.NewServer(agenttools.HTTPHandler(&capability.API{Client: client.New("http://127.0.0.1:1")}))
 	defer srv.Close()
 	ctx := context.Background()
 	list := func(endpoint string, header http.Header) int {
@@ -85,13 +87,13 @@ func TestHTTPProfile(t *testing.T) {
 	if n := list(srv.URL, nil); n != 95 {
 		t.Fatalf("default lists %d", n)
 	}
-	if n := list(srv.URL+"?profile=runner", nil); n != len(agenttools.RunnerTools) {
+	if n := list(srv.URL+"?profile=runner", nil); n != len(capabilities.RunnerTools()) {
 		t.Fatalf("?profile=runner lists %d", n)
 	}
-	if n := list(srv.URL, http.Header{agenttools.ProfileHeader: {"runner"}}); n != len(agenttools.RunnerTools) {
+	if n := list(srv.URL, http.Header{agenttools.ProfileHeader: {"runner"}}); n != len(capabilities.RunnerTools()) {
 		t.Fatalf("header runner lists %d", n)
 	}
-	if n := list(srv.URL+"?profile=runner", http.Header{agenttools.ProfileHeader: {"runner"}}); n != len(agenttools.RunnerTools) {
+	if n := list(srv.URL+"?profile=runner", http.Header{agenttools.ProfileHeader: {"runner"}}); n != len(capabilities.RunnerTools()) {
 		t.Fatalf("agreeing query and header list %d", n)
 	}
 	for _, tc := range []struct {

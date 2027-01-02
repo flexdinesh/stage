@@ -196,7 +196,7 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 - Progress: journal_add with taskId %[1]d (%[2]s task journal %[1]d add --text TEXT). %[4]s
 - `+contract.QuestionGuidance+`
 - Ask the user: ask_user {taskId: %[1]d, question, options?, requestId}, then ask_wait {taskId: %[1]d, questionId: <question.id>} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. One question at a time. No such tools (an older CLI)? report_task {state: "needs_input"} with the same fields, then wait_task {id: %[1]d, question: <question.id>}.
-- Messages: the user may leave you messages; task_show's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
+- Messages: the user may leave you messages; task_show's agentInbox.messages lists them (task_wait messageAfter returns on a new one).
 - Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with task_attach {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
 - %[8]s
 - Completed: task_report {taskId: %[1]d, state: "completed", summary, requestId} (%[2]s task complete %[1]d --summary TEXT). %[5]s

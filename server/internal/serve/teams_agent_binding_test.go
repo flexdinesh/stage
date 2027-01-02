@@ -162,9 +162,7 @@ func (f *teamsAgentFixture) rotateAs(home, password string, user, team int64, ta
 	return path
 }
 
-func agentEnv(file string) map[string]string {
-	return map[string]string{"STAGE_AGENT_CREDENTIAL_FILE": file}
-}
+func agentEnv(file string) map[string]string { return map[string]string{"STAGE_AGENT_CREDENTIAL_FILE": file} }
 
 func wantOnly(t *testing.T, label, text string, has []string, hasNot ...string) {
 	t.Helper()

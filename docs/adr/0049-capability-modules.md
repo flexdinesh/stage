@@ -42,8 +42,9 @@ that every `--help` prints. Names differ too: `stage note add` is
 
 `capability` holds the declaration and what every capability needs,
 `capabilities/<name>` one package each, and `capabilities` the list, as
-`harness` and `harnesses` do. Note moved first. The others move one at a time
-and work as before until then: `agenttools.Ops` shrinks with each.
+`harness` and `harnesses` do. Note moved first, the others one at a time, and
+task last: `agenttools` now only assembles the MCP server, its profiles, the
+guide and setup.
 
 ## Consequences
 

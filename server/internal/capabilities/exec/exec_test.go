@@ -19,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -86,7 +87,7 @@ func setup(t *testing.T) *fixture {
 	}
 
 	st, ct := mcp.NewInMemoryTransports()
-	if _, err := agenttools.NewServer(&agenttools.Ops{Client: rest.AsToolTransport()}).Connect(t.Context(), st, nil); err != nil {
+	if _, err := agenttools.NewServer(&capability.API{Client: rest.AsToolTransport()}, agenttools.ProfileFull).Connect(t.Context(), st, nil); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(t.Context(), ct, nil)

@@ -16,6 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -140,7 +141,7 @@ func TestSecretAgentHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		router := api.NewRouter(d)
-		h := d.Access.MCP(agenttools.HTTPHandler(&agenttools.Ops{Client: client.NewInProcess(router, "http://stage")}))
+		h := d.Access.MCP(agenttools.HTTPHandler(&capability.API{Client: client.NewInProcess(router, "http://stage")}))
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set(agentctx.CallerHeader, fmt.Sprintf("%d:%s", dbtest.T3Connection, thread))
 			h.ServeHTTP(w, r)

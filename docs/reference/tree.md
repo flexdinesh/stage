@@ -52,7 +52,7 @@ On the server. Starting, pausing and resuming members reaches their harness thro
 - **`rm` takes a task, not a tree.** `stage tree rm TASK_ID` is `remove`: the task leaves its tree and stays. Deleting a tree and its tasks is `delete`, or its older spelling `rm-tree`.
 - `complete` and `close` are two outcomes with the same flags (`--reason`, `--request-id`). `done` was removed: it exits 2 and names both.
 - CLI only: `archive ID [--undo]`, which is `tree_edit` with `archived` (`POST /api/trees/:id/archive` and `unarchive`).
-- `stage tree journal` belongs to the [journal](journal.md), and `stage tree next` and `stage task needs` (`task_needs`) to the [task](../api/agent-run.md).
+- `stage tree journal` belongs to the [journal](journal.md), and `stage tree next` and `stage task needs` (`task_needs`) to the [task](task.md).
 - `tree_remove` takes only `taskId`: it finds the tree itself.
 
 Flags: `stage tree --help`. MCP inputs: `stage tools NAME`.

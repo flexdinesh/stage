@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 )
@@ -15,7 +15,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/context-journal")
 	sessionID := e.session(p, "Contributor")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: &db.SessionRef{ConnectionID: e.store.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: sessionID}}})
+	cs := connect(t, &capability.API{Client: e.client, Caller: agentctx.Caller{Session: &db.SessionRef{ConnectionID: e.store.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: sessionID}}})
 	var mine client.TaskClaim
 	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "Contributor", "prompt": "contribute", "claim": true}, &mine)
 	var first client.TreeDetail
