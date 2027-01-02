@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capabilities/secret"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/capability/runconfig"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -64,7 +65,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 	printTask := func(t any) error { return c.out(t, func(w io.Writer) { printAnyTask(w, t) }) }
 	switch v {
 	case "request-secret", "run-with-secret", "secret-status":
-		return runSecret(ctx, c, v, rest)
+		return secret.RunTask(ctx, c.Command, v, rest)
 	case "journal", "notes": // notes: its name before Notes (ADR 0043)
 		return runJournal(ctx, env, "task", rest)
 	case "ls", "list":

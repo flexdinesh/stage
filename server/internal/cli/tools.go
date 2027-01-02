@@ -140,7 +140,8 @@ func runCall(ctx context.Context, env Env, args []string) error {
 		warnNewerServer(env.stderr(), env.CLIName(), ops.Client.BaseURL, gap, client.Health{})
 		cs = ss
 	}
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(input)})
+	// The name as given: an old one may take other arguments (CurrentTool).
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.pos[0], Arguments: json.RawMessage(input)})
 	if err != nil {
 		return err
 	}

@@ -41,7 +41,7 @@ Replayed spent alerts are marked read on the stream to suppress native
 alerts, without changing inbox receipts. Push checks the marker again
 at delivery. History alone never opens a replacement request.
 
-An [elevated command](elevated.md) that waits for its owner follows the same
+An [elevated command](../reference/exec.md) that waits for its owner follows the same
 rules, with the title "Command needs you" and the URL
 `/tasks/<id>/session#command-<uuid>`. It notifies for the approval and for each
 question, not after a wrong password.

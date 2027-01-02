@@ -18,7 +18,7 @@ reach the same private files and sockets. See [SECURITY.md](../../SECURITY.md).
 
 ## Trusted-host product path
 
-The [one-time request API](../api/secret-requests.md) uses the existing
+The [one-time request API](../reference/secret.md) uses the existing
 [installation trust model](../../SECURITY.md). This decision supersedes
 the product hold below only for that path. The isolated design, enrollment
 requirements and conformance tests still apply to claims of independent

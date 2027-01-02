@@ -5,6 +5,7 @@ package capability
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -42,6 +43,12 @@ type Operation struct {
 	Route string
 	// Formerly are its MCP tool's old names. They keep working, unlisted.
 	Formerly []string
+	// FormerInput is Translate(fn) when the tool took other arguments under its
+	// old names: a call by one keeps its old meaning. Nil: the same arguments.
+	FormerInput func(json.RawMessage) (json.RawMessage, error)
+	// Check refuses raw arguments before anything parses or echoes them. Nil:
+	// the input schema alone decides.
+	Check func(json.RawMessage) error
 	// Handler is Handle(fn): the typed function that runs it.
 	Handler Handler
 }

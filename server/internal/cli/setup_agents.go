@@ -154,7 +154,7 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if check && report.Problems > 0 {
-		return ExitError{1}
+		return ExitError{Code: 1}
 	}
 	return nil
 }

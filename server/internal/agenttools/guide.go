@@ -120,13 +120,13 @@ Solo (no way to start sessions)
 - Teams: you act in one team, your agent credential's ({cli} auth agent rotate --team ID), or on a private agent socket without one, the machine's (Team work only). Never switch teams or borrow a person's session: a refused team needs that person to select, join or reissue (--team ID or STAGE_TEAM_ID selects one per command).
 - The CLI exposes the same workflows through {cli} task, tree, schedule, journal, note and show. Run {cli} help for flags.`},
 	{topic: "secrets", title: "Private values", cliOnly: true, text: `` + "- " + contract.QuestionGuidance + `
-- Only for an enabled launch: {cli} task request-secret ID --attempt N --request-id UUID --key LABEL --purpose TEXT [--dir DIR -- EXE ARG...]. Reuse the UUID only on identical retries. All arguments are public.
-- Without a command, wait for ready, then {cli} task run-with-secret ID --attempt N --ref REF --dir DIR -- EXE ARG... asks for fresh approval.
-- {cli} task secret-status ID --attempt N --ref REF --wait-seconds 25 shows the state. Inspect it; never repeat an uncertain use.`},
-	{topic: "sudo", title: "Commands that need root or a password", text: `- Never run sudo yourself and never ask for the password. From the session Stage launched for your task, ask with request_elevated_command ({cli} sudo --reason TEXT -- COMMAND ARG...). It runs on this session's machine, as root.
-- asUser (--as-me) runs it as the user instead: for a program that calls sudo itself or refuses root, such as brew, yay or a maintenance script. Give the exact program and arguments; for a pipe or redirect use sh -c.
+- Only for an enabled launch ({cli} context says so): secret_request, or {cli} secret request --request-id UUID --key LABEL --purpose TEXT [--dir DIR -- EXE ARG...]. Task and attempt come from your session. Reuse the UUID only on identical retries. All arguments are public.
+- Without a command, wait for ready, then secret_run, or {cli} secret run --ref REF --dir DIR -- EXE ARG..., asks for fresh approval.
+- secret_status, or {cli} secret status --ref REF --wait-seconds 25, shows the state. Inspect it; never repeat an uncertain use.`},
+	{topic: "sudo", title: "Commands that need root or a password", text: `- Never run sudo yourself and never ask for the password. From the session Stage launched for your task, ask with exec_run and root true ({cli} exec run --root --reason TEXT -- COMMAND ARG..., or {cli} sudo for short). It runs on this session's machine, as root. Ordinary commands belong in your own shell.
+- Without root ({cli} exec run, or {cli} sudo --as-me) it runs as the user: for a program that calls sudo itself or refuses root, such as brew, yay or a maintenance script, or a command the user wants to approve. Give the exact program and arguments; for a pipe or redirect use sh -c.
 - The user reads the command in Stage, approves it, types the password there and answers what it asks (a yes or no, a code). You never see hidden answers. Say in the reason what it is for and what it changes. Prefer the smallest command; one at a time per run.
-- Still pending, running or asking? Do other work and poll get_elevated_command ({cli} sudo status ID), or end your turn without reporting the task: Stage messages this session when the command ended. {cli} sudo exits with the command's own code, or 3 when it has not ended.
+- Still pending, running or asking? Do other work and poll exec_status ({cli} exec status ID), or end your turn without reporting the task: Stage messages this session when the command ended. The CLI exits with the command's own code, or 3 when it has not ended.
 - Denied, expired or lost: do not ask again unless the user says so. Lost means nobody knows how far it got: check before you go on. If Stage cannot run it (commands are off or unavailable there, or Stage did not launch this session), tell the user the command to run by hand.`},
 }
 

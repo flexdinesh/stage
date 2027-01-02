@@ -51,11 +51,11 @@ the [local setup](runtime.md#enable-a-local-consumer) for another consumer.
    SHA-256 of just the JSON bytes, including spaces, without a trailing newline.
 3. Start a new task in that project. Have its session check
    `stage context --json`. Proceed only with `secretRequestsAvailable: true`.
-   Give the agent the public command. Here the returned `callerTaskId` is
-   12 and `launchAttempt` is 1. Substitute yours. Use a fresh lowercase UUID.
+   Give the agent the public command. Task and attempt come from its session.
+   Use a fresh lowercase UUID.
 
    ```sh
-   stage task request-secret 12 --attempt 1 --request-id "$(uuidgen | tr A-F a-f)" \
+   stage secret request --request-id "$(uuidgen | tr A-F a-f)" \
      --key sample --purpose "Count disposable input bytes" --json --dir / -- /usr/bin/wc -c
    ```
 
@@ -63,13 +63,13 @@ the [local setup](runtime.md#enable-a-local-consumer) for another consumer.
    project, team, account, machine and target. Treat the reason as a claim.
    Verify the executable, single argument `-c` and directory `/`. Type a
    made-up value only in the masked field. Choose **Allow once** or **Deny**.
-5. The agent checks `stage task secret-status 12 --attempt 1 --ref REF`
+5. The agent checks `stage secret status --ref REF`
    with the returned reference. Expect `succeeded` for exit zero or
    `denied` for refusal. Remove the setting and restart to disable.
 
 For **deferred use**, omit `--dir` and the command. **Provide once** holds
 input in memory until the original ten-minute deadline. Only once status
-is `ready` can the agent [propose the command](api/secret-requests.md#cli-and-mcp).
+is `ready` can the agent [propose the command](reference/secret.md#operations).
 Review it separately before allowing use.
 
 ## Save or override on the main machine

@@ -12,18 +12,18 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | note | markdown and checklists for the user | [note](note.md) |
 | ask | a question to the user | [agent questions](../api/agent-run.md#agent-questions) |
 | notify | what Stage tells the user | [notifications](../api/notifications.md) |
-| secret | a private value used without seeing it | [secret requests](../api/secret-requests.md) |
-| exec | a command the user approves | [elevated commands](../api/elevated.md) |
+| secret | a private value used without seeing it | [secret](secret.md), [the owner's side](../api/secret-requests.md) |
+| exec | a command the user approves | [exec](exec.md) |
 | project | projects, groups and workspaces | [projects](../api/projects.md) |
 | machine | where work runs and what has room | [machines](../api/machines.md) |
 | harness | connections, models and actions | [connections](../api/connections.md), [capabilities](../api/capabilities.md) |
 | snippet | saved prompt text | [snippet](snippet.md) |
 
-Tree, schedule, journal, note and snippet have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability.
+Tree, schedule, journal, note, secret, exec and snippet have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability.
 
 ## Names
 
-Operation = capability + verb: `stage note create`, `note_create`. Common verbs are `list`, `show`, `create`, `edit`, `delete` and `archive`. A verb on a part of the noun is two words: `stage project group list`, `project_group_list`. Older spellings stay as CLI aliases, and a renamed tool keeps its old name, unlisted, for one minor release.
+Operation = capability + verb: `stage note create`, `note_create`. Common verbs are `list`, `show`, `create`, `edit`, `delete` and `archive`. A verb on a part of the noun is two words: `stage project group list`, `project_group_list`. Older spellings stay as CLI aliases, and a renamed tool keeps its old name, unlisted, for one minor release. When the new tool takes other arguments, declare `FormerInput`, so a call by the old name keeps its old meaning.
 
 ## Add or move a capability
 

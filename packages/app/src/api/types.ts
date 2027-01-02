@@ -720,7 +720,7 @@ export interface Machine {
   elevated?: ElevatedPolicy;
 }
 export type ElevatedPolicy = "ask" | "off";
-/** A command a person approves and answers (docs/api/elevated.md). */
+/** A command a person approves and answers (docs/reference/exec.md). */
 export interface ElevatedCommand {
   id: string;
   /** The task whose agent asked; null: a person ran it from the machine's page. */

@@ -1,4 +1,4 @@
-// A machine's Commands tab and its setting (DESIGN.md "Elevated commands"): run one by hand, answer it, see the latest. Its owner only. API: docs/api/elevated.md.
+// A machine's Commands tab and its setting (DESIGN.md "Elevated commands"): run one by hand, answer it, see the latest. Its owner only. API: docs/reference/exec.md.
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { keys, useMachineCommands } from "../api/queries.ts";

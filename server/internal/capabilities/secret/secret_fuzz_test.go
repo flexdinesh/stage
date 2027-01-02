@@ -1,4 +1,4 @@
-package agenttools
+package secret_test
 
 import (
 	"bytes"
@@ -9,32 +9,41 @@ import (
 	"slices"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/flexdinesh/stage/server/internal/capabilities"
+	"github.com/flexdinesh/stage/server/internal/capabilities/secret"
 )
 
 // secretFields are the exact fields of each secret tool, by the path of the
 // object they belong to.
 var secretFields = map[string]map[string][]string{
-	"request_secret": {
+	"secret_request": {
 		"":              {"taskId", "attempt", "callerSession", "requestId", "key", "purpose", "command"},
 		"callerSession": {"connectionId", "externalSessionId"},
 		"command":       {"executable", "args", "dir"},
 	},
-	"run_with_secret": {
+	"secret_run": {
 		"":              {"taskId", "attempt", "callerSession", "ref", "command"},
 		"callerSession": {"connectionId", "externalSessionId"},
 		"command":       {"executable", "args", "dir"},
 	},
-	"get_secret_request": {
+	"secret_status": {
 		"":              {"taskId", "attempt", "callerSession", "ref", "waitSeconds"},
 		"callerSession": {"connectionId", "externalSessionId"},
 	},
 }
 
-// Arguments of a secret tool are read one way only: an accepted value is one
+// Arguments of a secret tool, called by its name or its old one, are read one
+// way only: an accepted value is one
 // object of at most 64 KiB with exact field names, none repeated and no
 // null, and what it decodes to is accepted again.
 func FuzzSecretArguments(f *testing.F) {
-	tools := []string{"request_secret", "run_with_secret", "get_secret_request"}
+	tools := []string{"secret_request", "secret_run", "secret_status", "request_secret", "run_with_secret", "get_secret_request"}
+	inputs := map[string]func() any{
+		"secret_request": func() any { return new(secret.RequestArgs) },
+		"secret_run":     func() any { return new(secret.RunArgs) },
+		"secret_status":  func() any { return new(secret.StatusArgs) },
+	}
 	for i, s := range []string{
 		`{"taskId":7,"attempt":1,"callerSession":{"connectionId":3,"externalSessionId":"s1"},"requestId":"64b5877f-ee17-41e6-bb34-5d94b7d27778","key":"example","purpose":"Check the account","command":{"executable":"/opt/consume","args":["check"],"dir":"/home/user"}}`,
 		`{"taskId":7,"attempt":1,"ref":"r1","command":{"executable":"/opt/consume","args":[],"dir":"/"}}`,
@@ -45,14 +54,21 @@ func FuzzSecretArguments(f *testing.F) {
 		`{"taskId":7,"attempt":1}{"taskId":8}`,
 		`{"taskId":7,"attempt":1,"value":"hunter22"}`,
 		`null`,
+		`{"requestId":"64b5877f-ee17-41e6-bb34-5d94b7d27778","key":"example","purpose":"Check the account"}`,
+		`{"ref":"r1","command":{"executable":"/opt/consume","args":[],"dir":"/"}}`,
+		`{"ref":"r1","attempt":1,"taskId":null}`,
 	} {
 		f.Add(uint8(i), []byte(s))
 	}
 	f.Fuzz(func(t *testing.T, which uint8, data []byte) {
-		tool := tools[int(which)%len(tools)]
-		input := secretInput(tool)
-		if !validSecretArguments(data, input) {
+		called := tools[int(which)%len(tools)]
+		tool, args, err := capabilities.ToolCall(called, data)
+		if err != nil {
 			return
+		}
+		input := inputs[tool]()
+		if !bytes.Equal(args, data) || json.Unmarshal(args, input) != nil {
+			t.Fatalf("accepted %q as %q", data, args)
 		}
 		if len(data) > 64<<10 || !utf8.Valid(data) {
 			t.Fatalf("accepted %d bytes, UTF-8 %v", len(data), utf8.Valid(data))
@@ -70,7 +86,7 @@ func FuzzSecretArguments(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(again) <= 64<<10 && !validSecretArguments(again, secretInput(tool)) {
+		if _, _, err := capabilities.ToolCall(called, again); len(again) <= 64<<10 && err != nil {
 			t.Fatalf("accepted %q but not what it means, %s", data, again)
 		}
 	})

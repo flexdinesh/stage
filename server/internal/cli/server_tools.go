@@ -76,6 +76,9 @@ func gapOf(local, server []*mcp.Tool) toolGap {
 			g.tools = append(g.tools, st.Name)
 			continue
 		}
+		if name != st.Name {
+			continue // its arguments are older too
+		}
 		have := inputFields(local[i])
 		for _, f := range inputFields(st) {
 			if !slices.Contains(have, f) {

@@ -69,7 +69,7 @@ func runSkill(env Env, args []string) error {
 		return err
 	}
 	if st.Status == agentskill.StatusFailed {
-		return ExitError{1}
+		return ExitError{Code: 1}
 	}
 	return nil
 }

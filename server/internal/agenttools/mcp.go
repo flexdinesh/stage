@@ -27,7 +27,7 @@ const runnerGuide = `You work Stage tasks when the user or your launch prompt as
 - Steps only the user can do by hand (a secret, a DNS change, a check on a real device) go in a note, never in the journal alone: note_list {task}, then note_edit append on the task's open note, or note_create with taskId. One "- [ ]" line per step, in order, starting with a verb and naming the exact page, command or value; how to do it and how to tell it worked indented below; never a secret's value. They do not hold the task back: finish as usual and say in the summary that steps are left. Edit a note the user wrote only when asked.
 - ` + contract.QuestionGuidance + `
 - Ask the user: report_task {state: "needs_input", question, options?, requestId}; wait_task {id, question: <question.id>} returns on the answer; get_task's agentInbox has the answers and the user's messages. One question at a time. From a session Stage launched for the task, ask through your harness instead.
-- A command that needs root or asks for a password: never run sudo yourself and never ask for the password. Use request_elevated_command (or {cli} sudo --reason TEXT -- COMMAND; --as-me for a program that calls sudo itself, such as brew, yay or a script). The user approves it in Stage, types the password there and answers what it asks. Nothing else to do meanwhile? End your turn: Stage messages this session with the result.
+- A command that needs root or asks for a password: never run sudo yourself and never ask for the password. Use exec_run with root true, or without root for a program that calls sudo itself, such as brew, yay or a script (CLI: {cli} sudo --reason TEXT -- COMMAND; --as-me without root). The user approves it in Stage, types the password there and answers what it asks. Nothing else to do meanwhile? End your turn: Stage messages this session with the result.
 - Record work details as they appear or change (all optional, never guessed): set_work_details with pullRequests (url, state draft|open|merged|closed), branch, commit, worktree, links. Before you finish, check each is still true and update what is missing or stale: every pull request you opened and its state now, the branch you worked on, the final commit, links the user needs.
 - When delegating parts of one task, have helpers return results to you. Keep the task running and use journal_add for progress. Collect and verify the required results, then report the task yourself.
 - Finish with report_task, the one way to finish, your own launched task included: completed with summary (branch, worktree, prUrl, commit, links) completes the task and releases dependents (complete=false leaves it for review; with review required it stays done for a person, and the result says reviewRequired); closed with summary saying why the work will not be done (dependents stay blocked); failed with reason. release_task hands it back unfinished. Report completion only after all requested work and follow-ups are done and no question or approval is pending.
@@ -49,7 +49,7 @@ func NewServer(o *Ops) *mcp.Server {
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "stage", Title: "stage", Version: Version},
 		&mcp.ServerOptions{Instructions: instructions})
-	s.AddReceivingMiddleware(renamedTools, retiredDestinationInputs, secretArguments)
+	s.AddReceivingMiddleware(declaredCalls, retiredDestinationInputs)
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	destructive := true
 	del := &mcp.ToolAnnotations{DestructiveHint: &destructive}
@@ -97,11 +97,6 @@ func NewServer(o *Ops) *mcp.Server {
 	add(s, o, "resume_task", "Resume a paused task: its same session continues where it left off (start_task begins a new one instead). A pause that is still only requested is withdrawn. A member of a paused tree waits for tree_resume.", nil, o.ResumeTask)
 	add(s, o, "stop_task", "Interrupt a task's running session: the same as pause_task when now. stop.state pending: its machine may be offline; Stage sends the stop once it is back.", nil, o.StopTask)
 	add(s, o, "duplicate_task", "Copy a task into a new backlog task.", nil, o.DuplicateTask)
-	add(s, o, "request_secret", "Ask the owner in Stage for one-time input on this launch. Public metadata only, never a secret. Include the exact enabled command (absolute executable, ordered args, absolute dir) for a single review or omit it for supply only. Retry unchanged with the same requestId.", nil, o.RequestSecret)
-	add(s, o, "run_with_secret", "Propose the exact enabled command for a ready ref. Requires fresh owner approval. Retry only the identical command on this ref. No secret input or command output.", nil, o.RunWithSecret)
-	add(s, o, "get_secret_request", "Read ref, state and expiry only. Wait up to 25 seconds for a change. Never repeat a use after an unknown outcome.", ro, o.GetSecretRequest)
-	add(s, o, "request_elevated_command", "Ask the user in Stage to run one exact command on this session's machine as root (installing a package, editing a system file), or as the user for a program that calls sudo itself (asUser). The user reads the command, types the password and answers anything it asks; you never see or send a password. Waits up to 25 seconds. Still pending? Poll get_elevated_command, or end your turn: Stage messages this session when the command ended. One at a time per run.", nil, o.RequestElevated)
-	add(s, o, "get_elevated_command", "State, exit code and the end of the output of a command from request_elevated_command: pending (approval), running, asking (the user must reply), succeeded, failed, denied, expired, stopped or lost. Never repeat a denied or lost command unasked.", ro, o.GetElevated)
 	add(s, o, "wait_task", "Wait until a task reaches a state (default: needs input or finished) or a timeout. On an agent-run task, question waits for the user's answer to your question and messageAfter for a new message from the user (both return question and messages).", ro, o.WaitTask)
 	addWorkTools(s, o, ro)
 
@@ -148,8 +143,8 @@ func retiredDestinationInputs(next mcp.MethodHandler) mcp.MethodHandler {
 // formerTools maps the old names of renamed tools to the listed ones.
 var formerTools = capabilities.FormerTools()
 
-// CurrentTool is the listed name of a tool called by name: an agent that
-// started before a tool was renamed keeps calling the old one.
+// CurrentTool is the listed name of the tool name finds. To call a tool, send
+// the name as it was given: the server also translates an old tool's arguments.
 func CurrentTool(name string) string {
 	if current, ok := formerTools[name]; ok {
 		return current
@@ -157,10 +152,19 @@ func CurrentTool(name string) string {
 	return name
 }
 
-func renamedTools(next mcp.MethodHandler) mcp.MethodHandler {
+// declaredCalls lets each capability operation rename, translate and refuse
+// its calls (capabilities.ToolCall) before the SDK reads their arguments: an
+// agent that started before a tool was renamed keeps calling the old one.
+func declaredCalls(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		if call, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && method == "tools/call" {
-			call.Name = CurrentTool(call.Name)
+			name, args, err := capabilities.ToolCall(call.Name, call.Arguments)
+			if err != nil {
+				result := &mcp.CallToolResult{}
+				result.SetError(err)
+				return result, nil
+			}
+			call.Name, call.Arguments = name, args
 		}
 		return next(ctx, method, req)
 	}
@@ -179,9 +183,6 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 		return
 	}
 	input := capability.InputSchema[In](runconfig.Schemas)
-	if secretInput(name) != nil {
-		secretSchema(input)
-	}
 	capability.AddTool(s, &o.API, &mcp.Tool{Name: name, Description: desc, Annotations: ann, InputSchema: input}, op)
 }
 

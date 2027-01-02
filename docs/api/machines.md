@@ -172,7 +172,7 @@ Owner only. Send one of six strict request bodies.
 - `{ "formFactor": "auto"|"laptop"|"desktop"|"server" }` sets the same icon from its form factors only, for older clients. Send `formFactor` alone.
 - `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }` requires at least one field. Stage trims `label` and requires 1 to 100 characters. A changed policy applies at once and `auto` may send an update. Machine 1 rejects `updatePolicy` with 409 `local_machine` (the server updates only when someone runs it).
 - `{ "runLimit": number|null }` (1 to 1000) sets how many runs hold back Auto starts there; `null` is no limit. Waiting Auto tasks are tried at once. Send `runLimit` alone.
-- `{ "elevated": "ask"|"off" }` sets whether [commands](elevated.md) can be requested there (default `ask`). `off` leaves a running one alone. Send `elevated` alone.
+- `{ "elevated": "ask"|"off" }` sets whether [commands](../reference/exec.md) can be requested there (default `ask`). `off` leaves a running one alone. Send `elevated` alone.
 
 200 `Machine`. 400 invalid or mixed color, icon, form factor, run limit or elevated request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
 

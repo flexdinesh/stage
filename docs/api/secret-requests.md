@@ -1,146 +1,19 @@
-# One-time secret requests
+# Secret requests: reviews and saved input
 
-The [trusted-host path](../adr/0046-one-time-secrets.md#trusted-host-product-path)
-uses the current task and Stage's account and machine permissions. **Off by
-default.** An operator can [enable a local consumer](../runtime.md#enable-a-local-consumer)
-or [pin a shared HTTPS worker](../runtime.md#enable-a-worker-consumer).
-A disabled server returns unavailable and never opens an input form. The isolated
-launch capability in the harness manifest describes a different guarantee.
+Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too.
 
-## Scope and eligibility
+The owner's side of [one-time secrets](../reference/secret.md): reviewing a request, supplying a value, saving values. That page has the agent's side, who may ask, the states, the limits and the agent's errors. **Off by default.**
 
-All paths below start with
-`/api/tasks/{id}/attempts/{attempt}/secret-requests`. Use the current
-task ID and positive `launchAttempt` from the task. All routes are team
-scoped. Use the normal [team selection](access.md#team-selection) header.
-No scope fields in JSON. The server checks the live task, project, attempt
-and revision, session, connection, installation, team, initiator and machine
-registration again in receipt transactions.
+All paths below start with `/api/tasks/{id}/attempts/{attempt}/secret-requests`. They are team scoped and take the normal [team selection](access.md#team-selection) header, with no scope fields in JSON. The server checks the live task, attempt, session, connection, initiator and machine registration again for every decision. An adapter reinstall or a changed native execution invalidates the review. A receipt can still be read while Stage authorizes the attempt, even if delivery is down. On a shared server only the account that started the run reviews: the machine's owner or an admin gets no override. Personal mode uses the implicit local owner.
 
-- A current confirmed Stage launch on the main machine or pinned worker, running or
-  needs_input, active connection, no stop, pause, archive, close,
-  completion or schedule. No external session, agent claim or personal worker run.
-  The [adapter](../harnesses.md#trusted-host-proposals) must confirm an
-  active top-level session on that machine. An adapter reinstall or a
-  changed native execution invalidates the review. A receipt can still
-  be read while Stage authorizes the attempt, even if delivery is down.
-- Shared mode requires the attempt's verified account, current membership,
-  work visibility, live access and retained destination rights. An account
-  agent can propose for that account with live read access. A machine
-  credential alone has no delegation. The registration owner or an admin
-  gets no override. Personal mode uses the implicit local owner.
-- Agent routes require one `Stage-Caller-Session: connectionId:externalSessionId`
-  matching the current task session, including for support and status.
-  Use the existing caller-session transport in CLI and MCP. The hint never
-  authenticates a person. Never include a secret anywhere on these routes.
-- Owner routes require live interaction and the [owner transport](../runtime.md#one-time-input).
-  Omit caller-session, tool and credential headers. Shared requests use the
-  canonical browser session cookie. Keep team and origin checks. Never use
-  agent tools, the worker gateway, ordinary questions, a general mutation
-  queue or retry middleware for approval. Fetch directly with no caching,
-  redirects, logging, persistence or automatic replay. Treat all proposal
-  text as untrusted. Render it literally with argument boundaries and
-  distinguish supply alone from approving use.
-
-## Agent routes
-
-| Method and suffix | Request | 200 response |
-| --- | --- | --- |
-| GET `/support` | No body | `{"available":true,"code":""}` or `{"available":false,"code":"secret_unavailable"}` or `{"available":false,"code":"secret_session_unavailable"}` |
-| POST (base path) | `{requestId,key,purpose,command?}` | Status |
-| POST `/{ref}/propose` | `{command}` for a ready reference | Status |
-| GET `/{ref}` | Optional `?waitSeconds=0` through `25` | Status |
-
-Support is for this run. `secret_unavailable` means no trusted target.
-`secret_session_unavailable` means the harness or active session could
-not confirm support. Neither code discloses adapter diagnostics. The
-request or proposal checks exact command
-equality. A status wait returns immediately for ready or terminal states.
-Otherwise it returns on the first observed state change or timeout. A
-timeout leaves the state unchanged. Bound the client wait independently.
-A reference is a lookup ID only. No agent inventory, private read, value,
-output, execution ID, child error or approval handle.
-
-Use JSON with exact field names, no extra or duplicate fields, nulls,
-trailing values or content encoding, at most 64 KiB. All UUIDs are
-canonical lowercase nonzero strings. Generate a fresh random UUID for
-`requestId` per new request and reuse it only for identical retries on
-that attempt. No generic replay key. An identical request or identical
-proposal on the same reference returns current status while the snapshot
-exists. The reference itself identifies the single proposal slot. A
-changed retry conflicts. After restart or snapshot expiry use status by
-reference. Reusing a spent request ID cannot open another review.
-
-```json
-{
-  "requestId": "64b5877f-ee17-41e6-bb34-5d94b7d27778",
-  "key": "example",
-  "purpose": "Check the configured account",
-  "command": {"executable": "/opt/consume", "args": ["check"], "dir": "/"}
-}
-```
-
-`key` matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`. Purpose is nonblank
-printable UTF-8 up to 512 bytes. Command requires absolute executable and
-working directory and an explicit ordered string array (empty allowed).
-At most 64 arguments and 8192 printable UTF-8 bytes total. No shell
-parsing, expansion or path normalization. All these fields are public.
-
-Status has exactly `{ref,state,expires}`. Expiry is an RFC 3339 timestamp,
-ten minutes from creation. One open request, 32 total per attempt.
-Combined requests go from `pending_input` to `running` on approval.
-Omit command to request supply only. Approval becomes `ready` with input
-in memory until the same deadline. Proposing the exact command changes
-it to `pending_approval` with a fresh revision and decision. Approval then
-enters `running`. Terminal states are `denied`, `expired`, `succeeded`,
-`failed` and `unknown`. Never redispatch after uncertainty. Cancellation
-can leave effects. A lost acknowledgement can leave `running` until
-recovery. Startup expires open reviews and marks interrupted runs unknown.
-
-## CLI and MCP
-
-Use `stage context --json` or `get_context` first. Use the returned
-`callerTaskId` and `launchAttempt` only when `secretRequestsAvailable` is
-true. A missing caller, unsupported run, older server or failed support
-check leaves the feature off. For a disabled attempt, `secretRequestsReason`
-offers fixed guidance about configuration or checking caller access.
-The check grants no access and reveals no program inventory. Each call uses
-the usual [caller and team selection](agent-interface.md#agent-interface).
-Supply no private values, even as labels, reasons or arguments.
-
-Both MCP profiles (stdio and HTTP) take `taskId`, `attempt` and the optional
-`callerSession` argument on all three tools. The caller must resolve.
-The remaining fields match the agent routes above.
-
-| Tool | Additional fields | CLI |
-| --- | --- | --- |
-| `request_secret` | `requestId`, `key`, `purpose`, optional `command` | `stage task request-secret ID --attempt N --request-id UUID --key LABEL --purpose TEXT [--dir DIR -- EXE ARG...]` |
-| `run_with_secret` | `ref`, `command` | `stage task run-with-secret ID --attempt N --ref REF --dir DIR -- EXE ARG...` |
-| `get_secret_request` | `ref`, optional `waitSeconds` | `stage task secret-status ID --attempt N --ref REF [--wait-seconds 0..25]` |
-
-Generate the request UUID before submitting and retain it for identical
-retries. The CLI passes every argument after the executable literally,
-including empty strings and flags. Quote them for your own shell. Supply
-the operator's exact absolute working directory before `--`. For example,
-given an enabled consumer and a fresh request ID in `$id`, the request looks like this.
-
-```sh
-stage task request-secret 7 --attempt 1 --request-id "$id" --key sample \
-  --purpose "Check the configured account" --json --dir / -- /opt/consume check
-```
-
-For deferred use omit the entire command including `--dir`. Wait for
-`ready`, then propose the command once using the returned reference.
-The owner makes a second decision in Stage. No tool can approve, supply
-input, list keys or retrieve output.
-
-CLI exit 0 means a receipt was read, including denial, expiry or failure.
-Inspect `state` before continuing. `--json` returns the same three fields
-as MCP. A wait defaults to zero and allows five extra seconds for transport.
-A failed request gives a tool error or nonzero exit. Access failures and
-missing work give `session_unavailable`. Unexpected responses or transport
-errors give `secret_uncertain`. Read status by reference when available.
-Never start a replacement use to recover an uncertain result.
+Owner routes require live interaction and the [owner transport](../runtime.md#one-time-input).
+Omit caller-session, tool and credential headers. Shared requests use the
+canonical browser session cookie. Keep team and origin checks. Never use
+agent tools, the worker gateway, ordinary questions, a general mutation
+queue or retry middleware for approval. Fetch directly with no caching,
+redirects, logging, persistence or automatic replay. Treat all proposal
+text as untrusted. Render it literally with argument boundaries and
+distinguish supply alone from approving use.
 
 ## Owner routes
 
@@ -267,18 +140,15 @@ password managers and other same-user processes are outside this guarantee.
 
 ## Errors and integration
 
-Standard access, team, origin and content-type errors apply. Hidden,
-unsupported or stale runs, missing or mismatched callers and absent
-receipts get 404 `session_unavailable` (hidden work can return the
-ordinary task 404). A disallowed owner transport gets 403
+Standard access, team, origin and content-type errors apply, and the
+[agent's codes](../reference/secret.md#errors). Hidden work can return the
+ordinary task 404. A disallowed owner transport gets 403
 `secret_owner_required` or the existing principal or gateway denial.
-400 `secret_invalid` covers body, IDs and wait bounds. 409 codes are
-`secret_unavailable` (session, target or requested vault unavailable or changed),
-`secret_vault_locked` (owner catalog read failed and locked saved input),
-`secret_command_unavailable` (not the pinned command), `secret_busy`
-(open request or cap) and `secret_conflict` (changed retry, stale review
-or wrong state, stale vault revision, duplicate name, full catalog or changed entry). On 503 `secret_uncertain` read status. Do not resend a
-decision.
+409 `secret_vault_locked` means the owner's catalog read failed and locked
+saved input. `secret_unavailable` also covers a vault that is unavailable or
+changed, and `secret_conflict` a stale review or vault revision, a duplicate
+name, a full catalog or a changed entry. On 503 `secret_uncertain` read
+status. Do not resend a decision.
 
 Go clients can mirror [Request, Command, Status and HostReview](../../server/internal/secretuse/host.go)
 and [the handler bodies](../../server/internal/api/handlers_secrets.go).
