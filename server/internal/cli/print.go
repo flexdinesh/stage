@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
 	notes "github.com/flexdinesh/stage/server/internal/capabilities/note"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -575,7 +576,7 @@ func printRef(w io.Writer, r agenttools.RefOut) {
 	case r.Project != nil:
 		fmt.Fprintf(w, "project %d  %s\n", r.Project.ID, r.Project.Title)
 	case r.Entry != nil:
-		printJournalEntry(w, *r.Entry)
+		journal.Print(w, *r.Entry)
 		fmt.Fprintf(w, "\n%s\n", strings.TrimRight(r.Entry.Text, "\n"))
 	case r.Kind == "session" && r.Session != nil:
 		printSessionDetail(w, *r.Session)

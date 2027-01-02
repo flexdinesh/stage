@@ -9,6 +9,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // CLI starts the command called name ("note create"), with the global flags
@@ -102,6 +104,37 @@ func IfGiven[T any](c *Command, name string, v T) *T {
 		return nil
 	}
 	return &v
+}
+
+// ClearableID is --NAME ID, --no-NAME (null) or neither.
+func (c *Command) ClearableID(name string, id int64, none bool) (contract.Optional[int64], error) {
+	switch {
+	case none && c.Given(name):
+		return contract.Optional[int64]{}, Usagef("%s: choose --%s or --no-%s", c.Flags.Name(), name, name)
+	case none:
+		return contract.Optional[int64]{Set: true, Null: true}, nil
+	case c.Given(name):
+		return contract.Optional[int64]{Set: true, V: id}, nil
+	}
+	return contract.Optional[int64]{}, nil
+}
+
+// SessionFlags register --PREFIX-connection and --PREFIX-session, which keep
+// a session's external id and its connection together. The session is nil when
+// neither is given.
+func (c *Command) SessionFlags(prefix string) func() (*contract.SessionRef, error) {
+	var ref contract.SessionRef
+	c.Flags.Int64Var(&ref.ConnectionID, prefix+"-connection", 0, "Stage harness connection ID")
+	c.Flags.StringVar(&ref.ExternalSessionID, prefix+"-session", "", "external session ID")
+	return func() (*contract.SessionRef, error) {
+		if !c.Given(prefix+"-connection") && !c.Given(prefix+"-session") {
+			return nil, nil
+		}
+		if ref.ConnectionID <= 0 || strings.TrimSpace(ref.ExternalSessionID) == "" {
+			return nil, Usagef("supply --%s-connection and --%s-session together", prefix, prefix)
+		}
+		return &ref, nil
+	}
 }
 
 // OneID is the id that is the only positional arg.

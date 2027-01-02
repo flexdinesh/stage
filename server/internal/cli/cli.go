@@ -467,10 +467,8 @@ Run by: a tree is run by Stage (default: roots wait for a start, other members l
         their needs are completed) or by an agent (Stage launches none on its own; members
         whose needs are completed read ready to claim). Members follow their tree
         (tree edit --run-by); task --run-by applies to a standalone task.
-  stage task|tree journal ID [list] [--kind notes|events|all] [--category C] [--q TEXT]
-                            [--task ID (tree only)] [--cursor CURSOR] [--limit N]
-  stage task|tree journal ID add --text TEXT [--category C] [--request-id KEY] [--source-task ID]
-  stage task|tree journal ID get ENTRY_ID
+  stage task|tree journal ID [list|add|get ENTRY_ID]
+                            the journal of one task or tree; flags: stage journal --help
 Global: --url URL (env STAGE_URL; unix:///abs/path.sock for a socket; default: the private default
         socket when a server owns it, else http://127.0.0.1:7380) --json
 Shared: --human uses the saved CLI session for the selected address.
@@ -528,20 +526,8 @@ func newCmd(env Env, name string) *cmd {
 	return c
 }
 
-// sessionFlags keeps the external ID and its connection together.
 func (c *cmd) sessionFlags(prefix string) func() (*contract.SessionRef, error) {
-	var ref contract.SessionRef
-	c.fs.Int64Var(&ref.ConnectionID, prefix+"-connection", 0, "Stage harness connection ID")
-	c.fs.StringVar(&ref.ExternalSessionID, prefix+"-session", "", "external session ID")
-	return func() (*contract.SessionRef, error) {
-		if !c.set(prefix+"-connection") && !c.set(prefix+"-session") {
-			return nil, nil
-		}
-		if ref.ConnectionID <= 0 || strings.TrimSpace(ref.ExternalSessionID) == "" {
-			return nil, Usagef("supply --%s-connection and --%s-session together", prefix, prefix)
-		}
-		return &ref, nil
-	}
+	return c.SessionFlags(prefix)
 }
 
 func (c *cmd) parse(args []string) (err error) {

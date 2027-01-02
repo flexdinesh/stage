@@ -8,7 +8,7 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | task | saved work, its run, report and session | [tasks](../api/tasks.md), [agent-run work](../api/agent-run.md), [sessions](../api/sessions.md), [completion](../api/completion.md) |
 | tree | tasks that wait for each other | [trees](../api/trees.md) |
 | schedule | recurring work | [schedules](../api/schedules.md) |
-| journal | what happened on a task or tree | [journals](../api/journals.md) |
+| journal | what happened on a task or tree | [journal](journal.md) |
 | note | markdown and checklists for the user | [note](note.md) |
 | ask | a question to the user | [agent questions](../api/agent-run.md#agent-questions) |
 | notify | what Stage tells the user | [notifications](../api/notifications.md) |
@@ -17,9 +17,9 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | project | projects, groups and workspaces | [projects](../api/projects.md) |
 | machine | where work runs and what has room | [machines](../api/machines.md) |
 | harness | connections, models and actions | [connections](../api/connections.md), [capabilities](../api/capabilities.md) |
-| snippet | saved prompt text and images | [snippets](../api/snippets.md) |
+| snippet | saved prompt text | [snippet](snippet.md) |
 
-Only note has moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability.
+Journal, note and snippet have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability.
 
 ## Names
 

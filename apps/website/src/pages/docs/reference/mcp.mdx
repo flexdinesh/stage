@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_journal`, `read_journal`, `get_journal_entry`, `note_list`, `note_show`, `note_create`, `note_edit`, `report_task`, `set_work_details`, `release_task` and `wait_task`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `report_task`, `set_work_details`, `release_task` and `wait_task`.
 
 ### Caller identity
 
@@ -53,7 +53,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Report progress or return a claim | `report_task`, `release_task` |
 | Record the pull request, branch and links | `set_work_details` |
 | Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
-| Read and write journal entries | `read_journal`, `get_journal_entry`, `append_journal` |
+| Read and write journal entries | `journal_list`, `journal_show`, `journal_add` |
 
 Use `brief: true` on `get_task` or `get_tree` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
 
@@ -116,5 +116,6 @@ Open boxes on a task’s note show on the task and the Dashboard. They never sto
 | Inspect machines and destinations | `list_machines`, `get_machine`, `list_connections` |
 | Inspect harnesses and models | `list_harnesses`, `get_harness_status`, `list_models` |
 | Discover and run harness actions | `list_actions`, `run_action` |
-| Read saved snippets | `list_snippets`, `get_snippet` |
-| Manage snippets and attachments | `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` |
+| Read saved snippets | `snippet_list`, `snippet_show` |
+| Save, change or remove snippets | `snippet_create`, `snippet_edit`, `snippet_delete` |
+| Remove an image from a backlog task, a schedule or an upload | `delete_attachment` |

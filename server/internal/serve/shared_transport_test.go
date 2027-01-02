@@ -390,7 +390,7 @@ func assertMCP(t *testing.T, h *http.Client, endpoint, token string, taskID int6
 
 func appendMCPNote(t *testing.T, s *mcp.ClientSession, taskID int64, note string) (db.JournalEntry, error) {
 	t.Helper()
-	out, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "append_journal", Arguments: map[string]any{
+	out, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "journal_add", Arguments: map[string]any{
 		"taskId": taskID, "text": note, "requestId": note,
 	}})
 	if err != nil || out.IsError {

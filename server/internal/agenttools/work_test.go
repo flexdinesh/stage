@@ -228,7 +228,7 @@ func TestPickupBriefAndLastNoteTools(t *testing.T) {
 		t.Fatalf("get_task brief %q", briefed.Brief)
 	}
 	mustCall(t, cs, "claim_task", map[string]any{"taskId": task.ID}, nil)
-	mustCall(t, cs, "append_journal", map[string]any{"taskId": task.ID, "text": "Parser ported, tests next", "requestId": "n1"}, nil)
+	mustCall(t, cs, "journal_add", map[string]any{"taskId": task.ID, "text": "Parser ported, tests next", "requestId": "n1"}, nil)
 	var rows agenttools.TasksOut
 	mustCall(t, cs, "list_tasks", map[string]any{"project": fmt.Sprint(p.ID)}, &rows)
 	if len(rows.Tasks) != 1 || rows.Tasks[0].LastNote == nil || *rows.Tasks[0].LastNote != "Parser ported, tests next" {

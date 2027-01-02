@@ -40,12 +40,12 @@ func TestToolsListsTheMCPTools(t *testing.T) {
 	for _, tool := range res.Tools {
 		want = append(want, tool.Name)
 	}
-	if !slices.Equal(names, want) || !slices.Contains(names, "append_journal") {
+	if !slices.Equal(names, want) || !slices.Contains(names, "journal_add") {
 		t.Fatalf("stage tools %v, MCP tools %v", names, want)
 	}
-	code, stdout, _ = h.run("", "tools", "append_journal")
+	code, stdout, _ = h.run("", "tools", "journal_add")
 	if code != 0 || !strings.Contains(stdout, `"requestId"`) || !strings.Contains(stdout, "Append an immutable entry") {
-		t.Fatalf("tools append_journal: %d %s", code, stdout)
+		t.Fatalf("tools journal_add: %d %s", code, stdout)
 	}
 	if code, _, stderr = h.run("", "tools", "nope"); code != 2 || !strings.Contains(stderr, `unknown tool "nope"`) {
 		t.Fatalf("unknown tool: %d %s", code, stderr)

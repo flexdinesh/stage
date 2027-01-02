@@ -273,3 +273,16 @@ acceptance only through inferred completion.
 New `backlog` task with the same project, title, prompt, images (copied), execution config (launch options included); no copied notes, no tree, no needs, no schedule.
 An optional JSON draft takes `title`, `prompt`, `connectionId`, `workspaceId`, and optional `projectId`, `executionConfig`, and `attachmentIds` under the create rules. For a draft, `attachmentIds` selects source images to copy and staged images to attach. Both forms record the source link in the copy's journal.
 201 `Task`. 404.
+
+## Images
+
+`Attachment`: `{ "id": 4, "name": "error.png", "mimeType": "image/png", "sizeBytes": 48211 }`. Types: `image/png|jpeg|gif|webp` (sniffed from the bytes), max 10 MB each, max 8 per task or schedule. Stored in the database. An upload is *staged* until a task or schedule attaches it; staged uploads older than 24h are deleted hourly. A launch delivers a task's images the harness's way ([execution.md](../execution.md): T3 uploads, OpenCode prompt files, Codex input items, Claude Code files); images are accepted only where the connection's `images` operation is available (`GET /api/connections/:connectionId/capabilities`, scoped with `workspaceId`): a task or schedule create with `attachmentIds`, an update that adds an image, and an update that moves images to another connection are 400 with the operation's reason elsewhere, and answer the harness error (502; 409 `connection_unavailable` without an adapter) when its capabilities can't be read. The MCP tools gate the same way.
+
+### `POST /api/uploads`
+Multipart form, field `file` (one image). 201 `Attachment` (staged). 400 not an accepted image type, empty, over 10 MB.
+
+### `GET /api/attachments/:id`
+200 raw image bytes (`Content-Type` = `mimeType`, `nosniff`; cached as immutable, on a shared server `no-store`). 404.
+
+### `DELETE /api/attachments/:id`
+Deletes a staged upload, an image of a schedule, or an image of a `backlog` task. 204. 404. 409 when the task has left backlog (images are read-only after launch). MCP `delete_attachment {id}` returns `{deleted, id}`.

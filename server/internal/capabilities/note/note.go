@@ -32,7 +32,7 @@ var Capability = capability.Capability{
 		{
 			Verb: "create", Effect: capability.Write, Runner: true,
 			Route: "POST /api/notes", Formerly: []string{"create_note"}, Handler: capability.Handle(Create),
-			Description: "Create a note for the user: title and markdown body, optional projectId and taskId (a task's note takes the task's project). Without being asked, create one only for steps the user must do by hand for a task to be complete: pass taskId and write one \"- [ ] step\" line per step, with how to do it indented below. If the task already has an open note, add to it with note_edit. Work an agent will run is create_task; progress is append_journal.",
+			Description: "Create a note for the user: title and markdown body, optional projectId and taskId (a task's note takes the task's project). Without being asked, create one only for steps the user must do by hand for a task to be complete: pass taskId and write one \"- [ ] step\" line per step, with how to do it indented below. If the task already has an open note, add to it with note_edit. Work an agent will run is create_task; progress is journal_add.",
 		},
 		{
 			Verb: "edit", Effect: capability.Write, Runner: true,

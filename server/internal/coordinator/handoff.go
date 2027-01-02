@@ -84,7 +84,7 @@ func ResultHandoffs(sources []db.Acceptance) map[int64]string {
 func ComposeResultHandoff(r db.ResultEvidence, maxChars int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "<handoff from=\"stage\">\nThis task needs %q (task #%d), completed %s.\nAccepted result #%d (%s), captured %s.\n", r.Title, r.TaskID, r.AcceptedAt.UTC().Format(time.RFC3339), r.AcceptanceID, r.Provenance, r.CapturedAt.UTC().Format(time.RFC3339))
-	fmt.Fprintf(&b, "Task context: #%d; journal through entry #%d (read_journal / get_journal_entry).\n", r.TaskID, r.JournalThroughID)
+	fmt.Fprintf(&b, "Task context: #%d; journal through entry #%d (journal_list / journal_show).\n", r.TaskID, r.JournalThroughID)
 	if r.TreeID != nil {
 		fmt.Fprintf(&b, "Tree at acceptance: #%d.\n", *r.TreeID)
 	}
