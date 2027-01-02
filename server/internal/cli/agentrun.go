@@ -9,35 +9,15 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// Agent-run tasks (ADR 0016): claim, attach, ask, done, fail and release.
+// Agent-run tasks (ADR 0016): claim, attach, done, fail and release.
 // The caller session (detected, or --caller-connection/--caller-session)
 // and the reporter (--as, --harness, --session-url) go with each write.
-
-// reporterFlags are --as, --harness and --session-url: who the caller says
-// it is (ADR 0016 "Reporters, sessions and evidence").
-type reporterFlags struct{ label, harness, url string }
-
-func (r *reporterFlags) register(c *cmd) {
-	c.fs.StringVar(&r.label, "as", "", "what to call you on the task, e.g. your session title")
-	c.fs.StringVar(&r.harness, "harness", "", "your harness or app by name")
-	c.fs.StringVar(&r.url, "session-url", "", "a link to your session")
-}
-
-// arg is the reporter to send; nil when no flag is set (the CLI then sends
-// your harness's name and session id when it has no Stage connection).
-func (r reporterFlags) arg(c *cmd) *agenttools.ReporterArg {
-	if !c.set("as") && !c.set("harness") && !c.set("session-url") {
-		return nil
-	}
-	return &agenttools.ReporterArg{Label: r.label, Harness: r.harness, URL: r.url}
-}
 
 // parseLinks reads --link LABEL=URL values.
 func parseLinks(values []string) ([]agenttools.LinkArg, error) {
@@ -142,9 +122,8 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 	switch v {
 	case "claim":
 		var shared bool
-		var rf reporterFlags
+		reporter := c.ReporterFlags()
 		c.fs.BoolVar(&shared, "shared", false, "share the claim: other sessions may claim the task too (default: exclusive to your session)")
-		rf.register(c)
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -156,7 +135,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		if err != nil {
 			return err
 		}
-		res, err := c.ops().ClaimTask(ctx, agenttools.ClaimTaskArgs{CallerArgs: ca, ReporterArgs: agenttools.ReporterArgs{Reporter: rf.arg(c)}, TaskID: id, Exclusive: new(!shared)})
+		res, err := c.ops().ClaimTask(ctx, agenttools.ClaimTaskArgs{CallerArgs: ca, ReporterArgs: agenttools.ReporterArgs{Reporter: reporter()}, TaskID: id, Exclusive: new(!shared)})
 		if err != nil {
 			return err
 		}
@@ -169,8 +148,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 			fmt.Fprintln(w, res.Brief)
 		})
 	case "attach":
-		var rf reporterFlags
-		rf.register(c)
+		reporter := c.ReporterFlags()
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -182,7 +160,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		if err != nil {
 			return err
 		}
-		res, err := c.ops().AttachSession(ctx, agenttools.AttachSessionArgs{CallerArgs: ca, ReporterArgs: agenttools.ReporterArgs{Reporter: rf.arg(c)}, TaskID: id})
+		res, err := c.ops().AttachSession(ctx, agenttools.AttachSessionArgs{CallerArgs: ca, ReporterArgs: agenttools.ReporterArgs{Reporter: reporter()}, TaskID: id})
 		if err != nil {
 			return err
 		}
@@ -194,8 +172,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		var summary, summaryFile, branch, worktree, pr, commit string
 		var links list
 		var noComplete bool
-		var rf reporterFlags
-		rf.register(c)
+		reporter := c.ReporterFlags()
 		if v == "complete" {
 			c.fs.StringVar(&summary, "summary", "", "outcome summary (- = stdin); becomes the accepted result")
 			c.fs.StringVar(&summaryFile, "summary-file", "", "read the summary from a file")
@@ -270,7 +247,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				return Usagef("task fail: --reason is required")
 			}
 		}
-		a.Reporter = rf.arg(c)
+		a.Reporter = reporter()
 		if a.RequestID == "" {
 			raw, _ := json.Marshal(a)
 			sum := sha256.Sum256(raw)
@@ -305,8 +282,6 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		})
 	case "details":
 		return runTaskDetails(ctx, c, rest, callerArgs)
-	case "ask":
-		return runTaskAsk(ctx, c, rest, callerArgs)
 	case "discard-run":
 		var noStop bool
 		var prompt string
@@ -371,95 +346,6 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 	return missingf("task %s: unknown", v)
 }
 
-// runTaskAsk is `task ask ID --question TEXT [--option O]... [--wait]`: a
-// needs_input report. It prints the question id; --wait blocks for the
-// answer and prints it (exit 3 on timeout, 1 when withdrawn).
-func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (agenttools.CallerArgs, error)) error {
-	var a agenttools.ReportTaskArgs
-	var options list
-	var wait bool
-	var timeout time.Duration
-	var rf reporterFlags
-	rf.register(c)
-	c.fs.StringVar(&a.Question, "question", "", "what to ask the user (- = stdin)")
-	c.fs.Var(&options, "option", "a suggested answer (repeatable, up to 10); the user may also type one")
-	c.fs.StringVar(&a.RequestID, "request-id", "", "idempotency key (default: derived from the task and question)")
-	c.fs.BoolVar(&wait, "wait", false, "wait for the answer and print it")
-	c.fs.DurationVar(&timeout, "timeout", time.Hour, "with --wait: give up after this long (max 1h)")
-	if err := c.parse(rest); err != nil {
-		return err
-	}
-	id, err := c.oneID()
-	if err != nil {
-		return err
-	}
-	if a.Question == "-" {
-		b, err := io.ReadAll(c.env.Stdin)
-		if err != nil {
-			return err
-		}
-		a.Question = string(b)
-	}
-	if strings.TrimSpace(a.Question) == "" {
-		return Usagef("task ask: --question is required")
-	}
-	a.TaskID, a.State, a.Options, a.Reporter = id, "needs_input", options, rf.arg(c)
-	if a.RequestID == "" {
-		raw, _ := json.Marshal(a)
-		sum := sha256.Sum256(raw)
-		a.RequestID = fmt.Sprintf("ask-%d-%x", id, sum[:8])
-	}
-	if a.CallerArgs, err = callerArgs(); err != nil {
-		return err
-	}
-	ops := c.ops()
-	res, err := ops.ReportTask(ctx, a)
-	if err != nil {
-		return err
-	}
-	if res.Question == nil {
-		return fmt.Errorf("task ask: the server returned no question")
-	}
-	q := *res.Question
-	if !wait {
-		return c.out(res, func(w io.Writer) {
-			if res.Replayed {
-				Warn(w, "Question %d was already asked on task %d", q.ID, id)
-			} else {
-				Success(w, "Asked question %d on task %d; it needs input until the user answers", q.ID, id)
-			}
-			printQuestion(w, q)
-		})
-	}
-	out, err := ops.WaitTask(ctx, agenttools.WaitTaskArgs{ID: id, Question: q.ID, TimeoutSeconds: int(timeout.Seconds())})
-	if err != nil {
-		return err
-	}
-	if out.Question != nil {
-		q = *out.Question
-	}
-	if err := c.out(out, func(w io.Writer) {
-		switch {
-		case q.Answer != nil:
-			fmt.Fprintln(w, *q.Answer)
-		case out.TimedOut:
-			Warn(w, "Timed out waiting for the answer to question %d", q.ID)
-		default:
-			Warn(w, "Question %d was withdrawn; task %d is %s", q.ID, id, out.Task.State)
-		}
-	}); err != nil {
-		return err
-	}
-	switch {
-	case q.Answer != nil:
-		return nil
-	case out.TimedOut:
-		return errTimeout
-	default:
-		return fmt.Errorf("question %d was not answered", q.ID)
-	}
-}
-
 // runNext is stage next: the ready work in scope, or with --claim the next
 // ready task claimed for the caller (ADR 0025).
 func runNext(ctx context.Context, env Env, args []string) error {
@@ -469,8 +355,7 @@ func runNext(ctx context.Context, env Env, args []string) error {
 	var all, claim, shared bool
 	var tree int64
 	var limit int
-	var rf reporterFlags
-	rf.register(c)
+	reporter := c.ReporterFlags()
 	c.fs.StringVar(&scope.Project, "project", "", "project id or title (default: your session's project)")
 	c.fs.BoolVar(&all, "all", false, "every project")
 	c.fs.Int64Var(&tree, "tree", 0, "only this tree's ready members")
@@ -493,7 +378,7 @@ func runNext(ctx context.Context, env Env, args []string) error {
 	if shared && !claim {
 		return Usagef("next: --shared applies with --claim")
 	}
-	if rf.arg(c) != nil && !claim {
+	if reporter() != nil && !claim {
 		return Usagef("next: --as, --harness and --session-url apply with --claim")
 	}
 	ref, err := caller()
@@ -505,7 +390,7 @@ func runNext(ctx context.Context, env Env, args []string) error {
 		if c.set("limit") {
 			return Usagef("next: --limit does not apply with --claim")
 		}
-		res, err := c.ops().ClaimNext(ctx, agenttools.ClaimNextArgs{CallerArgs: ca, ReadyScopeArgs: scope, ReporterArgs: agenttools.ReporterArgs{Reporter: rf.arg(c)}, Exclusive: new(!shared)})
+		res, err := c.ops().ClaimNext(ctx, agenttools.ClaimNextArgs{CallerArgs: ca, ReadyScopeArgs: scope, ReporterArgs: agenttools.ReporterArgs{Reporter: reporter()}, Exclusive: new(!shared)})
 		if err != nil {
 			return err
 		}
@@ -593,8 +478,7 @@ func readyScopeLabel(s client.ReadyScope) string {
 // that never ran is closed directly.
 func runTaskClose(ctx context.Context, c *cmd, rest []string, callerArgs func() (agenttools.CallerArgs, error)) error {
 	var reason, requestID string
-	var rf reporterFlags
-	rf.register(c)
+	reporter := c.ReporterFlags()
 	c.fs.StringVar(&reason, "reason", "", "why the work will not be done (- = stdin)")
 	c.fs.StringVar(&requestID, "request-id", "", "idempotency key (default: derived from the task and reason)")
 	if err := c.parse(rest); err != nil {
@@ -636,7 +520,7 @@ func runTaskClose(ctx context.Context, c *cmd, rest []string, callerArgs func() 
 		})
 	}
 	a := agenttools.ReportTaskArgs{TaskID: id, State: "closed", Summary: reason, RequestID: requestID}
-	a.Reporter = rf.arg(c)
+	a.Reporter = reporter()
 	if a.CallerArgs, err = callerArgs(); err != nil {
 		return err
 	}

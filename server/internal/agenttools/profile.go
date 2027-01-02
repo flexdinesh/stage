@@ -26,8 +26,7 @@ const (
 const ProfileHeader = "Stage-MCP-Profile"
 
 // RunnerTools are the runner profile's tools: each capability declares its
-// own, the others are listed here. Asking the user is report_task with state
-// needs_input; wait_task waits for the answer.
+// own, the others are listed here.
 var RunnerTools = append([]string{
 	"get_context", "list_ready", "claim_next", "get_task", "claim_task",
 	"set_work_details", "report_task", "release_task",

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capabilities/ask"
 	"github.com/flexdinesh/stage/server/internal/capabilities/secret"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/capability/runconfig"
@@ -68,6 +69,8 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return secret.RunTask(ctx, c.Command, v, rest)
 	case "journal", "notes": // notes: its name before Notes (ADR 0043)
 		return runJournal(ctx, env, "task", rest)
+	case "ask":
+		return ask.RunTask(ctx, func(name string) *capability.Command { return newCmd(env, name).Command }, rest)
 	case "ls", "list":
 		var a agenttools.ListTasksArgs
 		origin := c.sessionFlags("origin")
@@ -125,10 +128,9 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		var wf waitFlags
 		var initialNote, review string
 		var start, claim, shared, auto bool
-		var rf reporterFlags
+		reporter := c.ReporterFlags()
 		f.Register(c.Command)
 		wf.register(c)
-		rf.register(c)
 		c.fs.StringVar(&initialNote, "initial-note", "", "initial journal note")
 		c.fs.BoolVar(&start, "start", false, "start now")
 		c.fs.BoolVar(&auto, "auto", false, "Stage picks the machine when it starts; --connection and --workspace-id give its harness, model and project")
@@ -161,12 +163,12 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		if shared && !claim {
 			return Usagef("task add: --shared applies with --claim")
 		}
-		if rf.arg(c) != nil && !claim {
+		if reporter() != nil && !claim {
 			return Usagef("task add: --as, --harness and --session-url apply with --claim")
 		}
 		if claim {
 			args.Exclusive = new(!shared)
-			args.Reporter = rf.arg(c)
+			args.Reporter = reporter()
 			res, err := o().CreateClaimedTask(ctx, args)
 			if err != nil {
 				return err
@@ -324,7 +326,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		a := agenttools.WaitTaskArgs{ID: id, Until: csv(until), TimeoutSeconds: int(timeout.Seconds()), Question: question}
+		a := capability.WaitTaskArgs{ID: id, Until: csv(until), TimeoutSeconds: int(timeout.Seconds()), Question: question}
 		if c.set("message-after") {
 			a.MessageAfter = &messageAfter
 		}
@@ -354,7 +356,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return Usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
 	case "reopen", "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
-	case "claim", "attach", "complete", "close", "fail", "release", "ask", "details", "discard-run":
+	case "claim", "attach", "complete", "close", "fail", "release", "details", "discard-run":
 		return runTaskAgentRun(ctx, c, v, rest)
 	}
 	return missingf("task %s: unknown", v)

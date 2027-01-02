@@ -10,7 +10,7 @@ Each route needs a task
 with an execution session (409 otherwise), except the requests of an
 agent-run task: `GET .../requests` and `POST .../requests/:rid` then serve
 its agent's question from Stage with no session or connection (see
-[Agent questions](agent-run.md#agent-questions)); a harness without the operation,
+[Agent questions](../reference/ask.md)); a harness without the operation,
 or reporting it unavailable, answers 409 `{"code": "operation_unavailable"}`
 with the reason, and nothing else is limited. Claude Code offers `respond`
 (its approvals and questions, through the hook its launches carry) and

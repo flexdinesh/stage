@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -30,6 +31,8 @@ type API struct {
 	// LocalFiles allows imagePaths (reads files on this host). False for
 	// HTTP /mcp: the server cannot read the agent's files.
 	LocalFiles bool
+	// PollEvery is a task wait's poll interval (default 3s).
+	PollEvery time.Duration
 
 	harnessMu     sync.Mutex
 	harnessCaller *HarnessCaller
@@ -39,6 +42,19 @@ type API struct {
 type CallerArgs struct {
 	CallerSession *contract.SessionRef `json:"callerSession,omitempty" jsonschema:"your session: the Stage connectionId of your harness and your externalSessionId there (your launch instructions say where to find them)"`
 	Cwd           string               `json:"cwd,omitempty" jsonschema:"your working directory for context only; never used to infer a project"`
+}
+
+// ReporterArg is who you are, free-form (ADR 0016 "Reporters, sessions and
+// evidence"). Field order matches contract.Reporter.
+type ReporterArg struct {
+	Label   string `json:"label,omitempty" jsonschema:"what to call you, e.g. your session or chat title (up to 200 bytes)"`
+	Harness string `json:"harness,omitempty" jsonschema:"your harness or app by name (up to 100 bytes)"`
+	URL     string `json:"url,omitempty" jsonschema:"a link to your session; the app links http and https only"`
+}
+
+// ReporterArgs carry the reporter.
+type ReporterArgs struct {
+	Reporter *ReporterArg `json:"reporter,omitempty" jsonschema:"who you are, shown on the task (label, harness, url; at least one); Stage verifies none of it. Omitted with no caller session, the CLI and stdio MCP send your harness's name and session id when that harness has no Stage connection"`
 }
 
 // claimKey holds the per-call transport claim (harness request metadata or
@@ -76,6 +92,44 @@ func (api *API) ResolveCaller(ctx context.Context, a CallerArgs) (agentctx.Calle
 func (api *API) ActionCaller(ctx context.Context, a CallerArgs) (client.ActionCaller, error) {
 	c, h, err := api.ResolveCaller(ctx, a)
 	return client.ActionCaller{Session: c.Session, Agent: c.Session != nil || h.Detected}, err
+}
+
+// ReportingCaller is the caller and the reporter to send: the one given,
+// else, when the harness session variable is set but its harness has no
+// Stage connection here, that harness's name and the session id (ADR 0016
+// "Reporters, sessions and evidence").
+func (api *API) ReportingCaller(ctx context.Context, a CallerArgs, given *ReporterArg) (agentctx.Caller, *contract.Reporter, error) {
+	c, h, err := api.ResolveCaller(ctx, a)
+	if err != nil {
+		return c, nil, err
+	}
+	if given != nil {
+		r := contract.Reporter(*given)
+		return c, &r, nil
+	}
+	if c.Session == nil {
+		return c, h.Unconnected, nil
+	}
+	return c, nil, nil
+}
+
+// CallerTask is the given task id, else the one session works: the task
+// Stage launched it for, or the newest claim it holds.
+func (api *API) CallerTask(ctx context.Context, given *int64, session *contract.SessionRef) (int64, error) {
+	if given != nil {
+		return *given, nil
+	}
+	if session == nil {
+		return 0, errors.New("no caller session to find your task by: pass the task id")
+	}
+	d, err := api.Client.SessionContext(ctx, *session)
+	if err != nil {
+		return 0, fmt.Errorf("find your session's task: %w; or pass the task id", err)
+	}
+	if d.Task == nil {
+		return 0, errors.New("your session works no Stage task: pass the task id")
+	}
+	return d.Task.ID, nil
 }
 
 // HarnessCaller is the caller derived from a harness's session variable,

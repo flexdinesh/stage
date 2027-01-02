@@ -43,11 +43,11 @@ func TestRunnerProfile(t *testing.T) {
 	init := runner.InitializeResult()
 	if init == nil || init.Instructions != agenttools.RunnerGuide("stage") ||
 		!strings.Contains(init.Instructions, contract.QuestionGuidance) ||
-		!strings.Contains(init.Instructions, "needs_input") || strings.Contains(init.Instructions, "create_task") {
+		!strings.Contains(init.Instructions, "ask_user") || strings.Contains(init.Instructions, "create_task") {
 		t.Fatalf("runner instructions %+v", init)
 	}
 	full := toolNames(t, connect(t, &agenttools.Ops{Client: off}))
-	if len(full) != 92 {
+	if len(full) != 94 {
 		t.Fatalf("full profile lists %d tools: %v", len(full), full)
 	}
 	for _, name := range want {
@@ -82,7 +82,7 @@ func TestHTTPProfile(t *testing.T) {
 		defer cs.Close()
 		return len(toolNames(t, cs))
 	}
-	if n := list(srv.URL, nil); n != 92 {
+	if n := list(srv.URL, nil); n != 94 {
 		t.Fatalf("default lists %d", n)
 	}
 	if n := list(srv.URL+"?profile=runner", nil); n != len(agenttools.RunnerTools) {

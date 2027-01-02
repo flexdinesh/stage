@@ -195,7 +195,7 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 %[6]s Stage launches and watches no session for it: it relies on your reports. Work in this session, in others or through subagents as you see fit.%[3]s
 - Progress: journal_add with taskId %[1]d (%[2]s task journal %[1]d add --text TEXT). %[4]s
 - `+contract.QuestionGuidance+`
-- Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
+- Ask the user: ask_user {taskId: %[1]d, question, options?, requestId}, then ask_wait {taskId: %[1]d, questionId: <question.id>} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. One question at a time. No such tools (an older CLI)? report_task {state: "needs_input"} with the same fields, then wait_task {id: %[1]d, question: <question.id>}.
 - Messages: the user may leave you messages; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
 - Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with attach_session {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
 - %[8]s
@@ -203,7 +203,7 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 - Closed (the work will not be done; its dependents stay blocked): report_task {taskId: %[1]d, state: "closed", summary: why, requestId} (%[2]s task close %[1]d --reason TEXT).
 - Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
 - Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
-- HTTP (%[7]s): notes POST /api/tasks/%[1]d/journal {text, requestId, category?}; ask, completed, closed and failed POST /api/tasks/%[1]d/report {state, ..., requestId} with the fields above; work details PATCH /api/tasks/%[1]d/work {pullRequests, branch, commit, worktree, links}; release POST /api/tasks/%[1]d/release; read GET /api/tasks/%[1]d. Send the header Stage-Caller-Session: <connectionId>:<externalSessionId> when your harness session has a Stage connection.
+- HTTP (%[7]s): notes POST /api/tasks/%[1]d/journal {text, requestId, category?}; ask (state needs_input), completed, closed and failed POST /api/tasks/%[1]d/report {state, ..., requestId} with the fields above; work details PATCH /api/tasks/%[1]d/work {pullRequests, branch, commit, worktree, links}; release POST /api/tasks/%[1]d/release; read GET /api/tasks/%[1]d. Send the header Stage-Caller-Session: <connectionId>:<externalSessionId> when your harness session has a Stage connection.
 </stage-agent-run>`, t.ID, cli, held, fresh, reportOutcome(t), lead, api, workDetailsText(t.ID, cli))
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/flexdinesh/stage/server/internal/capabilities/ask"
 	"github.com/flexdinesh/stage/server/internal/capabilities/exec"
 	"github.com/flexdinesh/stage/server/internal/capabilities/harness"
 	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
@@ -20,6 +21,7 @@ import (
 )
 
 var all = []capability.Capability{
+	ask.Capability,
 	exec.Capability,
 	journal.Capability,
 	note.Capability,

@@ -11,6 +11,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
@@ -179,12 +180,12 @@ func TestAskTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var waited agenttools.WaitOut
+	var waited capability.WaitOut
 	mustCall(t, cs, "wait_task", map[string]any{"id": task.ID, "messageAfter": 0, "timeoutSeconds": 5}, &waited)
 	if !waited.Reached || len(waited.Messages) != 1 || waited.Messages[0].ID != note.ID {
 		t.Fatalf("wait_task messageAfter %+v", waited)
 	}
-	waited = agenttools.WaitOut{}
+	waited = capability.WaitOut{}
 	mustCall(t, cs, "wait_task", map[string]any{"id": task.ID, "messageAfter": note.ID, "timeoutSeconds": 1}, &waited)
 	if !waited.TimedOut || len(waited.Messages) != 0 {
 		t.Fatalf("wait_task after the last message %+v", waited)
@@ -193,7 +194,7 @@ func TestAskTools(t *testing.T) {
 	if _, err := e.store.AnswerQuestion(ctx, task.ID, asked.Question.ID, "yes", nil); err != nil {
 		t.Fatal(err)
 	}
-	waited = agenttools.WaitOut{}
+	waited = capability.WaitOut{}
 	mustCall(t, cs, "wait_task", map[string]any{"id": task.ID, "question": asked.Question.ID, "timeoutSeconds": 5}, &waited)
 	if !waited.Reached || waited.Question == nil || waited.Question.Answer == nil || *waited.Question.Answer != "yes" || waited.Task.State != db.StateRunning {
 		t.Fatalf("wait_task question %+v", waited)

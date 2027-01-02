@@ -918,7 +918,7 @@ backlog, which observations do not move.
 
 **Keep secrets out of questions.** Stage records questions and replies
 on claimed tasks. Harness chat can also be recorded. Never request or share passwords,
-tokens or other private values through prompts, `task ask`, chat, journals,
+tokens or other private values through prompts, questions, chat, journals,
 task notes or command arguments. For a current Stage launch, check
 `get_context` or `stage context`. When `secretRequestsAvailable` is true,
 [propose one-time use](reference/secret.md#operations) with public metadata.
@@ -933,11 +933,11 @@ outside the transcript and resume with status only.
 
 The warning appears in new launch instructions, claim briefs, pickup briefs
 with reporting instructions, `stage guide`, both MCP profiles and the
-repository Stage skill. CLI `task ask` help and the `report_task` description
+repository Stage skill. CLI `ask` help and the `ask_user` description
 warn that Stage records answers. These instructions do not detect or redact secrets.
 [No shipped adapter supports isolated vault delivery](harnesses.md#private-secret-requests).
 
-An agent working a claimed task asks the user with a `needs_input` report
+An agent working a claimed task asks the user with `ask_user`, a `needs_input` report
 ([ADR 0016](adr/0016-agent-run-tasks.md#agent-questions)): a question,
 optional options and a `requestId`. Under the task lock the coordinator
 stores it (one pending per task), records it as a task note, keeps the
@@ -956,9 +956,9 @@ launched for a task, which Stage keeps following when it reports
 (self-report), is refused (`self_session_question`): it asks through its
 harness, whose request Stage shows, unless it claims the task first. The agent reads the
 answer and any notes people left since the claim from task detail's
-`agentInbox`; `wait_task` with `question` or `messageAfter` returns on
+`agentInbox`; `ask_wait`, and `wait_task` with `messageAfter`, return on
 them. A message is a plain task note, never a `send_message`.
-[Agent questions API](api/agent-run.md#agent-questions)
+[Ask reference](reference/ask.md)
 
 ### Run by
 

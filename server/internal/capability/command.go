@@ -146,6 +146,22 @@ func (c *Command) SessionFlags(prefix string) func() (*contract.SessionRef, erro
 	}
 }
 
+// ReporterFlags register --as, --harness and --session-url: who the caller
+// says it is. The reporter is nil when none is given (the CLI then sends your
+// harness's name and session id when it has no Stage connection).
+func (c *Command) ReporterFlags() func() *ReporterArg {
+	var r ReporterArg
+	c.Flags.StringVar(&r.Label, "as", "", "what to call you on the task, e.g. your session title")
+	c.Flags.StringVar(&r.Harness, "harness", "", "your harness or app by name")
+	c.Flags.StringVar(&r.URL, "session-url", "", "a link to your session")
+	return func() *ReporterArg {
+		if !c.Given("as") && !c.Given("harness") && !c.Given("session-url") {
+			return nil
+		}
+		return &r
+	}
+}
+
 // OneID is the id that is the only positional arg.
 func (c *Command) OneID(pos []string) (int64, error) {
 	if len(pos) != 1 {

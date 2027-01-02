@@ -116,7 +116,7 @@ func (t *Task) MarkClaimStale(after time.Duration, now time.Time) {
 }
 
 // QuestionGuidance accompanies ordinary questions in task briefs and agent instructions.
-const QuestionGuidance = "Questions and replies can be recorded. Never ask for or share passwords, tokens or other private values in Stage prompts, task ask, harness chat, journals, task notes or command arguments. " +
+const QuestionGuidance = "Questions and replies can be recorded. Never ask for or share passwords, tokens or other private values in Stage prompts, questions, harness chat, journals, task notes or command arguments. " +
 	"Only when get_context reports secretRequestsAvailable for your current launchAttempt, use secret_request with public metadata and a fresh UUID. Include the exact enabled command or propose it with secret_run once ready. The owner decides in Stage. Check secret_status for status. Stop on denial or uncertainty. " +
 	"For a command that needs root or asks for a password, use exec_run, with root true for root (CLI: sudo -- COMMAND): the user approves it and types the password in Stage. " +
 	"Use the harness's own protected request only if available and documented to deliver privately to the intended consumer, keeping plaintext out of the model, session, tool history, shell history and logs. " +

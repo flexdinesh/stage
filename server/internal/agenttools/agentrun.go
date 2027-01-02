@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
-
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 )
@@ -16,18 +16,11 @@ import (
 // however it likes and reports the outcome. The caller session goes with
 // every write and is recorded on the claim.
 
-// ReporterArg is who you are, free-form (ADR 0016 "Reporters, sessions and
-// evidence"). Field order matches contract.Reporter.
-type ReporterArg struct {
-	Label   string `json:"label,omitempty" jsonschema:"what to call you, e.g. your session or chat title (up to 200 bytes)"`
-	Harness string `json:"harness,omitempty" jsonschema:"your harness or app by name (up to 100 bytes)"`
-	URL     string `json:"url,omitempty" jsonschema:"a link to your session; the app links http and https only"`
-}
+// ReporterArg is who you are, free-form.
+type ReporterArg = capability.ReporterArg
 
 // ReporterArgs carry the reporter.
-type ReporterArgs struct {
-	Reporter *ReporterArg `json:"reporter,omitempty" jsonschema:"who you are, shown on the task (label, harness, url; at least one); Stage verifies none of it. Omitted with no caller session, the CLI and stdio MCP send your harness's name and session id when that harness has no Stage connection"`
-}
+type ReporterArgs = capability.ReporterArgs
 
 // LinkArg is a labelled link a report names.
 type LinkArg struct {
@@ -44,7 +37,7 @@ type ClaimTaskArgs struct {
 }
 
 func (o *Ops) ClaimTask(ctx context.Context, a ClaimTaskArgs) (client.TaskClaim, error) {
-	c, reporter, err := o.reportingCaller(ctx, a.CallerArgs, a.Reporter)
+	c, reporter, err := o.ReportingCaller(ctx, a.CallerArgs, a.Reporter)
 	if err != nil {
 		return client.TaskClaim{}, err
 	}
@@ -59,7 +52,7 @@ type AttachSessionArgs struct {
 }
 
 func (o *Ops) AttachSession(ctx context.Context, a AttachSessionArgs) (client.Task, error) {
-	c, reporter, err := o.reportingCaller(ctx, a.CallerArgs, a.Reporter)
+	c, reporter, err := o.ReportingCaller(ctx, a.CallerArgs, a.Reporter)
 	if err != nil {
 		return client.Task{}, err
 	}
@@ -147,7 +140,7 @@ type ClaimNextOut struct {
 }
 
 func (o *Ops) ClaimNext(ctx context.Context, a ClaimNextArgs) (ClaimNextOut, error) {
-	c, reporter, err := o.reportingCaller(ctx, a.CallerArgs, a.Reporter)
+	c, reporter, err := o.ReportingCaller(ctx, a.CallerArgs, a.Reporter)
 	if err != nil {
 		return ClaimNextOut{}, err
 	}
@@ -171,7 +164,7 @@ type ReportTaskArgs struct {
 	CallerArgs
 	ReporterArgs
 	TaskID    int64     `json:"taskId" jsonschema:"claimed (or running) task to report on"`
-	State     string    `json:"state" jsonschema:"completed | closed (the work will not be done; summary says why) | failed | needs_input (ask the user a question; the claim stays open)"`
+	State     string    `json:"state" jsonschema:"completed | closed (the work will not be done; summary says why) | failed | needs_input (what ask_user does; the claim stays open)"`
 	Summary   string    `json:"summary,omitempty" jsonschema:"completed: required markdown outcome (up to 16 KiB); becomes the accepted result dependents receive. closed: required reason the work will not be done"`
 	Reason    string    `json:"reason,omitempty" jsonschema:"failed: required reason (up to 16 KiB)"`
 	Branch    *string   `json:"branch,omitempty" jsonschema:"completed, closed, failed: branch the work is on; this and the next five fields are recorded as set_work_details does"`
@@ -187,7 +180,7 @@ type ReportTaskArgs struct {
 }
 
 func (o *Ops) ReportTask(ctx context.Context, a ReportTaskArgs) (client.TaskReport, error) {
-	c, reporter, err := o.reportingCaller(ctx, a.CallerArgs, a.Reporter)
+	c, reporter, err := o.ReportingCaller(ctx, a.CallerArgs, a.Reporter)
 	if err != nil {
 		return client.TaskReport{}, err
 	}
