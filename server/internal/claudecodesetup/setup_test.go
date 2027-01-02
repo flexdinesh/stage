@@ -47,7 +47,7 @@ func newEnv(t *testing.T) *env {
 				return p, nil
 			}
 			return "", errors.New("not found")
-		}, CheckTimeout: 2 * time.Second,
+		},
 			// No Claude Desktop on the test machine, whatever it has.
 			DesktopHost: func() claudecode.DesktopHost {
 				return claudecode.DesktopHost{Reason: "Not installed where Claude Code runs."}
@@ -247,6 +247,8 @@ func TestConnectFailures(t *testing.T) {
 		t.Fatalf("logged out: %v", err)
 	}
 	e.f.Update(func(st *fakestate.State) { st.LoggedIn, st.HangVersion = true, true })
+	e.opts.CheckTimeout = 300 * time.Millisecond // only here: the other checks must answer, however slowly
+	s = e.service(t)
 	if _, err := s.Connect(ctx); !errors.As(err, &conflict) || conflict.Code != claudecodesetup.CodeUnresponsive || !strings.Contains(conflict.Msg, "didn't answer") {
 		t.Fatalf("hung: %v", err)
 	}

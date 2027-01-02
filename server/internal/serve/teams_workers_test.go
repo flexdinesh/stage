@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/db/sqlite"
+	"github.com/flexdinesh/stage/server/internal/db/sqlite/sqlitetest"
 	"github.com/flexdinesh/stage/server/internal/serve"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/worker"
@@ -91,7 +93,20 @@ func TestTeamsTwoWorkersOnOneHost(t *testing.T) {
 	upstream := freePort(t)
 	proxy := proxyFor(t, upstream)
 	origin := proxy.URL
-	c := cfg(t, filepath.Join(short, "data"), upstream, "unix:"+filepath.Join(short, "product.sock"))
+	// Start on a migrated database: on a busy machine, running every
+	// migration can outlast the wait for the server.
+	tmpl, err := sqlitetest.Template()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(short, "data")
+	if err := os.Mkdir(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, sqlite.DBFile), tmpl, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := cfg(t, dataDir, upstream, "unix:"+filepath.Join(short, "product.sock"))
 	c.PublicURL = origin
 	c.MultiUser = new(true)
 	output := &syncBuffer{}

@@ -82,6 +82,9 @@ func (g *rig) until(state State) Status {
 		if err != nil {
 			g.t.Fatal(err)
 		}
+		if strings.Contains(st.Line, "STAGE-") {
+			g.t.Fatalf("shows sudo's own question %q", st.Line)
+		}
 		g.out += st.Output
 		g.q.Cursor, g.q.Revision = st.Cursor, st.Revision
 		if st.State == state {
@@ -117,8 +120,13 @@ func TestWrongPasswordRunsNothing(t *testing.T) {
 	g.open(true, "touch", ran)
 	g.send("wrong horse", true)
 	g.until(Rejected)
-	if _, err := os.Stat(ran); err == nil || g.out != "" {
+	// However long sudo takes to ask again, its refusal is all a reader that
+	// followed the run may have seen, and the ended run keeps nothing.
+	if _, err := os.Stat(ran); err == nil || strings.TrimPrefix(g.out, "Sorry, try again.\n") != "" {
 		t.Fatalf("ran, or printed %q", g.out)
+	}
+	if st, err := g.r.Status(t.Context(), Query{ID: "run"}); err != nil || st.Output != "" || st.Line != "" {
+		t.Fatalf("kept %q and %q, %v", st.Output, st.Line, err)
 	}
 }
 
