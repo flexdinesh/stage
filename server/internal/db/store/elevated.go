@@ -13,7 +13,7 @@ type Elevated struct {
 	Attempt   int
 	RequestID string
 	MachineID int64
-	// AccountID ran or decided it (nil: undecided).
+	// AccountID typed or approved it (nil: nobody yet, or no account).
 	AccountID *int64
 	Argv      []string
 	Root      bool
@@ -39,7 +39,9 @@ type ElevatedCommands interface {
 	// session was not told yet.
 	Open(ctx context.Context) ([]Elevated, error)
 	ForAttempt(ctx context.Context, taskID int64, attempt int) ([]Elevated, error)
-	ForMachine(ctx context.Context, machineID int64, limit int) ([]Elevated, error)
+	// ForMachine are machineID's latest, newest first. account narrows them to
+	// the ones it typed or approved, or whose run it started (nil: all).
+	ForMachine(ctx context.Context, machineID int64, account *int64, limit int) ([]Elevated, error)
 	Insert(ctx context.Context, e Elevated) error
 	// Advance writes after's decision and outcome over before, false when
 	// the row's state or run changed meanwhile.

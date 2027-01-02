@@ -38,14 +38,19 @@ func Ended(state string) bool {
 
 // View is a command as the person who answers it sees it.
 type View struct {
-	ID        string `json:"id"`
-	TaskID    *int64 `json:"taskId"`
-	MachineID int64  `json:"machineId"`
-	Command   string `json:"command"`
-	Root      bool   `json:"root"`
-	User      string `json:"user"`
-	Dir       string `json:"dir"`
-	Reason    string `json:"reason"`
+	ID     string `json:"id"`
+	TaskID *int64 `json:"taskId"`
+	// Private: a run the machine's owner does not see, so its task, reason,
+	// question and output are left out.
+	Private bool `json:"private,omitempty"`
+	// By is whose command it is, in a machine's list on a shared server.
+	By        *db.ElevatedPerson `json:"by,omitempty"`
+	MachineID int64              `json:"machineId"`
+	Command   string             `json:"command"`
+	Root      bool               `json:"root"`
+	User      string             `json:"user"`
+	Dir       string             `json:"dir"`
+	Reason    string             `json:"reason"`
 	// State is the agent's Status.State, and screen.
 	State string `json:"state"`
 	// Rejected: the last password was wrong and nothing ran.
@@ -92,6 +97,16 @@ func (s *Service) view(ctx context.Context, id string) (View, error) {
 	return s.viewOf(e), nil
 }
 
+// listed is l as its machine's list shows it.
+func (s *Service) listed(l db.ListedElevated) View {
+	v := s.viewOf(l.Elevated)
+	v.By = l.By
+	if l.Private {
+		v.Private, v.TaskID, v.Reason, v.Prompt, v.Output = true, nil, "", nil, ""
+	}
+	return v
+}
+
 func (s *Service) views(es []db.Elevated) []View {
 	out := []View{}
 	for _, e := range es {
@@ -107,6 +122,13 @@ func (s *Service) ForTask(ctx context.Context, task int64) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
+	access, err := s.Store.ElevatedAccess(ctx, run.MachineID)
+	if err == nil && !access.Use {
+		err = db.ErrSessionUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
 	es, err := s.Store.ElevatedForRun(ctx, run)
 	if len(es) > recent {
 		es = es[:recent]
@@ -114,13 +136,15 @@ func (s *Service) ForTask(ctx context.Context, task int64) ([]View, error) {
 	return s.views(es), err
 }
 
-// ForMachine are machine's latest commands, newest first.
+// ForMachine are machine's latest commands, newest first: every one for its
+// owner, else the person's own.
 func (s *Service) ForMachine(ctx context.Context, machine int64) ([]View, error) {
-	if err := s.Store.ElevatedMachine(ctx, machine); err != nil {
-		return nil, err
-	}
 	es, err := s.Store.ElevatedForMachine(ctx, machine, recent)
-	return s.views(es), err
+	out := []View{}
+	for _, e := range es {
+		out = append(out, s.listed(e))
+	}
+	return out, err
 }
 
 // Await is command id of the caller's run, after up to wait for a change.
@@ -141,7 +165,14 @@ func (s *Service) Await(ctx context.Context, caller db.CallerSession, id string,
 		if err != nil {
 			return Status{}, err
 		}
+		access, err := s.Store.ElevatedAccess(ctx, e.MachineID)
+		if err != nil {
+			return Status{}, err
+		}
 		st := s.status(e)
+		if !access.Use {
+			st = withheld(st)
+		}
 		if first == "" {
 			first = st.State
 		}
@@ -174,6 +205,14 @@ func (s *Service) status(e db.Elevated) Status {
 	return st
 }
 
+// withheld is st for a run whose account lost the machine: that it ended or
+// will, and nothing it did there.
+func withheld(st Status) Status {
+	st.ExitCode, st.Output = nil, ""
+	st.Message = "This run's account can no longer use the machine. Stage ends its commands there and shows no results. Changes already made stay."
+	return st
+}
+
 func outcome(e db.Elevated, state string) string {
 	switch state {
 	case db.ElevatedPending:
@@ -194,14 +233,18 @@ func outcome(e db.Elevated, state string) string {
 		if e.Overtime {
 			return "Stage stopped the command at its 30 minute limit. Changes it already made stay."
 		}
-		return "The user stopped the command. Changes it already made stay."
+		return "The command was stopped. Changes it already made stay."
 	}
 	return "Stage lost contact with the machine while the command ran. Check what it did before running it again."
 }
 
-// message is what a session is told once its command ended.
-func (s *Service) message(e db.Elevated) string {
+// message is what a session is told once its command ended. access: its
+// account may still use the machine.
+func (s *Service) message(e db.Elevated, access bool) string {
 	st := s.status(e)
+	if !access {
+		st = withheld(st)
+	}
 	text := fmt.Sprintf("Stage: the command you asked for has ended.\n\n%s\n\n%s", indent(st.Command), st.Message)
 	out := strings.TrimSpace(st.Output)
 	if out == "" {

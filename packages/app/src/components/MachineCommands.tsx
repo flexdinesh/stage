@@ -1,14 +1,17 @@
-// A machine's Commands tab and its setting (DESIGN.md "Elevated commands"): run one by hand, answer it, see the latest. Its owner only. API: docs/reference/exec.md.
+// A machine's Commands tab and its setting (DESIGN.md "Elevated commands"): run one by hand, answer it, see the latest. For whoever
+// may use the machine; its owner also sees and stops everyone else's, and alone changes the setting. API: docs/reference/exec.md.
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { keys, useMachineCommands } from "../api/queries.ts";
 import type { ElevatedCommand, ElevatedPolicy, Machine, MachineCommands } from "../api/types.ts";
-import { commandChip, commandMeta, commandOpen, commandShown } from "../lib/elevated.ts";
+import { commandBy, commandChip, commandMeta, commandOpen, commandOwn, commandShown } from "../lib/elevated.ts";
 import { relativeTime } from "../lib/format.ts";
 import { machinePath } from "../lib/machinePages.ts";
 import { useNow } from "../lib/now.ts";
+import { ownsMachine } from "../lib/sharing.ts";
 import { taskSessionPath } from "../lib/taskSession.ts";
 import { useApi } from "../platform/context.tsx";
+import { useSharedAccount } from "./access/SessionContext.ts";
 import { AS_USER_NOTE, ElevatedRun, NOT_PRIVATE, useSend } from "./ElevatedRun.tsx";
 import { PrivateInput, takeValue } from "./PrivateInput.tsx";
 import { Button, Chip, ErrorText, Hint, Input, Meta, Panel, QueryState, Row, RowList, Segmented, TextLink } from "./ui.tsx";
@@ -16,8 +19,9 @@ import { Button, Chip, ErrorText, Hint, Input, Meta, Panel, QueryState, Row, Row
 export function MachineCommandsTab({ machine: m }: { machine: Machine }) {
   const { data, isPending, error } = useMachineCommands(m.id);
   const now = useNow(30_000);
+  const account = useSharedAccount()?.account.id;
   if (data === undefined) return <QueryState isPending={isPending} error={error} hasData={false}>{null}</QueryState>;
-  const mine = commandShown(data.commands.filter((c) => c.taskId === null), now);
+  const mine = commandShown(data.commands.filter((c) => c.taskId === null && commandOwn(c, account)), now);
   const rows = data.commands.filter((c) => c !== mine);
   return (
     <div className="flex min-w-0 flex-col gap-3.5 lg:max-w-[720px]">
@@ -25,7 +29,7 @@ export function MachineCommandsTab({ machine: m }: { machine: Machine }) {
       {mine !== null && commandOpen(mine) ? null : <RunCommand machine={m} data={data} />}
       {rows.length === 0 ? null : (
         <Panel title="Recent" flush>
-          <RowList>{rows.map((c) => <CommandRow key={c.id} command={c} now={now} />)}</RowList>
+          <RowList>{rows.map((c) => <CommandRow key={c.id} command={c} now={now} account={account} stops={ownsMachine(m)} />)}</RowList>
         </Panel>
       )}
       <Hint>Stage keeps each command and its result, not what it printed.</Hint>
@@ -33,20 +37,36 @@ export function MachineCommandsTab({ machine: m }: { machine: Machine }) {
   );
 }
 
-function CommandRow({ command: c, now }: { command: ElevatedCommand; now: number }) {
-  const chip = commandChip(c);
+/** `stops`: the machine's owner, who can end someone else's here. Their own task's is answered on the task. */
+function CommandRow({ command: c, now, account, stops }: { command: ElevatedCommand; now: number; account: number | undefined; stops: boolean }) {
+  const own = commandOwn(c, account);
+  const by = commandBy(c, account);
+  const chip = commandChip(c, own);
   const meta = commandOpen(c) ? undefined : commandMeta(c, now);
   return (
     <Row className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="min-w-0 flex-1 basis-48">
         <span className="block font-mono text-detail wrap-anywhere">{c.command}</span>
         <Meta>
-          {c.taskId === null ? "You" : <TextLink to={taskSessionPath(c.taskId)} variant="hover">Task #{c.taskId}</TextLink>}
+          {c.taskId === null ? null : <TextLink to={taskSessionPath(c.taskId)} variant="hover">Task #{c.taskId}</TextLink>}
+          {c.taskId === null || by === null ? null : " · "}{by === null ? null : <bdi>{by}</bdi>}
           {` · ${relativeTime(c.createdAt, now)}`}{meta === undefined || meta === "" ? null : ` · ${meta}`}
         </Meta>
       </span>
       <Chip tone={chip.tone} dot>{chip.text}</Chip>
+      {stops && !own && commandOpen(c) && c.state !== "pending" ? <StopCommand command={c} /> : null}
     </Row>
+  );
+}
+
+function StopCommand({ command: c }: { command: ElevatedCommand }) {
+  const api = useApi();
+  const { busy, error, send } = useSend();
+  return (
+    <>
+      <Button small variant="danger" busy={busy} aria-label={`Stop ${c.command}`} onClick={() => void send(() => api.stopCommand(c.id))}>Stop</Button>
+      <ErrorText error={error} />
+    </>
   );
 }
 
@@ -57,7 +77,8 @@ function RunCommand({ machine: m, data: { support, answerable } }: { machine: Ma
   const [command, setCommand] = useState("");
   const [as, setAs] = useState<"root" | "user">("root");
   const root = as === "root" && support.root;
-  const problem = m.elevated === "off" ? <>Commands are off for this machine. <TextLink to={machinePath(m.id, "settings")}>Turn them on in Settings</TextLink></>
+  const problem = m.elevated === "off" ? ownsMachine(m) ? <>Commands are off for this machine. <TextLink to={machinePath(m.id, "settings")}>Turn them on in Settings</TextLink></>
+    : "This machine’s owner turned commands off."
     : !support.available ? support.reason : !answerable ? NOT_PRIVATE : null;
   async function run(e: FormEvent) {
     e.preventDefault();
@@ -96,8 +117,8 @@ function RunCommand({ machine: m, data: { support, answerable } }: { machine: Ma
 }
 
 const POLICY_HINT: Record<ElevatedPolicy, string> = {
-  ask: "Agents here can ask to run a command as root. You approve each one, with your password.",
-  off: "Agents here can’t ask, and you can’t run commands from Stage.",
+  ask: "Agents can ask to run a command here, as root too. The person whose run asked approves each one.",
+  off: "Agents can’t ask, and nobody can run commands here from Stage.",
 };
 
 /** Whether commands can be requested on this machine. */

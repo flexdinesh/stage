@@ -51,8 +51,9 @@ func (s elevatedCommands) ForAttempt(ctx context.Context, taskID int64, attempt 
 	return s.list(ctx, `WHERE task_id=$1 AND attempt=$2 ORDER BY created_at DESC`, taskID, attempt)
 }
 
-func (s elevatedCommands) ForMachine(ctx context.Context, machineID int64, limit int) ([]store.Elevated, error) {
-	return s.list(ctx, `WHERE machine_id=$1 ORDER BY created_at DESC LIMIT $2`, machineID, limit)
+func (s elevatedCommands) ForMachine(ctx context.Context, machineID int64, account *int64, limit int) ([]store.Elevated, error) {
+	return s.list(ctx, `WHERE machine_id=$1 AND ($2 IS NULL OR account_id=$2 OR EXISTS (SELECT 1 FROM execution_attempts a
+ WHERE a.task_id=elevated_commands.task_id AND a.attempt=elevated_commands.attempt AND a.initiator_user_id=$2)) ORDER BY created_at DESC LIMIT $3`, machineID, account, limit)
 }
 
 func (s elevatedCommands) Insert(ctx context.Context, e store.Elevated) error {

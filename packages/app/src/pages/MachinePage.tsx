@@ -51,7 +51,7 @@ function Page({ machine: m, machines, tab }: { machine: Machine; machines: reado
   const access = machineAccessLine(m);
   const alert = m.status === "negotiating" || m.status === "needs_update" ? machineSetupAlert(m) : null;
   // Older servers run none.
-  const commands = ownsMachine(m) && m.elevated !== undefined;
+  const commands = !shared && m.elevated !== undefined;
   const items: TabNavItem[] = [
     { to: machinePath(m.id), label: "Overview", end: true },
     { to: machinePath(m.id, "harnesses"), label: "Harnesses", ...(broken ? { marker: <><Marker tone="need" /><span className="sr-only">needs attention</span></> } : {}) },

@@ -725,6 +725,10 @@ export interface ElevatedCommand {
   id: string;
   /** The task whose agent asked; null: a person ran it from the machine's page. */
   taskId: number | null;
+  /** In a machine's list: of a run its owner does not see, so its task, reason, question and output are left out. */
+  private?: boolean;
+  /** In a machine's list on a shared server: whose it is. */
+  by?: { userId: number; displayName: string };
   machineId: number;
   /** As shown for review: each argument quoted, `sudo …` for root. */
   command: string;

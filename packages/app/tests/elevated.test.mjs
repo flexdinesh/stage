@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
-import { commandShown } from "../src/lib/elevated.ts";
+import { commandBy, commandOwn, commandShown } from "../src/lib/elevated.ts";
 
 const { module } = await runnerImport(fileURLToPath(new URL("../src/components/ElevatedRun.tsx", import.meta.url)), { configFile: false });
 const at = "2026-01-01T10:00:00Z";
@@ -40,4 +40,13 @@ test("an open command shows before a later one that ended; an old one is gone", 
   assert.equal(commandShown([ended, command({})], now)?.id, "c1");
   assert.equal(commandShown([ended], now)?.id, "c2");
   assert.equal(commandShown([ended], now + 2 * 3_600_000), null);
+});
+
+test("a machine's owner reads whose command it is, never \"You\" for someone else's", () => {
+  const by = (extra) => commandBy(command({ taskId: null, ...extra }), 1);
+  assert.equal(by({}), "You");
+  assert.equal(by({ by: { userId: 1, displayName: "Sam" } }), "You");
+  assert.equal(by({ by: { userId: 2, displayName: "Alex" } }), "Alex");
+  assert.equal(by({ private: true }), "Private run");
+  assert.equal(commandOwn(command({ private: true }), 1), false);
 });
