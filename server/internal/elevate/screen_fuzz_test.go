@@ -48,7 +48,7 @@ func FuzzScreenChunks(f *testing.F) {
 
 // secretRunes are only in the secrets of FuzzScreenHidesReply, so that any
 // of them in the output is a leak.
-const secretRunes = "ABCDEFHIJLMNOQRSTUVWXYZ0Ω"
+const secretRunes = "ABCDEFHIJLMNOQRSTUVWXYZ0Ω\t"
 
 func secretOf(b []byte) string {
 	runes := []rune(secretRunes)
@@ -60,9 +60,8 @@ func secretOf(b []byte) string {
 }
 
 // Nothing of a hidden reply that a command prints is shown, wherever it
-// lands on a line and whatever other reply is hidden. Not covered: a reply
-// with a tab, which the screen shows as spaces, and a printed reply that is
-// then partly overwritten.
+// lands on a line and whatever other reply is hidden. Not covered: a printed
+// reply that is then partly overwritten.
 func FuzzScreenHidesReply(f *testing.F) {
 	f.Add([]byte("token is "), []byte("hunter22"), []byte(" ok\n"), []byte(nil), uint16(0))
 	f.Fuzz(func(t *testing.T, before, secret, after, other []byte, pad uint16) {
