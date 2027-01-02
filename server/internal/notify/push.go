@@ -203,7 +203,7 @@ func (n *Notifier) runSend(ctx context.Context, job db.Job, args pushArgs) (jobs
 		return nil, jobs.Postpone(hostRetry)
 	}
 	defer release()
-	sent := n.send(ctx, sub, message, db.TagForKey(db.NotificationKey(row)), urgencyFor(row.Event), pushTTL)
+	sent := n.send(ctx, sub, message, db.AlertTag(row), urgencyFor(row.Event), pushTTL)
 	var perr *PushError
 	switch {
 	case sent != nil && !errors.As(sent, &perr):

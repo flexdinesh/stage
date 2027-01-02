@@ -1268,7 +1268,7 @@ func TestPreferences(t *testing.T) {
 	}
 
 	// Notification filter: every event but schedule_started by default; set; validate.
-	if strings.Join(p.NotifyEvents, ",") != "needs_input,failed,ready,completed,tree_completed,schedule_skipped,done,update_blocked" {
+	if strings.Join(p.NotifyEvents, ",") != "needs_input,failed,ready,completed,agent_message,tree_completed,schedule_skipped,done,update_blocked" {
 		t.Fatalf("default notifyEvents %v", p.NotifyEvents)
 	}
 	e.must("PUT", "/api/preferences/notifications", map[string]any{"events": []string{"ready", "done", "schedule_started", "needs_input"}}, 200, &p)

@@ -13,12 +13,13 @@ import (
 // Item is one inbox row from the stream (`notification` event).
 type Item struct {
 	ID int64
-	// Event: needs_input, failed, ready, completed, tree_completed,
+	// Event: needs_input, failed, ready, completed, agent_message, tree_completed,
 	// schedule_started, schedule_skipped, done or update_blocked.
 	Event     string
 	CreatedAt time.Time
 	Read      bool
-	// Tag is the group (task-<n>, tree-<n>, schedule-<n>, machine-<n>, session-<id>), ""
+	// Tag is the group (task-<n>, tree-<n>, schedule-<n>, machine-<n>, session-<id>;
+	// task-<n>-message for an agent's messages), ""
 	// for identity-less rows.
 	Tag   string
 	Title string
@@ -105,7 +106,7 @@ func Target(id string, known map[string]string) string {
 	case id == TestID:
 		derived = "/settings"
 	case strings.HasPrefix(id, "task-"):
-		derived = "/tasks/" + strings.TrimPrefix(id, "task-")
+		derived = "/tasks/" + strings.TrimSuffix(strings.TrimPrefix(id, "task-"), "-message")
 	case strings.HasPrefix(id, "tree-"):
 		derived = "/trees/" + strings.TrimPrefix(id, "tree-")
 	case strings.HasPrefix(id, "schedule-"):

@@ -2582,6 +2582,7 @@ export type NotificationEvent =
   | "failed"
   | "ready"
   | "completed"
+  | "agent_message"
   | "tree_completed"
   | "schedule_started"
   | "schedule_skipped"
@@ -2603,6 +2604,8 @@ export interface Notification {
   externalSessionId: string | null;
   /** Snapshot at send time. */
   title: string;
+  /** An agent_message's plain text; null otherwise. Absent on an older server. */
+  text?: string | null;
   projectTitle: string | null;
   /** Live: the one project the entry is about; null for several, none or a deleted subject. Absent on an older server. */
   projectId?: number | null;

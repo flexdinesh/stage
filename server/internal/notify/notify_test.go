@@ -1007,6 +1007,35 @@ func TestScheduleRunNotifications(t *testing.T) {
 	}
 }
 
+// An agent's message alerts with its text alone under the task's title, and is
+// not recorded once the user turned the event off.
+func TestAgentMessageNotification(t *testing.T) {
+	n, store := newNotifier(t)
+	task := seedTask(t, store, db.StateRunning)
+	message := func(id string) workevent.Notice {
+		return workevent.Notice{Message: &workevent.AgentMessage{TaskID: task.ID, Text: "Tests pass.", RequestID: id}}
+	}
+	record(t, n, message("n-1"))
+	rows := recorded(t, store, 0)
+	if len(rows) != 1 {
+		t.Fatalf("rows %+v", rows)
+	}
+	p := PayloadFor(rows[0], 0, "devbox")
+	if p.Title != "Say OK" || p.Body != "Tests pass." || p.URL != fmt.Sprintf("/tasks/%d", task.ID) || p.Tier != TierNormal {
+		t.Fatalf("payload %+v", p)
+	}
+	if count, err := store.NeedsInputCount(t.Context()); err != nil || count != 0 {
+		t.Fatalf("needs input %d, %v", count, err)
+	}
+	if _, err := store.SetNotifyEvents(t.Context(), []db.NotificationEvent{db.EventNeedsInput}); err != nil {
+		t.Fatal(err)
+	}
+	record(t, n, message("n-2"))
+	if got := recorded(t, store, rows[0].ID); len(got) != 0 {
+		t.Fatalf("recorded while off: %+v", got)
+	}
+}
+
 // A blocked worker update opens the machine's settings, says what is wrong
 // in its title, and alerts with sound.
 func TestUpdateBlockedNotification(t *testing.T) {

@@ -2,9 +2,11 @@ package notify
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -250,6 +252,19 @@ func TestPushSkipsStaleEntries(t *testing.T) {
 	r.needsInput()
 	r.run(0)
 	r.want("superseded", 1, 1)
+	// A later agent message alerts beside them, under its own tag and topic.
+	r.needsInput()
+	record(r.T, r.n, workevent.Notice{Message: &workevent.AgentMessage{TaskID: r.task.ID, Text: "Tests pass.", RequestID: "n-1"}})
+	r.run(0)
+	r.want("needs input and a message", 2, 2)
+	topics := map[string]bool{}
+	for i := range 4 {
+		topics[r.header(len(r.srv.requests())-1-i, "Topic")] = true
+	}
+	tags, err := r.store.UnreadNotificationTags(r.Context())
+	if want := []string{fmt.Sprintf("task-%d", r.task.ID), fmt.Sprintf("task-%d-message", r.task.ID)}; err != nil || !slices.Equal(tags, want) || len(topics) != 2 {
+		t.Fatalf("tags %v, want %v; %d topics, want 2; %v", tags, want, len(topics), err)
+	}
 }
 
 // A client active: a quiet event is not pushed; a loud one waits for the

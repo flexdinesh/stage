@@ -9,7 +9,7 @@ import (
 )
 
 // Notice is one change that may notify. Exactly one of Task, Session, Ready,
-// Completed, Schedule, Review and Update is set.
+// Completed, Schedule, Review, Update and Message is set.
 type Notice struct {
 	Task    *TaskChange
 	Session *SessionChange
@@ -22,6 +22,7 @@ type Notice struct {
 	Schedule  *ScheduleRun
 	Update    *UpdateBlocked
 	Review    *PrivateReview
+	Message   *AgentMessage
 	// At is when a harness observed the change (zero: now).
 	At time.Time
 }
@@ -33,6 +34,13 @@ type PrivateReview struct {
 	TaskID  int64
 	Attempt int
 	ID      string
+}
+
+// AgentMessage is what an agent told the user from its task.
+type AgentMessage struct {
+	TaskID    int64
+	Text      string
+	RequestID string
 }
 
 type TaskChange struct {

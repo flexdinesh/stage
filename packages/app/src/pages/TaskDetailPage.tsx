@@ -72,6 +72,7 @@ function TaskDetailView({ id }: { id: number }) {
   useEffect(() => {
     if (sessionTab) return;
     void notifications?.closeShown(`task-${id}`);
+    void notifications?.closeShown(`task-${id}-message`);
     markViewed([`task:${id}`]);
   }, [notifications, id, markViewed, sessionTab]);
 

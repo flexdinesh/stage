@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -194,6 +195,7 @@ var convertedRoutes = map[string]bool{
 	"POST /api/tasks/{id}/claim":             true,
 	"POST /api/tasks/{id}/claim/sessions":    true,
 	"POST /api/tasks/{id}/report":            true,
+	"POST /api/tasks/{id}/notify":            true,
 	"POST /api/tasks/{id}/release":           true,
 	"PATCH /api/tasks/{id}/work":             true,
 	"POST /api/tasks/{id}/duplicate":         true,
@@ -625,6 +627,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	agent("POST /api/tasks/{id}/claim", s.claimTask)
 	agent("POST /api/tasks/{id}/claim/sessions", s.attachSession)
 	agent("POST /api/tasks/{id}/report", s.reportTask)
+	agent("POST /api/tasks/{id}/notify", s.notifyUser)
 	agent("POST /api/tasks/{id}/release", s.releaseTask)
 	agent("PATCH /api/tasks/{id}/work", s.setWorkDetails)
 	agent("POST /api/tasks/{id}/discard-run", s.discardRun)
@@ -862,7 +865,11 @@ func (s *server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var held *db.ClaimHeldError
 	var denied *db.ForbiddenError
 	var gone *db.UnavailableError
+	var limited *db.RateLimitedError
 	switch {
+	case errors.As(err, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": limited.Msg, "code": "rate_limited"})
 	case errors.As(err, &denied):
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": denied.Msg, "code": denied.Code})
 	case errors.As(err, &held):

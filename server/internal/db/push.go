@@ -109,7 +109,7 @@ func (s *Store) PushDelivery(ctx context.Context, sessionID int64, binding strin
 
 // NotificationForPush returns event id while it is worth pushing to sub: its
 // account holds the unread receipt and no newer unread event has the same
-// notification key (that one's alert replaces this one's). shared (a Teams v1
+// alert tag (that one's alert replaces this one's). shared (a Teams v1
 // server, #903) also requires sub to be bound to a team whose active member
 // sees the event now. ErrNotFound otherwise.
 func (s *Store) NotificationForPush(ctx context.Context, sub PushSubscription, id int64, shared bool) (Notification, error) {
@@ -130,7 +130,7 @@ func (s *Store) NotificationForPush(ctx context.Context, sub PushSubscription, i
 			return n, err
 		}
 		for _, o := range newer {
-			if o.ReadAt == nil && NotificationKey(o) == NotificationKey(n) {
+			if o.ReadAt == nil && NotificationKey(o) == NotificationKey(n) && AlertTag(o) == AlertTag(n) {
 				return Notification{}, ErrNotFound
 			}
 		}

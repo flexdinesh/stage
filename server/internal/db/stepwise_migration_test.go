@@ -212,6 +212,32 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		}
 		wantRows(t, pool, `SELECT count(*) FROM elevated_commands`, "0")
 	}}},
+	109: {{"entries, receipts and saved filters kept; one entry per task and request", seedV0032(v0109Seed...), func(t *testing.T, pool *sqlite.DB) {
+		wantRows(t, pool, `SELECT id,event,url,tree_id,text,request_id FROM notifications`, "41|tree_completed|/trees/9|9|NULL|NULL")
+		wantRows(t, pool, `SELECT notification_id,user_id FROM notification_recipients`, "41|1")
+		wantRows(t, pool, `SELECT notification_id,team_id FROM notification_scopes`, "41|1")
+		wantRows(t, pool, `SELECT notify_events FROM notification_preferences WHERE user_id=1`, `["failed","agent_message"]`)
+		mustExec(t, pool, `DELETE FROM notifications WHERE id=41`)
+		wantRows(t, pool, `SELECT count(*) FROM notification_recipients`, "0")
+		const insert = `INSERT INTO notifications(event,task_id,title,url,text,request_id) VALUES('agent_message',6,'T','/tasks/6','Hi','n-1')`
+		mustExec(t, pool, insert)
+		wantRows(t, pool, `SELECT id FROM notifications`, "42")
+		mustFail(t, pool, "repeated request", insert)
+		mustFail(t, pool, "unknown event", `INSERT INTO notifications(event,title,url) VALUES('settled','t','/')`)
+		wantRows(t, pool, `PRAGMA foreign_key_check`)
+	}}},
+}
+
+// v0109Seed has an entry with a receipt and a scope, a saved filter and a
+// task.
+var v0109Seed = []string{
+	`INSERT INTO projects(id,title) VALUES(4,'P')`,
+	`INSERT INTO tasks(id,project_id,title,prompt) VALUES(6,4,'T','p')`,
+	`INSERT INTO task_trees(id,title) VALUES(9,'Ship')`,
+	`INSERT INTO notifications(id,event,title,url,tree_id) VALUES(41,'tree_completed','Ship','/trees/9',9)`,
+	`INSERT INTO notification_recipients(notification_id,user_id) VALUES(41,1)`,
+	`INSERT INTO notification_scopes(notification_id,team_id,visibility) VALUES(41,1,'team')`,
+	`UPDATE notification_preferences SET notify_events='["failed"]' WHERE user_id=1`,
 }
 
 // v0106Seed has an entry with a receipt and a scope, saved filters, a machine

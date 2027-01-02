@@ -53,6 +53,7 @@ export function SessionRoute() {
   const markViewed = useMarkNotificationGroupsRead();
   useEffect(() => {
     void notifications?.closeShown(`task-${task.id}`);
+    void notifications?.closeShown(`task-${task.id}-message`);
     markViewed([`task:${task.id}`]);
   }, [notifications, markViewed, task.id]);
   const attempt = parseAttempt(useParams().attempt);

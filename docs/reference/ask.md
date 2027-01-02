@@ -12,6 +12,7 @@ Not for:
 
 - a session Stage launched for the task: ask through its harness. Stage shows that request ([sessions](../api/sessions.md));
 - passwords, tokens or other private values: Stage records questions and answers. Use [secret](secret.md) or [exec](exec.md), and follow the [guidance for sensitive steps](../execution.md#agent-questions);
+- something the user should know but need not answer: [notify](notify.md);
 - progress or a finding: the [journal](journal.md);
 - steps the user does later, which do not hold the work up: a [note](note.md).
 

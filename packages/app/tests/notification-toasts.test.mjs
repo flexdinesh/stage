@@ -180,6 +180,12 @@ test("tree and schedule rows reconcile by their own identity", () => {
   assert.deepEqual(reconcileToasts([tree, schedule], latest), [{ ...tree, currentState: "done" }, schedule]);
 });
 
+test("an agent message replaces no request still waiting", () => {
+  const review = notification(1, { url: "/tasks/7/session#review-3f0a7c1e-5b1d-4c64-9f0e-2b8f5a1d9c11", reviewPending: true, currentState: "running" });
+  const message = notification(2, { event: "agent_message", text: "Tests pass.", currentState: "running" });
+  assert.deepEqual(reconcileToasts([review, message], [message, review]), [review, message]);
+});
+
 test("a blocked update opens its machine's settings", () => {
   const blocked = notification(3, { event: "update_blocked", taskId: null, treeId: null, scheduleId: null, externalSessionId: null, url: "/machines/2/settings", currentState: null });
   assert.equal(notificationSubject(blocked), "machine");

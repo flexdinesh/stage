@@ -74,7 +74,7 @@ func TierFor(ev db.NotificationEvent) Tier {
 	switch ev {
 	case db.EventNeedsInput:
 		return TierLoud
-	case db.EventFailed, db.EventScheduleSkipped, db.EventUpdateBlocked:
+	case db.EventFailed, db.EventScheduleSkipped, db.EventUpdateBlocked, db.EventAgentMessage:
 		return TierNormal
 	}
 	return TierQuiet
@@ -275,7 +275,7 @@ func notifiable(e workevent.Notice) bool {
 	case e.Schedule != nil:
 		return scheduleEvent(*e.Schedule) != ""
 	}
-	return e.Review != nil || e.Ready != 0 || e.Completed != 0 || e.Update != nil
+	return e.Review != nil || e.Ready != 0 || e.Completed != 0 || e.Update != nil || e.Message != nil
 }
 
 // scheduleEvent is a cron fire's event ("": none): ready is on the spawned
@@ -342,6 +342,7 @@ var titles = map[db.NotificationEvent]string{
 	db.EventScheduleSkipped: "Schedule skipped",
 	db.EventDone:            "Session finished",
 	db.EventUpdateBlocked:   "Update needs you",
+	db.EventAgentMessage:    "Agent message",
 }
 
 // PayloadFor is the notification shown for a stored inbox row (Web Push and
@@ -349,7 +350,8 @@ var titles = map[db.NotificationEvent]string{
 // tree, schedule and machine rows their page, session rows the inbox. The title is
 // the row's subject (task, tree, schedule or session title); the body is the
 // event label, then the project, then "on <machine>" when machine is set
-// (MachineNames). A row without a title takes the label as its title.
+// (MachineNames). A row without a title takes the label as its title. An agent
+// message's body is its text alone.
 func PayloadFor(n db.Notification, badge int, machine string) Payload {
 	key := db.NotificationKey(n)
 	kind, id, _ := strings.Cut(key, ":")
@@ -357,7 +359,7 @@ func PayloadFor(n db.Notification, badge int, machine string) Payload {
 	if kind == "task" && n.Event == db.EventDone {
 		label = "Run finished"
 	}
-	p := Payload{Title: n.Title, URL: n.URL, Tag: db.TagForKey(key), Badge: badge, Tier: TierFor(n.Event)}
+	p := Payload{Title: n.Title, URL: n.URL, Tag: db.AlertTag(n), Badge: badge, Tier: TierFor(n.Event)}
 	if !n.CreatedAt.IsZero() {
 		p.Timestamp = n.CreatedAt.UnixMilli()
 	}
@@ -382,6 +384,9 @@ func PayloadFor(n db.Notification, badge int, machine string) Payload {
 		parts = append(parts, "on "+machine)
 	}
 	p.Body = strings.Join(parts, " · ")
+	if n.Text != nil {
+		p.Body = *n.Text
+	}
 	switch kind {
 	case "task":
 		if n.Event == db.EventNeedsInput || n.ExternalSessionID != nil {
@@ -461,6 +466,14 @@ func notificationRecords(ctx context.Context, tx *db.Store, e workevent.Notice) 
 			return nil, nil
 		}
 		return []db.NewNotification{{Event: db.EventNeedsInput, TaskID: &t.ID, Title: reviewTitle, URL: reviewURL(t.ID, r.ID)}}, nil
+	case e.Message != nil:
+		t, err := tx.GetTask(ctx, e.Message.TaskID)
+		if err != nil {
+			return nil, fmt.Errorf("task %d: %w", e.Message.TaskID, err)
+		}
+		rec := taskRecord(db.EventAgentMessage, t, t.Session)
+		rec.Text, rec.RequestID = &e.Message.Text, &e.Message.RequestID
+		return []db.NewNotification{rec}, nil
 	case e.Ready != 0:
 		return readyRecords(ctx, tx, e.Ready)
 	case e.Completed != 0:
@@ -642,8 +655,12 @@ func (n *Notifier) send(ctx context.Context, sub db.PushSubscription, message an
 	if err != nil {
 		return err
 	}
-	msg, err := json.Marshal(message)
-	if err != nil {
+	// Unescaped: a push has room for 4 KB, and an agent message of "<" alone
+	// would take most of it as \u003c.
+	var msg bytes.Buffer
+	enc := json.NewEncoder(&msg)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(message); err != nil {
 		return err
 	}
 	opts := &webpush.Options{
@@ -658,7 +675,7 @@ func (n *Notifier) send(ctx context.Context, sub db.PushSubscription, message an
 	}
 	callCtx, cancel := context.WithTimeout(ctx, n.SendTimeout)
 	defer cancel()
-	resp, err := webpush.SendNotificationWithContext(callCtx, msg, &webpush.Subscription{
+	resp, err := webpush.SendNotificationWithContext(callCtx, msg.Bytes(), &webpush.Subscription{
 		Endpoint: sub.Endpoint, Keys: webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth},
 	}, opts)
 	if err != nil {
