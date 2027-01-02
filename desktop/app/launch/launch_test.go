@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/flexdinesh/stage/desktop/app/target"
@@ -463,16 +464,30 @@ func TestVersionSkew(t *testing.T) {
 }
 
 // TestHealth503: a server whose health fails (database down) is not
-// ready.
+// ready, and the message keeps its answer when the last check is cut off.
 func TestHealth503(t *testing.T) {
 	srv := newFakeServer(t)
 	srv.code.Store(503)
 	cli := newFakeCLI(t)
 	cli.verb("start", 0, 0, reportJSON(0, "ready", "", statusJSON(srv.sock, 0, "")))
-	s := newLauncher(t, cli, nil).start(t)
-	if s.Phase != PhaseFailed || !strings.Contains(s.Message, "503") {
-		t.Fatalf("state %+v", s)
-	}
+	// The bubble's clock stands still while the CLI runs and the server
+	// answers: the bound passes only once a check hangs.
+	synctest.Test(t, func(t *testing.T) {
+		answered := false
+		s := newLauncher(t, cli, func(c *Config) {
+			c.Get = func(ctx context.Context, tg target.Target, path string, v any) error {
+				if answered {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+				answered = true
+				return TargetGetter(ctx, tg, path, v)
+			}
+		}).start(t)
+		if s.Phase != PhaseFailed || !strings.Contains(s.Message, "503") {
+			t.Fatalf("state %+v", s)
+		}
+	})
 }
 
 func TestStartTimeout(t *testing.T) {

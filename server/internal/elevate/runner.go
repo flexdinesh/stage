@@ -436,6 +436,7 @@ func (r *run) authenticate() {
 		return
 	}
 	if r.password == nil {
+		r.held = true // nothing ran: sudo's own words stay out while it ends
 		r.stop(Rejected)
 		return
 	}

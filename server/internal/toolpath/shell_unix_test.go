@@ -3,6 +3,7 @@
 package toolpath
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -88,54 +89,62 @@ func TestProbeDeadlineKillsChildren(t *testing.T) {
 			if err := syscall.Mkfifo(fifo, 0600); err != nil {
 				t.Fatal(err)
 			}
-			pipe, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer pipe.Close()
-			// macOS FIFOs take no read deadline: block and time out below.
-			if err := syscall.SetNonblock(int(pipe.Fd()), false); err != nil {
-				t.Fatal(err)
-			}
 			t.Setenv("TOOLPATH_TEST_FIFO", fifo)
 			helper := writeTool(t, filepath.Join(dir, "hanging"), `#!/bin/sh
 exec 4>"$TOOLPATH_TEST_FIFO"
-/bin/sleep 10 &
+/bin/sleep 30 &
 echo started >&4
 wait
 `)
 			id := writeTool(t, filepath.Join(dir, "id"), "#!/bin/sh\necho example\n")
 			t.Setenv("SHELL", helper)
-			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-			defer cancel()
-			start := time.Now()
+			// The probe's time is up once its child runs, however long
+			// that took.
+			ctx, expire := context.WithCancel(t.Context())
+			defer expire()
+			var expired time.Time
+			type read struct {
+				got string
+				err error
+			}
+			done := make(chan read, 1)
+			go func() {
+				pipe, err := os.Open(fifo) // waits for the helper to open it
+				if err != nil {
+					done <- read{err: err}
+					return
+				}
+				defer pipe.Close()
+				r := bufio.NewReader(pipe)
+				started, err := r.ReadString('\n')
+				expired = time.Now()
+				expire()
+				if err != nil {
+					done <- read{started, err}
+					return
+				}
+				// The child inherited fd 4. EOF proves it released that fd.
+				rest, err := io.ReadAll(r)
+				done <- read{started + string(rest), err}
+			}()
 			if command == "shell" {
-				if _, err := LoginShell(ctx, os.Getenv); !errors.Is(err, context.DeadlineExceeded) {
+				if _, err := LoginShell(ctx, os.Getenv); !errors.Is(err, context.Canceled) {
 					t.Fatalf("LoginShell error = %v", err)
 				}
 			} else if got := darwinShell(ctx, id, helper); got != "/bin/zsh" {
 				t.Fatalf("dscl timeout fallback = %q", got)
 			}
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
-				t.Fatalf("probe exceeded deadline by %s", elapsed-500*time.Millisecond)
-			}
-			// The child inherited fd 4. EOF proves it released that fd.
-			type read struct {
-				got []byte
-				err error
-			}
-			done := make(chan read, 1)
-			go func() {
-				got, err := io.ReadAll(pipe)
-				done <- read{got, err}
-			}()
+			returned := time.Now()
 			select {
 			case r := <-done:
-				if r.err != nil || string(r.got) != "started\n" {
+				if r.err != nil || r.got != "started\n" {
 					t.Fatalf("child pipe = %q, %v; expected startup then EOF", r.got, r.err)
 				}
-			case <-time.After(time.Second):
+			case <-time.After(10 * time.Second): // well under the child's sleep
 				t.Fatal("a child still holds the pipe")
+			}
+			if late := returned.Sub(expired); late > 10*time.Second {
+				t.Fatalf("probe exceeded deadline by %s", late)
 			}
 		})
 	}

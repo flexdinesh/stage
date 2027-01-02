@@ -739,11 +739,16 @@ func (l *Launcher) connect(ctx context.Context, info buildInfo, sock string, pid
 func (l *Launcher) waitHealth(ctx context.Context, t target.Target, bound time.Duration) (Health, error) {
 	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
+	var last error
 	for {
 		h, err := l.health(ctx, t, bound)
 		if err == nil {
 			return h, nil
 		}
+		if last != nil && ctx.Err() != nil {
+			return h, last // the bound cut this check off: say what the server answered
+		}
+		last = err
 		var he *HTTPError
 		if errors.As(err, &he) && he.Status == 403 {
 			return h, err
