@@ -1,6 +1,9 @@
 package contract
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // Optional is a PATCH field: Set when present in JSON, Null when JSON null.
 type Optional[T any] struct {
@@ -9,6 +12,8 @@ type Optional[T any] struct {
 	V    T
 }
 
+// UnmarshalJSON rejects unknown fields inside V: a caller's strict decoder does
+// not reach into a custom unmarshaler.
 func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 	o.Set = true
 	if string(b) == "null" {
@@ -17,7 +22,9 @@ func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 		o.V = zero
 		return nil
 	}
-	return json.Unmarshal(b, &o.V)
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	return d.Decode(&o.V)
 }
 
 // Ptr returns a pointer to V, or nil when unset or null.

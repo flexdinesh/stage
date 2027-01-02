@@ -90,6 +90,8 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   [Owner reviews](secret-requests.md#owner-routes) add `worker` and
   `vaultEnabled`. Offer saved input only for a direct local review with
   explicit support and matching owner metadata.
+- `PATCH /api/tasks/:id` and `PATCH /api/schedules/:id` refuse an unknown field
+  inside `executionConfig` (400), as create does. They used to drop it.
 
 ## API v9 changes
 
