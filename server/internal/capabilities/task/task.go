@@ -3,6 +3,7 @@
 package task
 
 import (
+	"slices"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/capability"
@@ -10,15 +11,16 @@ import (
 	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// Capability declares task: planning, in backlog.go. An agent's own work and a
-// run are in agenttools.Ops until they move.
+// Capability declares task. The operations are beside their functions:
+// planning in backlog.go, an agent's own work in work.go. A run and its
+// session are in agenttools.Ops until they move.
 var Capability = capability.Capability{
 	Name:       "task",
 	Aliases:    []string{"tasks"},
 	Summary:    "saved work, its run, report and session",
 	Help:       help,
 	Run:        run,
-	Operations: backlogOperations,
+	Operations: slices.Concat(backlogOperations, workOperations),
 }
 
 // IDArgs names one task.

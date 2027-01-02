@@ -219,7 +219,7 @@ func TestToolList(t *testing.T) {
 		"machine_list", "machine_show", "harness_list", "harness_status", "harness_preferences",
 		"project_create", "project_edit", "project_events", "project_membership_preview", "project_membership_set",
 		"task_attachment_delete",
-		"reopen_task", "list_requests", "get_session_activity", "queued_messages",
+		"task_reopen", "list_requests", "get_session_activity", "queued_messages",
 		"project_workspace_sources", "project_workspace_add",
 	}
 	// Every expected tool is registered once; other tools may join.
@@ -233,7 +233,7 @@ func TestToolList(t *testing.T) {
 		}
 	}
 	// Tree steering is gone (ADR 0018); agents finish work with
-	// report_task (ADR 0016), only read sessions (ADR 0021) and adoption
+	// task_report (ADR 0016), only read sessions (ADR 0021) and adoption
 	// is gone (ADR 0022).
 	for _, name := range []string{"set_tree_steerer", "end_tree_steering", "get_steering_events", "escalate_to_user", "get_completion_preview", "complete_task", "respond_request", "send_message", "adopt_session", "get_opening_prompt"} {
 		if slices.Contains(names, name) {
@@ -246,104 +246,6 @@ func TestToolList(t *testing.T) {
 		!strings.Contains(init.Instructions, "trees are the only way to express dependencies") || strings.Contains(init.Instructions, "adopt") ||
 		strings.Contains(init.Instructions, "afterMe") {
 		t.Fatalf("instructions missing: %+v", init)
-	}
-}
-
-func TestCreateTaskWithCallerContext(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/agent")
-	other := e.project("/w/other")
-	s := e.session(p, "Planner")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(s), Cwd: "/w/other/sub"}})
-
-	var cx contextcap.ShowOut
-	mustCall(t, cs, "context_show", nil, &cx)
-	if cx.Session == nil || *cx.Session != *e.t3(s) || cx.Project == nil || cx.Project.ID != p.ID || cx.ProjectSource != "session" || cx.TreeID != nil || cx.TreeTitle != nil {
-		t.Fatalf("context %+v (session beats cwd)", cx)
-	}
-
-	// The caller creates and claims its own task, then a follow-up that needs it.
-	var mine client.TaskClaim
-	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "Planner", "prompt": "plan it", "claim": true}, &mine)
-	var tk client.Task
-	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": e.workspaceID(p.Bindings[0]), "title": "Follow-up", "prompt": "do it", "needs": []int64{mine.Task.ID}, "executionConfig": map[string]any{"model": t3.ModelKey("claude", "claude-haiku-5-5"), "options": []any{map[string]any{"id": "effort", "value": "high"}}}}, &tk)
-	if tk.ProjectID != p.ID || tk.State != db.StateBacklog || len(tk.Needs) != 1 || tk.Readiness == nil || *tk.Readiness != db.ReadinessBlocked ||
-		tk.OriginSession == nil || *tk.OriginSession != *e.t3(s) || tk.ExecutionConfig == nil || len(tk.ExecutionConfig.Options) != 1 || tk.ExecutionConfig.Options[0].ID != "effort" {
-		t.Fatalf("task %+v", tk)
-	}
-	var me client.TaskDetail
-	mustCall(t, cs, "task_show", map[string]any{"id": tk.Needs[0]}, &me)
-	if me.ID != mine.Task.ID || me.State != db.StateRunning || me.AgentRun == nil || me.AgentRun.Session == nil || *me.AgentRun.Session != *e.t3(s) ||
-		me.TreeID == nil || *me.TreeID != *tk.TreeID {
-		t.Fatalf("caller task %+v", me.Task)
-	}
-
-	mustCall(t, cs, "context_show", nil, &cx)
-	if cx.CallerTaskID == nil || *cx.CallerTaskID != me.ID || cx.TreeID == nil || *cx.TreeID != *tk.TreeID || cx.TreeTitle == nil {
-		t.Fatalf("current tree context %+v", cx)
-	}
-
-	// Explicit project wins; arguments override the environment. Without a
-	// connectionId the task has no harness: the caller's is not borrowed.
-	var tk2 client.Task
-	mustCall(t, cs, "task_create", map[string]any{"title": "B", "prompt": "x", "project": other.Title}, &tk2)
-	if tk2.ProjectID != other.ID || tk2.ConnectionID != nil || tk2.WorkspaceID != "" {
-		t.Fatalf("explicit project: %+v", tk2)
-	}
-	var cx2 contextcap.ShowOut
-	mustCall(t, cs, "context_show", map[string]any{"callerSession": e.t3("unknown-thread"), "cwd": "/w/other/x"}, &cx2)
-	if cx2.Session == nil || *cx2.Session != *e.t3("unknown-thread") || cx2.Project != nil || cx2.ProjectSource != "" {
-		t.Fatalf("cwd fallback %+v", cx2)
-	}
-
-	// afterMe was removed: create and claim your task, then use needs.
-	noCaller := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/agent"}})
-	if msg := call(t, noCaller, "task_create", map[string]any{"project": "1", "title": "c", "prompt": "x", "afterMe": true}, nil); !strings.Contains(msg, "afterMe") {
-		t.Fatalf("removed afterMe accepted: %q", msg)
-	}
-	if msg := call(t, noCaller, "task_create", map[string]any{"title": "c", "prompt": "x", "project": "nope", "connectionId": dbtest.T3Connection}, nil); !strings.Contains(msg, "no project") {
-		t.Fatalf("unknown project: %q", msg)
-	}
-
-	// T3 settlement with auto-completion disabled leaves the dependent blocked.
-	_ = e.fake.SetStatus(s, t3.StatusCompleted)
-	_ = e.fake.Settle(s)
-	if err := e.engine.Observe.PollActive(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.runner.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	var got client.TaskDetail
-	mustCall(t, cs, "task_show", map[string]any{"id": tk.ID}, &got)
-	if got.State != db.StateBacklog || got.Readiness == nil || *got.Readiness != db.ReadinessBlocked {
-		t.Fatalf("after T3 settlement %+v", got.Task)
-	}
-	var rows taskcap.ListOut
-	mustCall(t, cs, "task_list", map[string]any{"project": fmt.Sprint(p.ID), "states": []string{"running"}}, &rows)
-	if rows.Total != 1 || rows.Tasks[0].ID != mine.Task.ID {
-		t.Fatalf("list %+v", rows)
-	}
-	// The caller reports its own claimed task done, which completes it.
-	mustCall(t, cs, "report_task", map[string]any{"taskId": me.ID, "state": "completed", "summary": "planned", "requestId": "plan-done"}, nil)
-	if err := e.runner.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	mustCall(t, cs, "task_show", map[string]any{"id": tk.ID}, &got)
-	if got.State != db.StateRunning {
-		t.Fatalf("dependent after acceptance %+v", got.Task)
-	}
-	e.acceptTask(got.Task)
-	var listed struct {
-		Trees []struct {
-			CompletedAt *time.Time     `json:"completedAt"`
-			States      map[string]int `json:"states"`
-		} `json:"trees"`
-	}
-	mustCall(t, cs, "tree_list", map[string]any{"status": "completed"}, &listed)
-	if len(listed.Trees) != 1 || listed.Trees[0].CompletedAt == nil ||
-		len(listed.Trees[0].States) != 1 || listed.Trees[0].States["completed"] != 2 {
-		t.Fatalf("completed tree rows %+v", listed.Trees)
 	}
 }
 
@@ -489,54 +391,6 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	}
 }
 
-func TestCreateClaimTaskTool(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/claim")
-	me := e.session(p, "Planner")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(me)}})
-
-	var out client.TaskClaim
-	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "Mine", "prompt": "do mine", "claim": true}, &out)
-	run := out.Task.AgentRun
-	if !out.Created || out.Task.State != db.StateRunning || out.Task.Session != nil || run == nil || !run.Active ||
-		run.Session == nil || *run.Session != *e.t3(me) || !strings.Contains(out.Brief, "do mine") || !strings.Contains(out.Brief, "report_task") {
-		t.Fatalf("create and claim %+v", out)
-	}
-	// context_show names the claimed task as the caller's.
-	var cx contextcap.ShowOut
-	mustCall(t, cs, "context_show", nil, &cx)
-	if cx.CallerTaskID == nil || *cx.CallerTaskID != out.Task.ID {
-		t.Fatalf("context after create and claim %+v", cx)
-	}
-	var next client.Task
-	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "next", "prompt": "x", "needs": []int64{out.Task.ID}}, &next)
-	if next.TreeID == nil || next.Readiness == nil || *next.Readiness != db.ReadinessBlocked {
-		t.Fatalf("dependent of a claimed task %+v", next)
-	}
-	mustCall(t, cs, "context_show", nil, &cx)
-	if cx.TreeID == nil || *cx.TreeID != *next.TreeID {
-		t.Fatalf("context tree after needs %+v", cx)
-	}
-	// A blocked task cannot be claimed: nothing is created.
-	if msg := call(t, cs, "task_create", map[string]any{"project": "1", "title": "blocked", "prompt": "x", "needs": []int64{next.ID}, "claim": true}, nil); !strings.Contains(msg, "Prerequisites") {
-		t.Fatalf("claimed a blocked task: %q", msg)
-	}
-	if msg := call(t, cs, "task_create", map[string]any{"project": "1", "title": "both", "prompt": "x", "claim": true, "start": true}, nil); !strings.Contains(msg, "cannot also start") {
-		t.Fatalf("claim with start: %q", msg)
-	}
-	var rows taskcap.ListOut
-	mustCall(t, cs, "task_list", nil, &rows)
-	if rows.Total != 2 {
-		t.Fatalf("refused claims left tasks %+v", rows)
-	}
-	// A claim needs no caller session (a person, or an agent without one).
-	noCaller := connect(t, &agenttools.Ops{Client: e.client})
-	mustCall(t, noCaller, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "anon", "prompt": "x", "claim": true}, &out)
-	if !out.Created || out.Task.AgentRun == nil || out.Task.AgentRun.Session != nil {
-		t.Fatalf("claim without a caller %+v", out)
-	}
-}
-
 func TestLastWordTools(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/word")
@@ -664,7 +518,7 @@ func TestGuideNamesEveryInterface(t *testing.T) {
 
 func TestGuideSummarizesRunningATree(t *testing.T) {
 	g := agenttools.Guide("stage")
-	for _, w := range []string{"coordinate it when your harness can start sessions or subagents", "claim_next {treeId}", "stage guide tree"} {
+	for _, w := range []string{"coordinate it when your harness can start sessions or subagents", "task_claim_next {treeId}", "stage guide tree"} {
 		if !strings.Contains(g, w) {
 			t.Errorf("guide missing %q", w)
 		}

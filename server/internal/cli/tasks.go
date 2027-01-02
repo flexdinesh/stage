@@ -26,9 +26,6 @@ func (l *list) Set(v string) error {
 // oneID parses exactly one positional id.
 func (c *cmd) oneID() (int64, error) { return c.OneID(c.pos) }
 
-// int64Flag is v when flag name was given, else nil.
-func int64Flag(c *cmd, name string, v int64) *int64 { return capability.IfGiven(c.Command, name, v) }
-
 func runTask(ctx context.Context, env Env, args []string) error {
 	v, rest := verb(args, "list")
 	c := newCmd(env, "task "+v)
@@ -118,14 +115,10 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			return errTimeout
 		}
 		return nil
-	case "preview", "done":
-		return Usagef("task %s was removed: report your work with `task complete ID --summary TEXT`, which completes it; people complete tasks in the app", v)
-	case "respond", "send":
-		return Usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
-	case "reopen", "requests", "activity", "queue":
+	case "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
-	case "claim", "attach", "complete", "close", "fail", "release", "details", "discard-run":
-		return runTaskAgentRun(ctx, c, v, rest)
+	case "discard-run":
+		return runTaskDiscard(ctx, c, rest)
 	}
 	// The moved operations.
 	return task.Capability.Run(ctx, env.command, args)

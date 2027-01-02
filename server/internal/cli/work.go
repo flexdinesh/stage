@@ -11,42 +11,10 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-// runTaskWork handles reopen and session read commands. Only a person
+// runTaskWork handles session read commands. Only a person
 // answers, messages or reorders a session (ADR 0021).
 func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
-	caller := c.sessionFlags("caller")
-	callerArgs := func() (agenttools.CallerArgs, error) {
-		ref, err := caller()
-		return agenttools.CallerArgs{CallerSession: ref}, err
-	}
 	switch v {
-	case "reopen":
-		var revision int64
-		var requestID string
-		c.fs.Int64Var(&revision, "revision", 0, "acceptance revision you saw (task show); refused if it changed. Default: the current one")
-		c.fs.StringVar(&requestID, "request-id", "", "idempotency key (default: derived from the task and --revision, else new)")
-		if err := c.parse(rest); err != nil {
-			return err
-		}
-		id, err := c.oneID()
-		if err != nil {
-			return err
-		}
-		if requestID == "" {
-			requestID = fmt.Sprintf("reopen-%d-%d", id, revision)
-			if revision == 0 {
-				requestID = fmt.Sprintf("reopen-%d-t%d", id, time.Now().UnixNano())
-			}
-		}
-		ca, err := callerArgs()
-		if err != nil {
-			return err
-		}
-		res, err := c.ops().ReopenTask(ctx, agenttools.ReopenTaskArgs{CallerArgs: ca, TaskID: id, Revision: revision, RequestID: requestID})
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) { Success(w, "Reopened task %d", id) })
 	case "requests":
 		if err := c.parse(rest); err != nil {
 			return err

@@ -42,7 +42,7 @@ On the server. The CLI and MCP send REST requests from any machine, a worker's t
 - `ask wait` prints the answer. `--wait D` gives up after that long (default 10m, at most 1h; MCP `timeoutSeconds`). Exit 3 on timeout, 1 when the question was withdrawn.
 - `ask_user` returns the report response with `question`. `ask_wait` returns `{task, reached, timedOut, question?}`; `reached` without an answer means withdrawn, or no claim left.
 
-These older forms do the same and stay: `report_task {state: "needs_input", question, options?, requestId}`, `wait_task {id, question}`, `stage task ask ID --question TEXT [--option O]... [--wait [--timeout 1h]] [--request-id K]` and `stage task wait ID --question QID` (exit 0 when withdrawn). An older CLI or MCP server has only these, so [briefs](../api/agent-run.md#claim-brief) name them too.
+These older forms do the same and stay: `task_report {state: "needs_input", question, options?, requestId}`, `wait_task {id, question}`, `stage task ask ID --question TEXT [--option O]... [--wait [--timeout 1h]] [--request-id K]` and `stage task wait ID --question QID` (exit 0 when withdrawn). An older CLI or MCP server has only these, so [briefs](../api/agent-run.md#claim-brief) name them too.
 
 ## Wire shapes
 

@@ -94,7 +94,7 @@ type ClaimOptions struct {
 	// session's claim is refused (ClaimHeldError) until it is reported or
 	// released.
 	Exclusive bool
-	// Next: claim_next takes only ready work: a backlog task run by agent
+	// Next: task_claim_next takes only ready work: a backlog task run by agent
 	// whose needs are completed, with no open claim (ErrNotReady otherwise).
 	Next bool
 	// Reporter: who the caller says it is (nil: none), recorded on a new
@@ -102,7 +102,7 @@ type ClaimOptions struct {
 	Reporter *Reporter
 }
 
-// ErrNotReady: claim_next's candidate is no longer ready to take (claimed
+// ErrNotReady: task_claim_next's candidate is no longer ready to take (claimed
 // or changed since it was listed).
 var ErrNotReady = errors.New("task is not ready to take")
 
@@ -141,7 +141,7 @@ func (e *ClaimHeldError) Error() string {
 	if e.Holder.Actor == store.ClaimByAgent {
 		by = "an agent"
 	}
-	return fmt.Sprintf("Task #%d is claimed by %s (%s) since %s, last note or report %s. Take other work (claim_next, stage next --claim), or release it if it is abandoned (release_task {taskId: %d}, stage task release %d), then claim it.",
+	return fmt.Sprintf("Task #%d is claimed by %s (%s) since %s, last note or report %s. Take other work (task_claim_next, stage next --claim), or release it if it is abandoned (task_release {taskId: %d}, stage task release %d), then claim it.",
 		e.TaskID, by, who, e.Holder.ClaimedAt.UTC().Format(time.RFC3339), e.Holder.ReportedAt.UTC().Format(time.RFC3339), e.TaskID, e.TaskID)
 }
 
@@ -278,7 +278,7 @@ func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, err
 	case t.State == StateLaunching:
 		return false, Conflict("Task #%d is launching. Wait for its launch or link its session before claiming it.", t.ID)
 	case t.State == StateDone && !report:
-		return false, Conflict("Task #%d already finished. Report it to complete it (report_task, stage task complete %d).", t.ID, t.ID)
+		return false, Conflict("Task #%d already finished. Report it to complete it (task_report, stage task complete %d).", t.ID, t.ID)
 	}
 	if !slices.Contains(claimFrom, t.State) && !(report && t.State == StateDone) {
 		return false, Conflict("task is %s; cannot claim", t.State)
@@ -621,7 +621,7 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		} else if errors.Is(err, ErrNotFound) {
 			if !slices.Contains(reportFrom, t.State) {
 				if t.State == StateBacklog {
-					return Conflict("Task #%d has not run. Claim it first (claim_task, stage task claim %d).", id, id)
+					return Conflict("Task #%d has not run. Claim it first (task_claim, stage task claim %d).", id, id)
 				}
 				return Conflict("task is %s; nothing to report on", t.State)
 			}
@@ -892,7 +892,7 @@ func (s *Store) selfReportTx(ctx context.Context, tx store.Tx, t Task, in Report
 	if !late {
 		if !slices.Contains(reportFrom, t.State) {
 			if t.State == StateBacklog {
-				return store.AgentClaim{}, Conflict("Task #%d has not run. Claim it first (claim_task, stage task claim %d).", t.ID, t.ID)
+				return store.AgentClaim{}, Conflict("Task #%d has not run. Claim it first (task_claim, stage task claim %d).", t.ID, t.ID)
 			}
 			return store.AgentClaim{}, Conflict("task is %s; nothing to report on", t.State)
 		}

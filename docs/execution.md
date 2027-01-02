@@ -569,7 +569,7 @@ Every launch adds separate journal instructions, including launches of
 tasks without needs. They identify the task and tree at launch, the connection, the
 agent transport and caller hint. They ask the agent to refresh task and tree
 context, read relevant notes and journal progress and outcomes, and to
-report the task (`report_task`, `stage task complete|fail`) if they finish it
+report the task (`task_report`, `stage task complete|fail`) if they finish it
 or continue it in another session or app. Finished means everything the
 prompt and the user's later messages ask for is done and nothing waits on
 the user: an agent whose plan, preview or question awaits the user ends its
@@ -714,12 +714,12 @@ dependents.
   agent-claim and self-report guards and before the transition and
   inference, so an inferred acceptance pins it. No result publishes
   nothing: Stage never reads the reply or the conversation for one, and
-  needs no harness connection to report one (agents use `report_task`).
+  needs no harness connection to report one (agents use `task_report`).
 - **Work details** ([ADR 0039](adr/0039-work-details.md)). A final report
   records the pull request, branch, commit, worktree and links it names in
   the task's work details, and a completed one takes from them what it
   leaves out before it publishes. Launch and claim instructions ask the
-  agent to record them as they appear (`set_work_details`, `stage task
+  agent to record them as they appear (`task_details`, `stage task
   details`) and to check them before finishing. Dependents get the recorded
   branch in their handoff, never the checkout a harness observed. Stage
   runs no git and asks no forge for any of it.
@@ -800,7 +800,7 @@ commit and labelled links an agent reports, and the reporter it names
 Who works an agent-run task is the claim's caller session plus its
 free-form reporter, and the other sessions listed on the open claim
 ([ADR 0016](adr/0016-agent-run-tasks.md#reporters-sessions-and-evidence)):
-`attach_session` lists a subagent or another session, and so does a claim
+`task_attach` lists a subagent or another session, and so does a claim
 or report from a caller not yet listed, in the same transaction. A listed
 session resolves the claim's task in its context and claims the exclusive
 claim as its own. The reporter covers harnesses Stage has no connection
@@ -858,10 +858,10 @@ Ready work is what an agent may take
 ([ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)): backlog tasks
 run by agent (standalone, or members of a tree run by agent whose needs
 are completed) that read `ready`, are not closed and have no open claim,
-oldest ready first. Tasks and trees run by Stage never list. `list_ready`
+oldest ready first. Tasks and trees run by Stage never list. `task_next`
 (`stage next`, `GET /api/tasks/ready`) reads it for a project, a tree or
 the caller session's project; with none it answers `project_required`.
-`claim_next` (`stage next --claim`) takes the first one: each candidate is
+`task_claim_next` (`stage next --claim`) takes the first one: each candidate is
 claimed under its per-task lock and rechecked in the claim's transaction,
 and one another caller took is skipped, so two callers never take the
 same task. `stage tree next ID` lists a tree's ready members with their
@@ -971,7 +971,7 @@ and notification, for an agent to claim (ready work). A standalone task's
 `runBy` launches nothing either way; run by agent, its backlog reads ready
 for agents to pull. Start stays available for a person
 or an agent. Switching a tree back to Stage resumes automatic launches on
-the next reconcile; member claims stay open. `claim_task` refuses a backlog
+the next reconcile; member claims stay open. `task_claim` refuses a backlog
 member of a tree run by Stage (`tree_run_by_stage`): the agent switches the
 tree first.
 

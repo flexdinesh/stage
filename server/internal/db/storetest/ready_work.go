@@ -198,7 +198,7 @@ func caseExclusiveClaims(t *testing.T, open Factory) {
 	}
 }
 
-// caseClaimNextTakesOnlyReadyWork: claim_next's claim refuses a task that is
+// caseClaimNextTakesOnlyReadyWork: task_claim_next's claim refuses a task that is
 // no longer ready (claimed, run by Stage, blocked) with ErrNotReady and
 // takes a ready one.
 func caseClaimNextTakesOnlyReadyWork(t *testing.T, open Factory) {

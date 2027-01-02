@@ -20,6 +20,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/capabilities"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	elevated "github.com/flexdinesh/stage/server/internal/capabilities/exec"
+	"github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -327,51 +328,21 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
   stage auth agent revoke [--team ID] revoke your agent credential (for that team)
   stage show REF                      the task, tree, schedule, note, project, journal entry or
                                       session a stage link, harness session link or #TASK_ID names
-  stage next [--project P | --all] [--tree ID] [--limit N]
-                                      the work you may take, oldest ready first: backlog tasks run by
-                                      agent whose needs are completed, unclaimed (default: your
-                                      session's project)
-  stage next --claim [--shared] [reporter] [--project P | --all] [--tree ID]
-                                      take the next ready task: claim it for your session in one atomic
-                                      step and print its brief
+  stage next [--claim] [flags]        short for stage task next, with --claim stage task claim next
   stage task start|stop ID            start launches a new harness session (requires completed
                                       prerequisites)
   stage task pause ID [--now]         pause once the agent's turn ends (--now interrupts it; so does stop)
   stage task resume ID                continue a paused task's session, or withdraw a pending pause
-  stage task claim ID [--shared] [reporter]
-                                      work a task yourself: Stage marks it running, launches nothing,
-                                      prints its brief (prompt, accepted needs, how to report); the claim
-                                      is exclusive to your session (--shared lets other sessions claim it)
-                                      reporter: [--as LABEL] [--harness NAME] [--session-url URL], who you
-                                      are, shown on the task (sent with your harness's name and session id
-                                      when omitted and that harness has no Stage connection)
-  stage task attach ID [reporter]     list yourself (a subagent or another session) on a claimed task
-  stage task details ID [--pr URL [--pr-state S]]... [--branch B] [--commit SHA] [--worktree W]
-                   [--link LABEL=URL]... [--replace]
-                                      record where the work lives, at any time, finished tasks included:
-                                      pull requests (S: draft, open, merged or closed), branch, commit,
-                                      worktree and links, added to the recorded ones (--replace: only the
-                                      given ones; an empty value clears a field); no flag prints them
-  stage task complete ID --summary TEXT|- [--summary-file F] [details] [reporter] [--no-complete] [--request-id KEY]
-                                      report a task completed, your own included; completes it unless --no-complete
-                                      (claimed, running, done for review, or ended work)
-                                      details: [--pr URL [--pr-state S]] [--branch B] [--commit SHA]
-                                      [--worktree W] [--link LABEL=URL]..., recorded as task details does
-  stage task close ID --reason TEXT|- [reporter] [--request-id KEY]  close a task: the work will not be done
-                                      (dependents stay blocked; a person's review holds an agent's close)
-  stage task fail ID --reason TEXT|- [details] [reporter] [--request-id KEY]   report a claimed, running or done task failed
   stage task request-secret|run-with-secret|secret-status ID --attempt N [flags]
                                       stage secret request|run|status for a named task; flags:
                                       stage secret --help
   stage sudo [--as-me] [--reason TEXT] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
                                       short for stage exec run --root (--as-me: without --root)
   stage sudo status ID [--wait DUR]   short for stage exec status
-  stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
   stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after N]
                                       exit 3 on timeout; --question waits for its answer and
                                       --message-after for a new user message (agent-run)
-  stage task reopen ID [--revision N] [--request-id KEY]   reopen a completed or closed task, your own included
   stage task requests ID              what the task's session waits on (the user answers in Stage)
   stage task activity ID [--attempt N] [--limit N] [--json]  read recent session activity
   stage task queue ID                 list native queued messages
@@ -524,12 +495,10 @@ func run(ctx context.Context, args []string, env Env) error {
 		case "journal", "notes": // notes: its name before Notes (ADR 0043)
 			return runJournal(ctx, env, "tree", rest)
 		case "next":
-			return runTreeNext(ctx, newCmd(env, "tree next"), rest)
+			return task.RunTreeNext(ctx, env.command, rest)
 		}
 	case "sudo":
 		return elevated.RunSudo(ctx, newCmd(env, "sudo").Command, sub)
-	case "next":
-		return runNext(ctx, env, sub)
 	case "mcp":
 		return runMCP(ctx, env, sub)
 	case "tools":

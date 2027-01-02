@@ -51,7 +51,7 @@ func reviewLine(task db.Task) string {
 // and to check them before it finishes.
 func workDetailsText(id int64, cli string) string {
 	return fmt.Sprintf(`Work details (optional): record them as they appear or change, so the user can find the work.
-  %[2]s task details %[1]d --pr URL --pr-state draft|open|merged|closed --branch B --commit SHA --worktree PATH --link LABEL=URL (set_work_details)
+  %[2]s task details %[1]d --pr URL --pr-state draft|open|merged|closed --branch B --commit SHA --worktree PATH --link LABEL=URL (task_details)
 Leave out what does not apply. Never guess. Before you finish, check each is still true and update what is missing or stale:
 1. Every pull request you opened, and its state now (merged? closed?)
 2. The branch you worked on, not the checkout you started in
@@ -100,9 +100,9 @@ Journal:
 
 %[8]s
 
-%[9]sFinish (report_task): %[4]s task complete %[1]d --summary TEXT or %[4]s task fail %[1]d --reason TEXT.
+%[9]sFinish (task_report): %[4]s task complete %[1]d --summary TEXT or %[4]s task fail %[1]d --reason TEXT.
 Report here (Stage keeps following) or where work continues (Stage stops following here).
-%[7]s More work after completion? Reopen first (%[4]s task reopen %[1]d, reopen_task), then report again.
+%[7]s More work after completion? Reopen first (%[4]s task reopen %[1]d, task_reopen), then report again.
 
 MCP/HTTP writes: unique requestId; reuse only for identical retries.
 HTTP: GET /api/connections/%[3]d/sessions/{externalSessionId}/context or /api/tasks/%[1]d. GET/POST /api/tasks/%[1]d/journal or /api/trees/{id}/journal (POST: text, sourceSession {connectionId, externalSessionId}).

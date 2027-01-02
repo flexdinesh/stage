@@ -55,17 +55,34 @@ Plan:
 | `stage task delete ID` (`rm`) | `task_delete` | `DELETE /api/tasks/:id` | destructive | no |
 | `stage task attachment delete ID` (`rm`) | `task_attachment_delete` | `DELETE /api/attachments/:id` | destructive | no |
 
-Working a task yourself (ready work, claim, attach, details, report, close, release, reopen) and its run and session (start, pause, resume, stop, discard, wait, requests, activity, queue) have not moved here yet. They are in the [agent interface](../api/agent-interface.md).
+Work it yourself:
+
+| CLI | MCP | REST | Effect | Runner |
+| --- | --- | --- | --- | --- |
+| `stage task next` (`stage next`) | `task_next` | `GET /api/tasks/ready` | read | yes |
+| `stage task claim next` (`stage next --claim`) | `task_claim_next` | `POST /api/tasks/claim-next` | write | yes |
+| `stage task claim ID` | `task_claim` | `POST /api/tasks/:id/claim` | write | yes |
+| `stage task attach ID` | `task_attach` | `POST /api/tasks/:id/claim/sessions` | write | no |
+| `stage task details ID` | `task_details` | `PATCH /api/tasks/:id/work` | write | yes |
+| `stage task report ID --state S` (`complete`, `fail`) | `task_report` | `POST /api/tasks/:id/report` | write | yes |
+| `stage task close ID` | `task_close` | `POST /api/tasks/:id/close` | write | no |
+| `stage task release ID` | `task_release` | `POST /api/tasks/:id/release` | write | yes |
+| `stage task reopen ID` | `task_reopen` | `POST /api/tasks/:id/reopen` | write | no |
+
+Run and session: start, pause, resume, stop, discard, wait, requests, activity and queue have not moved here yet. They are in the [agent interface](../api/agent-interface.md).
 
 Flags: `stage task --help`. MCP inputs: `stage tools NAME`. Some tools take the task as `id`, others as `taskId`: an unknown argument is refused.
 
+- **Report.** `complete` and `fail` are `report` with the state given; `report` also takes `closed`. Ask the user with [ask](ask.md): `needs_input` over MCP stays for older agents.
+- **Close.** `task_close` closes a backlog task. A claimed task's close is a report: `stage task close` picks the right one.
+- **Retries.** The CLI derives the request id of a report, close and reopen from its content, so the same command replays. Over MCP send `requestId`.
 - **Create and claim.** `claim: true` (`--claim`) creates your own task and claims it in one call, in place of `start`. To run work after yours, claim your task this way, then create the next with `needs` on it ([ADR 0022](../adr/0022-claim-replaces-adoption.md)).
 - **Show.** `brief: true` (`--brief`) adds the [pickup brief](../api/agent-run.md#pickup-brief).
 - **Archive** with `archived: false` is `POST /api/tasks/:id/unarchive`.
-- `stage task journal` belongs to the [journal](journal.md), `stage task ask` to [ask](ask.md), `request-secret`, `run-with-secret` and `secret-status` to [secret](secret.md), and `stage tree next ID` prints a tree's ready members with their briefs (`list_ready {treeId, briefs: true}`).
+- `stage task journal` belongs to the [journal](journal.md), `stage task ask` to [ask](ask.md), `request-secret`, `run-with-secret` and `secret-status` to [secret](secret.md), and `stage tree next ID` prints a tree's ready members with their briefs (`task_next {treeId, briefs: true}`).
 - `stage task done` and `preview` were removed and name `complete`; `send` and `respond` were removed and name the reads. All exit 2.
 
-Former tool names `list_tasks`, `get_task`, `create_task`, `update_task`, `set_needs`, `duplicate_task`, `archive_task`, `delete_task` and `delete_attachment` still work, unlisted, for one minor release.
+Former tool names `list_tasks`, `get_task`, `create_task`, `update_task`, `set_needs`, `duplicate_task`, `archive_task`, `delete_task`, `delete_attachment`, `list_ready`, `claim_next`, `claim_task`, `attach_session`, `set_work_details`, `report_task`, `close_task`, `release_task` and `reopen_task` still work, unlisted, for one minor release.
 
 ## Inputs
 
@@ -78,6 +95,7 @@ The run configuration is the one a [schedule](schedule.md) takes.
 - **Needs and trees.** `needs` and `treeId` follow the [tree rules](tree.md#tree-rules). A member follows its tree's `runBy`; `review` may differ (`inherit` returns to the tree's).
 - **Journal.** `initialNote` writes the first entry on create. Edit takes none: use the journal.
 - **List filters.** `task_list` takes `states`, `finished` (`true`, `false` or `all`; default: work left), `readiness`, `query`, `project`, `scheduleId`, `originSession`, `from`, `to`, `completedFrom` and `limit` (default 50). A date is an ISO date or RFC 3339 time; without a zone it is UTC.
+- **Scope of ready work.** `task_next` and `task_claim_next` take `project` (or `all`) or `treeId`; with neither, your session's project.
 - **Reporter.** `reporter {label?, harness?, url?}` (`--as`, `--harness`, `--session-url`) says who works a claim ([reporters](../api/agent-run.md#reporters-and-claim-sessions)). When your harness has no connection, the CLI and stdio MCP send its name and session id; HTTP MCP never does.
 
 ## Wire shapes
@@ -92,22 +110,25 @@ The run configuration is the one a [schedule](schedule.md) takes.
 
 Results that differ from their route:
 
-- `task_list` `{tasks, total}`: compact rows with `status`, `claimed`, `stale`, `readiness`, `treeStatus`, `lastNote`, `lastWordPreview`, `launchBlock` and `pause`.
+- `task_list` `{tasks, total}`: compact rows with `status`, `claimed`, `stale`, `readiness`, `treeStatus`, `lastNote`, `lastWordPreview`, `launchBlock` and `pause`. `task_next` `{scope, tasks}` adds `readySince` and `brief`.
+- `task_claim_next` has `task: null` and a `message` when nothing is ready.
 - `task_create` returns the task, or `{task, brief, created}` with `claim`.
 - `task_delete` and `task_attachment_delete` `{deleted, id}`.
 
-Create a task, then one that waits for it:
+Claim the next ready task in your project and finish it:
 
 ```bash
-stage task create --project acme/app --title "Port the parser" --prompt "Port the parser to the new grammar."
-stage task create --project acme/app --title "Port the printer" --prompt - --needs 12 < printer.md
+stage next --claim --as "Parser port"
+stage task details 12 --branch feat/parser --pr https://github.com/acme/app/pull/9 --pr-state open
+stage task complete 12 --summary "Ported the parser; tests pass." --commit abc1234
 ```
 
 The same over MCP:
 
 ```
-task_create {"project": "acme/app", "title": "Port the parser", "prompt": "Port the parser to the new grammar."}
-task_create {"project": "acme/app", "title": "Port the printer", "prompt": "Port the printer next.", "needs": [12]}
+task_claim_next {"reporter": {"label": "Parser port"}}
+task_details {"taskId": 12, "branch": "feat/parser", "pullRequests": [{"url": "https://github.com/acme/app/pull/9", "state": "open"}]}
+task_report {"taskId": 12, "state": "completed", "summary": "Ported the parser; tests pass.", "commit": "abc1234", "requestId": "parser-done"}
 ```
 
 ## States
@@ -135,7 +156,7 @@ Exit codes: 1 for a server error, 2 for usage.
 
 ## Limits
 
-A summary or reason holds 16 KiB; `branch`, `worktree`, `prUrl` and `commit` 2 KiB each; 20 links. At most 8 images of 10 MB, `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+A summary or reason holds 16 KiB; `branch`, `worktree`, `prUrl` and `commit` 2 KiB each; 20 links. At most 8 images of 10 MB, `image/png`, `image/jpeg`, `image/gif` or `image/webp`. `task_next` returns at most 100 tasks.
 
 ## Composes with
 

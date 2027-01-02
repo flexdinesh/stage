@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
-	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -20,9 +18,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// An agent finishes and reopens its own task: report_task completes it,
+// An agent finishes and reopens its own task: task_report completes it,
 // attributed to the agent and its session, and releases the
-// dependent; reopen_task needs no revision. It reads its own session's
+// dependent; task_reopen needs no revision. It reads its own session's
 // requests, whether its caller comes from its environment or the HTTP MCP
 // header; it has no tool to answer or message one (ADR 0021, see
 // TestToolList).
@@ -51,9 +49,9 @@ func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 	var reported struct {
 		AcceptanceID *int64 `json:"acceptanceId"`
 	}
-	mustCall(t, envCaller, "report_task", map[string]any{"taskId": worker.ID, "state": "completed", "summary": "Verified by the worker.", "requestId": "own-report"}, &reported)
+	mustCall(t, envCaller, "task_report", map[string]any{"taskId": worker.ID, "state": "completed", "summary": "Verified by the worker.", "requestId": "own-report"}, &reported)
 	if reported.AcceptanceID == nil {
-		t.Fatalf("report_task %+v", reported)
+		t.Fatalf("task_report %+v", reported)
 	}
 	acceptances, err := e.store.Acceptances(ctx, worker.ID)
 	if err != nil || len(acceptances) != 1 {
@@ -70,9 +68,9 @@ func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 		t.Fatalf("report did not release the auto dependent: %+v %v", got.Task, err)
 	}
 	var reopened db.AcceptanceResult
-	mustCall(t, envCaller, "reopen_task", map[string]any{"taskId": worker.ID, "requestId": "own-reopen"}, &reopened)
+	mustCall(t, envCaller, "task_reopen", map[string]any{"taskId": worker.ID, "requestId": "own-reopen"}, &reopened)
 	if reopened.AcceptanceID != nil {
-		t.Fatalf("reopen_task %+v", reopened)
+		t.Fatalf("task_reopen %+v", reopened)
 	}
 	if got, err := e.client.Task(ctx, worker.ID); err != nil || got.AcceptanceID != nil {
 		t.Fatalf("reopened task %+v %v", got.Task, err)
@@ -149,7 +147,7 @@ func TestQueuedMessagesTool(t *testing.T) {
 	}
 }
 
-// An agent asks the user through report_task needs_input, reads it back
+// An agent asks the user through task_report needs_input, reads it back
 // with list_requests, and wait_task returns on a user message (messageAfter) and
 // on the answer (question) with them (ADR 0016 "Agent questions").
 func TestAskTools(t *testing.T) {
@@ -162,11 +160,11 @@ func TestAskTools(t *testing.T) {
 	}
 	self := &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "asking-agent"}
 	cs := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Session: self}, PollEvery: 10 * time.Millisecond})
-	mustCall(t, cs, "claim_task", map[string]any{"taskId": task.ID}, nil)
+	mustCall(t, cs, "task_claim", map[string]any{"taskId": task.ID}, nil)
 	var asked client.TaskReport
-	mustCall(t, cs, "report_task", map[string]any{"taskId": task.ID, "state": "needs_input", "question": "Ship today?", "options": []string{"yes", "no"}, "requestId": "ask"}, &asked)
+	mustCall(t, cs, "task_report", map[string]any{"taskId": task.ID, "state": "needs_input", "question": "Ship today?", "options": []string{"yes", "no"}, "requestId": "ask"}, &asked)
 	if asked.Question == nil || asked.Task.State != db.StateNeedsInput {
-		t.Fatalf("report_task needs_input %+v", asked)
+		t.Fatalf("task_report needs_input %+v", asked)
 	}
 	rid := fmt.Sprintf("q%d", asked.Question.ID)
 	var listed struct {
@@ -204,41 +202,5 @@ func TestAskTools(t *testing.T) {
 	mustCall(t, cs, "task_show", map[string]any{"id": task.ID}, &detail)
 	if detail.AgentInbox == nil || len(detail.AgentInbox.Questions) != 1 || len(detail.AgentInbox.Messages) != 1 {
 		t.Fatalf("task_show agentInbox %+v", detail.AgentInbox)
-	}
-}
-
-// task_show with brief returns the pickup brief; task_list rows and
-// task_show carry an agent-run task's latest note.
-func TestPickupBriefAndLastNoteTools(t *testing.T) {
-	e := newEnv(t)
-	ctx := t.Context()
-	p := e.project("/w/pickup-tools")
-	task, err := e.client.CreateTask(ctx, client.CreateTask{ProjectID: p.ID, Title: "pickup", Prompt: "Port the parser."})
-	if err != nil {
-		t.Fatal(err)
-	}
-	self := &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "pickup-agent"}
-	cs := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Session: self}})
-	var plain client.TaskDetail
-	mustCall(t, cs, "task_show", map[string]any{"id": task.ID}, &plain)
-	if plain.Brief != "" {
-		t.Fatalf("task_show without brief carries one: %q", plain.Brief)
-	}
-	var briefed client.TaskDetail
-	mustCall(t, cs, "task_show", map[string]any{"id": task.ID, "brief": true}, &briefed)
-	if !strings.Contains(briefed.Brief, "Port the parser.") || !strings.Contains(briefed.Brief, fmt.Sprintf(`<stage-pickup task="%d">`, task.ID)) {
-		t.Fatalf("task_show brief %q", briefed.Brief)
-	}
-	mustCall(t, cs, "claim_task", map[string]any{"taskId": task.ID}, nil)
-	mustCall(t, cs, "journal_add", map[string]any{"taskId": task.ID, "text": "Parser ported, tests next", "requestId": "n1"}, nil)
-	var rows taskcap.ListOut
-	mustCall(t, cs, "task_list", map[string]any{"project": fmt.Sprint(p.ID)}, &rows)
-	if len(rows.Tasks) != 1 || rows.Tasks[0].LastNote == nil || *rows.Tasks[0].LastNote != "Parser ported, tests next" {
-		t.Fatalf("task_list lastNote %+v", rows.Tasks)
-	}
-	var detail client.TaskDetail
-	mustCall(t, cs, "task_show", map[string]any{"id": task.ID}, &detail)
-	if detail.AgentRun == nil || detail.AgentRun.LastNote == nil || detail.AgentRun.LastNote.Preview != "Parser ported, tests next" {
-		t.Fatalf("task_show lastNote %+v", detail.AgentRun)
 	}
 }

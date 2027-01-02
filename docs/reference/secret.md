@@ -11,7 +11,7 @@ A program uses a private value that the owner gives, and the agent never sees it
 Not for:
 
 - a command that needs root or asks for a password: [exec](exec.md);
-- an ordinary question: ask through the harness, or `report_task` on a claimed task;
+- an ordinary question: ask through the harness, or `task_report` on a claimed task;
 - a value the user can set themselves, such as a production secret: a [note](note.md).
 
 Never ask for a value in a prompt, chat, journal, note or argument.

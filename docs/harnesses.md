@@ -67,7 +67,7 @@ describes where sessions live.
   from a harness that does not declare it, sanitizes the rest and
   publishes it to the task's audience
   ([published results](execution.md#published-results)). Every harness
-  degrades to `report_task`, which publishes the same result.
+  degrades to `task_report`, which publishes the same result.
 
 ## Setup ports and placement
 

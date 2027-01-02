@@ -30,7 +30,7 @@ var backlogOperations = []capability.Operation{
 	{
 		Verb: "create", Effect: capability.Write,
 		Route: "POST /api/tasks", Formerly: []string{"create_task"}, Handler: capability.Handle(createTool),
-		Description: "Create a task: saved to backlog by default, with no harness when connectionId is omitted (any agent can claim it); start=true launches it now using an explicit connectionId and workspaceId; needs put it in a tree and wait for user completion of those tasks in Stage (in a tree run by Stage it then launches, at once if they are already completed; in a tree run by agent it reads ready). A tree member follows its tree's runBy; runBy (stage | agent) applies to a standalone task. review (optional | required) inherits the tree's (optional outside a tree): omit it unless the user wants to review results. At launch (and in a claim brief) each need's saved accepted result and available references are appended (handoff, always on); treeId joins a tree. Recurring work is schedule_create. claim=true creates it and claims it for you in one call (returns {task, brief, created} like claim_task). The result's stageLink opens it: give it to the user.",
+		Description: "Create a task: saved to backlog by default, with no harness when connectionId is omitted (any agent can claim it); start=true launches it now using an explicit connectionId and workspaceId; needs put it in a tree and wait for user completion of those tasks in Stage (in a tree run by Stage it then launches, at once if they are already completed; in a tree run by agent it reads ready). A tree member follows its tree's runBy; runBy (stage | agent) applies to a standalone task. review (optional | required) inherits the tree's (optional outside a tree): omit it unless the user wants to review results. At launch (and in a claim brief) each need's saved accepted result and available references are appended (handoff, always on); treeId joins a tree. Recurring work is schedule_create. claim=true creates it and claims it for you in one call (returns {task, brief, created} like task_claim). The result's stageLink opens it: give it to the user.",
 	},
 	{
 		Verb: "edit", Effect: capability.Write,
@@ -75,7 +75,7 @@ type ListArgs struct {
 	To            string               `json:"to,omitempty" jsonschema:"createdAt < to: ISO date or RFC 3339 datetime (no zone = UTC)"`
 	CompletedFrom string               `json:"completedFrom,omitempty" jsonschema:"completedAt (user acceptance) >= completedFrom: ISO date or RFC 3339 datetime (no zone = UTC)"`
 	Finished      string               `json:"finished,omitempty" jsonschema:"false (default: work left, not archived) | true (completed or closed; the default with completedFrom) | all (archived unfinished work too)"`
-	Readiness     string               `json:"readiness,omitempty" jsonschema:"ready | blocked: backlog tasks with this readiness (list_ready lists only work you may take)"`
+	Readiness     string               `json:"readiness,omitempty" jsonschema:"ready | blocked: backlog tasks with this readiness (task_next lists only work you may take)"`
 	Limit         int                  `json:"limit,omitempty" jsonschema:"max rows (default 50)"`
 }
 
@@ -157,7 +157,7 @@ func Show(ctx context.Context, api *capability.API, a ShowArgs) (client.TaskDeta
 type PlaceArgs struct {
 	TreeID *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
 	Needs  []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
-	RunBy  string  `json:"runBy,omitempty" jsonschema:"standalone task only (a tree member follows its tree; set it there with tree_edit): stage (default) | agent (an agent pulls it through claim_task and report_task)"`
+	RunBy  string  `json:"runBy,omitempty" jsonschema:"standalone task only (a tree member follows its tree; set it there with tree_edit): stage (default) | agent (an agent pulls it through task_claim and task_report)"`
 }
 
 // CreateArgs is task_create.
@@ -168,7 +168,7 @@ type CreateArgs struct {
 	capability.CallerArgs
 	capability.ReporterArgs
 	Start       bool   `json:"start,omitempty" jsonschema:"start now (not with needs or claim); default: save to backlog"`
-	Claim       bool   `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the claim_task result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
+	Claim       bool   `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the task_claim result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
 	Exclusive   *bool  `json:"exclusive,omitempty" jsonschema:"with claim: hold the task for your session (default true); false shares the claim"`
 	AutoMachine bool   `json:"autoMachine,omitempty" jsonschema:"true: Stage picks the machine when the task starts, one that has the project and is not busy; connectionId and workspaceId then give its harness, model and project. Set true only when the user asks for it (default: it runs on connectionId)"`
 	Review      string `json:"review,omitempty" jsonschema:"inherit (default: the tree's, optional outside a tree; omit unless the user asks) | optional (an agent's done report completes it) | required (a done report leaves it done for a person to review and complete)"`
