@@ -80,6 +80,11 @@ func TestPackages(t *testing.T) {
 			t.Errorf("%s sign-in %+v", id, in)
 		}
 	}
+	for _, id := range []string{"claude", "codex", "opencode", "t3"} {
+		if s := got[id].Steps; s.Update == nil || *s.Update != s.Install {
+			t.Errorf("%s update %+v", id, s.Update)
+		}
+	}
 	for id, want := range map[string]string{"opencode": home + "/.opencode/bin/opencode service start", "t3": bin + "/t3 service install"} {
 		if s := got[id].Steps; s.Start == nil || s.Start.Command != want || s.SignIn != nil {
 			t.Errorf("%s steps %+v", id, s)

@@ -10,8 +10,9 @@ import (
 
 var t3Package = packages.Package{
 	ID: t3.Kind, Name: "T3 Code", Maker: "T3", Kind: t3.Kind, Bin: "t3",
-	Note:    "Installs for this user only, no root.",
-	Install: "curl -fsSL https://t3.codes/install.sh | sh",
+	Note:      "Installs for this user only, no root.",
+	Install:   "curl -fsSL https://t3.codes/install.sh | sh",
+	Installed: ".local/bin/t3",
 	Start: &packages.Start{
 		Command: "{bin} service install",
 		// `t3 service status` creates and cleans T3's data folder, and says

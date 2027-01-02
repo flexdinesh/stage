@@ -122,6 +122,7 @@ package and add it to `harnesses.Packages`, which sets the order.
 | `ID`, `Name`, `Maker`, `Kind`, `Note` | What people see, and the descriptor's kind. |
 | `Bin`, `Find` | The binary's name, and where else to look. An installer that uses its own folder adds it to `toolpath.Dirs`. |
 | `Install` | The vendor's installer as one shell line, without root. |
+| `Installed` | Where the installer puts the binary, relative to home. Update is offered only for the copy found there. |
 | `Update` | Only when installing again is not the way to update. |
 | `Start` | The line that starts its service, and `Running`. |
 | `SignIn` | The line that signs in, `How` (`device` or `paste`), the site's `Host`, a pattern for the `Code` it prints, and `SignedIn`. |

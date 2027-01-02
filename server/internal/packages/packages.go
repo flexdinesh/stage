@@ -6,6 +6,8 @@ package packages
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -29,8 +31,11 @@ type Package struct {
 	Find func(look func(string) (string, error)) string
 	// Install is the vendor's installer.
 	Install string
+	// Installed is where Install puts the binary, relative to the user's home.
+	// Installing again updates that copy only, so Stage offers it for no other.
+	Installed string
 	// Update is the command that updates the binary at bin, "" when Stage
-	// knows none (nil: install again).
+	// knows none (nil: Install, for the copy at Installed).
 	Update func(bin string, tools toolpath.Tools) string
 	// Start is the step that starts its service (nil: it has none).
 	Start *Start
@@ -126,9 +131,11 @@ func (p Package) status(path string, tools toolpath.Tools) Status {
 	}
 	s := Status{ID: p.ID, Name: p.Name, Maker: p.Maker, Kind: p.Kind, Note: p.Note, State: Missing, Path: path, Steps: Steps{Install: Step{p.Install}}}
 	if path != "" {
-		update := p.Install
+		update := ""
 		if p.Update != nil {
 			update = p.Update(path, tools)
+		} else if home, err := os.UserHomeDir(); err == nil && path == filepath.Join(home, p.Installed) {
+			update = p.Install
 		}
 		if update != "" {
 			s.Steps.Update = &Step{update}

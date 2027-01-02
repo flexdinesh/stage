@@ -106,7 +106,7 @@ Human route, for whoever may use the machine: its owner and people with a grant 
     "version": "0.180.0",        // "" while missing or not read
     "steps": {
       "install": { "command": "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh" },
-      "update": { "command": "curl -fsSL …" },  // null while missing, or when Stage knows no way
+      "update": { "command": "curl -fsSL …" },  // null while missing, and for a copy its install step did not make
       "start": null,             // { "command": … } when it has a service
       "signIn": {                // null: not from Stage
         "command": "/home/user/.local/bin/codex login --device-auth",

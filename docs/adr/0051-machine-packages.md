@@ -53,9 +53,11 @@ the route already handle it.
 
 - **Signed in means the CLI holds a sign-in.** Stage does not ask the provider
   whether it still accepts it.
-- **Another copy can win.** Installing again adds the vendor's copy. If an older
-  one comes first on `PATH`, Stage keeps finding that one. The GitHub CLI offers
-  no update for a copy mise did not install.
+- **Stage updates only the copy its install step makes.** Installing again would
+  put a second copy beside one from pnpm, Homebrew or another installer, and the
+  older one could still come first on `PATH`. So a package says where its
+  installer puts the binary, and one found anywhere else has no update. For the
+  GitHub CLI that is a copy mise did not install.
 - **The check looks in the usual places.** It does not read a custom command
   path from a harness's settings, and looks for T3 at its default address.
 - A first run of a CLI can create its empty settings folders.

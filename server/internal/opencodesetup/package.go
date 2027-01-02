@@ -9,8 +9,9 @@ import (
 
 var openCodePackage = packages.Package{
 	ID: opencode.Kind, Name: "OpenCode", Maker: "OpenCode", Kind: opencode.Kind, Bin: "opencode",
-	Note:    "Installs for this user only, no root. It may add a line to the shell's startup file.",
-	Install: "curl -fsSL https://opencode.ai/v2/install | bash",
+	Note:      "Installs for this user only, no root. It may add a line to the shell's startup file.",
+	Install:   "curl -fsSL https://opencode.ai/v2/install | bash",
+	Installed: ".opencode/bin/opencode",
 	Start: &packages.Start{
 		Command: "{bin} service start",
 		// A registration that is missing, or that nothing answers for, is a

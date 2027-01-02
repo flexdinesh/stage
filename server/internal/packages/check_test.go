@@ -26,13 +26,12 @@ func write(t *testing.T, dir, name, script string) {
 	}
 }
 
-// check is the state of p on a machine whose PATH is dir.
+// check is the state of p on a machine whose home and PATH are dir.
 func check(t *testing.T, dir string, p Package) Status {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir)
 	tools := toolpath.Process()
-	tools.Getenv = func(k string) string { return map[string]string{"PATH": dir, "HOME": os.Getenv("HOME")}[k] }
 	m := Machine{Packages: []Package{p}, Tools: tools, Timeout: 5 * time.Second}
 	if strings.Contains(dir, "hang") {
 		m.Timeout = 300 * time.Millisecond
@@ -41,7 +40,7 @@ func check(t *testing.T, dir string, p Package) Status {
 }
 
 func TestStates(t *testing.T) {
-	p := Package{ID: "acme", Name: "Acme", Bin: "stage-test-acme", Install: "install acme",
+	p := Package{ID: "acme", Name: "Acme", Bin: "stage-test-acme", Install: "install acme", Installed: "stage-test-acme",
 		Start: &Start{Command: "{bin} start", Running: func(ctx context.Context, c CLI) (bool, error) { return c.Succeeds(ctx, "running") }},
 		SignIn: &SignIn{Command: "{bin} login | cat", How: Device, Host: "acme.test",
 			SignedIn: func(ctx context.Context, c CLI) (bool, error) { return c.Succeeds(ctx, "signed-in") }}}
@@ -79,6 +78,12 @@ func TestStates(t *testing.T) {
 			}
 			if s.Steps.Update == nil || s.Steps.Update.Command != p.Install {
 				t.Fatalf("update %+v", s.Steps.Update)
+			}
+			// Installing again would leave a copy from elsewhere as it is.
+			elsewhere := p
+			elsewhere.Installed = ".local/bin/stage-test-acme"
+			if s := check(t, dir, elsewhere); s.Path == "" || s.Steps.Update != nil {
+				t.Fatalf("another installer's copy: %+v", s)
 			}
 			// The line runs exactly the binary found.
 			write(t, dir, p.Bin, `echo "ran $*"`)

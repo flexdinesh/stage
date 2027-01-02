@@ -15,7 +15,8 @@ var claudePackage = packages.Package{
 		home, _ := os.UserHomeDir()
 		return claudecode.Find("", home, look)
 	},
-	Install: "curl -fsSL https://claude.ai/install.sh | bash",
+	Install:   "curl -fsSL https://claude.ai/install.sh | bash",
+	Installed: ".local/bin/claude",
 	SignIn: &packages.SignIn{
 		Command: "{bin} auth login", How: packages.Paste, Host: "claude.ai",
 		SignedIn: func(ctx context.Context, c packages.CLI) (bool, error) {
