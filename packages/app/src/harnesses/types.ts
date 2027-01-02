@@ -68,6 +68,8 @@ export interface HarnessSlots {
   statusKey: (kind: Harness) => readonly unknown[];
   /** Read the full status envelope through the setup panel’s existing cache. */
   Presentation: ComponentType<{ kind: Harness; enabled: boolean; children: (status: HarnessStatus | undefined) => ReactNode }>;
+  /** The step of its package that would fix what its status reports; absent or null: none does. */
+  packageStep?: (status: HarnessStatus) => "install" | "signIn" | null;
   /** Actions currently rendered by the setup panel itself. */
   handledSetupActions: (id: string) => boolean;
 }

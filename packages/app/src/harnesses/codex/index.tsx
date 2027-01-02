@@ -7,7 +7,7 @@ import type { ConnectionRowProps, HarnessSlots } from "../types.ts";
 import { CodexMark } from "./Mark.tsx";
 import { CODEX_STATUS, CODEX_STATUS_KEY, useCodexStatus } from "./queries.ts";
 import { CodexSetup } from "./Setup.tsx";
-import { codexRowDetail, codexSummary } from "./status.ts";
+import { codexPackageStep, codexRowDetail, codexSummary } from "./status.ts";
 
 export const CODEX_SLOTS: HarnessSlots = {
   Mark: CodexMark,
@@ -16,6 +16,7 @@ export const CODEX_SLOTS: HarnessSlots = {
   ...statusSlots(CODEX_STATUS),
   handledSetupActions: (id) => id === "connect" || id === "check",
   statusKey: () => CODEX_STATUS_KEY,
+  packageStep: codexPackageStep,
 };
 
 function CodexRow({ descriptor, machine, onManage, isDefault, overflow }: ConnectionRowProps) {

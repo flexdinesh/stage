@@ -12,15 +12,18 @@ import { MachineOverview } from "../components/MachineOverview.tsx";
 import { MachineSettings } from "../components/MachineSettings.tsx";
 import { MachineSetupTab } from "../components/MachineSetup.tsx";
 import { MachineText } from "../components/MachineText.tsx";
+import { PackageDrawer, PackagePending } from "../components/PackageDrawer.tsx";
 import { MachineSkeleton } from "../components/PageSkeletons.tsx";
 import { ShareDrawer, type ShareTarget } from "../components/Sharing.tsx";
 import { Alert, Button, Chip, ErrorText, Hint, Marker, MetaLine, PageHeader, Panel, QueryState, StateText, TabNav, buttonClass, type TabNavItem } from "../components/ui.tsx";
-import { machineRole } from "../lib/connectionRows.ts";
+import { harnessPackage, usePackages } from "../components/usePackages.ts";
+import { machineLive, machineRole } from "../lib/connectionRows.ts";
 import { MACHINES_PATH, machinePath, machineTab, type MachineTab } from "../lib/machinePages.ts";
 import { coresText } from "../lib/machineLoad.ts";
 import { machineChip, machineUpdating } from "../lib/machineState.ts";
 import { machineSetupAlert, osLabel, rowUpdateAction, shortRef } from "../lib/machines.ts";
 import { useNow } from "../lib/now.ts";
+import { packageUnready, type PackageAgain } from "../lib/packages.ts";
 import { connectionOnly, machineAccessLine, ownsMachine, sharesMachine } from "../lib/sharing.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
 
@@ -101,10 +104,22 @@ function Page({ machine: m, machines, tab }: { machine: Machine; machines: reado
   );
 }
 
+/** The drawer of one harness: `adding` until it is known whether its package needs its `steps` first, or today's `manage`. */
+type Opened = { target: ManageTarget; as: "adding" | "steps" | "manage"; again: PackageAgain | null };
+
 /** Its harnesses, or its own settings; sharing (Teams v1, the owner in person) opens from both. */
 function Connections({ machine: m, machines, tab }: { machine: Machine; machines: readonly Machine[]; tab: "harnesses" | "settings" }) {
-  const connections = useMachineConnections(m, machines);
-  const [manage, setManage] = useState<ManageTarget | null>(null);
+  const packages = usePackages(m, tab === "harnesses" && m.elevated !== undefined && machineLive(m));
+  const connections = useMachineConnections(m, machines, (kind) => {
+    const item = harnessPackage(packages, kind);
+    return item === undefined || item === null ? item : packageUnready(item.p) ? item.view.text : null;
+  });
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const found = opened === null ? null : harnessPackage(packages, opened.target.descriptor.kind);
+  // Add harness takes the package's steps where it isn't ready. Decided once: it gets ready while they are open.
+  if (opened?.as === "adding" && found !== undefined) setOpened({ ...opened, as: found !== null && packageUnready(found.p) ? "steps" : "manage" });
+  const item = packages.items?.find((i) => i.p.kind === opened?.target.descriptor.kind);
+  const close = () => setOpened(null);
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   useClearTarget();
   const share = sharesMachine(m);
@@ -113,7 +128,7 @@ function Connections({ machine: m, machines, tab }: { machine: Machine; machines
       {tab === "harnesses" ? (
         <div className="flex flex-col gap-3.5">
           <Panel title="Harnesses" meta={connections.rows.length === 0 ? undefined : connections.rows.length} flush>
-            <ConnectionRowList machine={m} connections={connections} onManage={setManage}
+            <ConnectionRowList machine={m} connections={connections} onManage={(target) => setOpened({ target, as: target.connectionId === undefined ? "adding" : "manage", again: null })}
               onShare={share ? (c) => setSharing({ kind: "connection", id: c.id, name: c.name }) : undefined} />
           </Panel>
           <Hint>Credentials stay on <MachineName name={m.label} look={m} className="align-bottom" />. Defaults for new tasks are under Manage.</Hint>
@@ -122,7 +137,10 @@ function Connections({ machine: m, machines, tab }: { machine: Machine; machines
         <MachineSettings machine={m} machines={machines} container={connections.container} runLimit={connections.rows.some((r) => !r.disconnected)}
           onShare={share ? () => setSharing({ kind: "machine" }) : undefined} />
       )}
-      {manage === null ? null : <ManageDrawer machine={m} target={manage} onClose={() => setManage(null)} />}
+      {opened === null ? null : opened.as === "adding" ? <PackagePending machine={m} descriptor={opened.target.descriptor} onConnect={() => setOpened({ ...opened, as: "manage" })} onClose={close} />
+        : opened.as === "manage" ? <ManageDrawer machine={m} target={opened.target} fix={{ p: found?.p, open: (again) => setOpened({ ...opened, as: "steps", again }) }} onClose={close} />
+        : item === undefined || packages.commands.data === undefined ? null
+        : <PackageDrawer machine={m} item={item} packages={packages} commands={packages.commands.data} again={opened.again} onAgain={(again) => setOpened({ ...opened, again })} onClose={close} />}
       {sharing === null ? null : <ShareDrawer machine={m} target={sharing} onClose={() => setSharing(null)} onOpenMachine={() => setSharing({ kind: "machine" })} />}
     </>
   );

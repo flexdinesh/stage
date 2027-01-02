@@ -9,13 +9,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { keys, useForgetConnection, useHarnesses, usePreferences, useScopedHarnessDescriptors } from "../api/queries.ts";
-import type { HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, ReplacedConnection } from "../api/types.ts";
+import type { HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachinePackage, ReplacedConnection } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
 import { addConnectionOptions, addConnectionReason, connectShortcuts, connectedElsewhere, connectionRows, emptyConnectionsHint, listNames, machineLive, type ConnectionRowModel } from "../lib/connectionRows.ts";
 import { availableSetupActions } from "../lib/connectionSetup.ts";
 import { isDisconnected, removeConnectionPrompt, usageText } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { machineSetupAlert } from "../lib/machines.ts";
+import { fixStep } from "../lib/packages.ts";
 import { connectionAccessLine, ownsConnection, ownsMachine } from "../lib/sharing.ts";
 import { POLL } from "../lib/polling.ts";
 import { distinctLabel } from "../lib/projectGroups.ts";
@@ -29,12 +30,15 @@ import { MachineText } from "./MachineText.tsx";
 import { ConnectionCapabilities } from "./ConnectionCapabilities.tsx";
 import { ConnectionRow, ConnectionRowTarget, MachineScope, targetedRowClass } from "./ConnectionRow.tsx";
 import { WorkspaceInventoryStatus } from "./WorkspaceInventoryStatus.tsx";
-import { Button, Drawer, ErrorText, Hint, IconButton, Menu, MenuItem, Meta, Panel, QueryState, Row, RowList, cx, useMenu } from "./ui.tsx";
+import { Alert, Button, Drawer, ErrorText, Hint, IconButton, Menu, MenuItem, Meta, Panel, QueryState, Row, RowList, cx, useMenu } from "./ui.tsx";
 
 export { MachineScope } from "./ConnectionRow.tsx";
 
+/** What a harness's package here needs first, in words; null: nothing, or the machine can't say; undefined: not known yet. */
+export type PackageNeeds = (kind: string) => string | null | undefined;
+
 /** A machine's rows and Add harness options; call inside its MachineScope. */
-export function useMachineConnections(machine: Machine, machines: readonly Machine[]) {
+export function useMachineConnections(machine: Machine, machines: readonly Machine[], needs?: PackageNeeds) {
   const harnesses = useHarnesses();
   const live = machineLive(machine);
   const descriptors = useScopedHarnessDescriptors(live);
@@ -42,7 +46,7 @@ export function useMachineConnections(machine: Machine, machines: readonly Machi
   const kinds = live ? (descriptors.data?.harnesses ?? null) : [];
   const container = descriptors.data?.machine.profile.kind === "container";
   const elsewhere = (kind: string) => connectedElsewhere(machines, machine.id, harnesses.connection, kind);
-  const options = kinds === null ? null : addConnectionOptions(kinds, rows, elsewhere, container);
+  const options = kinds === null ? null : addConnectionOptions(kinds, rows, elsewhere, container, needs);
   const descriptor = (kind: string): HarnessDescriptor | undefined => kinds?.find((d) => d.kind === kind) ?? harnesses.descriptor(kind);
   const workers = machines.filter((o) => o.kind === "remote" && o.id !== machine.id).map((o) => o.label);
   return { live, rows, options, addReason: addConnectionReason(machine, options), descriptor, elsewhere, container, workers };
@@ -301,30 +305,34 @@ function ConnectionActionItems({ descriptor, machine, status, onPick }: {
   );
 }
 
+/** The steps of the harness's package, from Manage: `p` undefined where they can't run. */
+export type PackageFix = { p: MachinePackage | undefined; open: (step: "install" | "signIn") => void };
+
 /** The harness's setup, or a scoped action selected from the invoking row. */
-export function ManageDrawer({ machine, target, onClose }: { machine: Machine; target: ManageTarget; onClose: () => void }) {
+export function ManageDrawer({ machine, target, fix, onClose }: { machine: Machine; target: ManageTarget; fix?: PackageFix; onClose: () => void }) {
   return (
     <Drawer title={`${target.descriptor.name} on ${machine.label}`} heading={<><HarnessLabel kind={target.descriptor.kind} /> on <MachineName name={machine.label} look={machine} /></>} onClose={onClose}>
       <MachineScope machine={machine}>
-        {/* Teams v1: a machine grantee configures but never disconnects or removes. */}
-        <OwnerActions value={ownsMachine(machine)}>
-          <ManageBody machine={machine} target={target} onClose={onClose} />
-        </OwnerActions>
+        <ManageBody machine={machine} target={target} {...(fix === undefined ? {} : { fix })} onClose={onClose} />
       </MachineScope>
     </Drawer>
   );
 }
 
-function ManageBody({ machine, target, onClose }: {
-  machine: Machine;
-  target: ManageTarget;
-  onClose: () => void;
-}) {
+/** Inside its machine's MachineScope. */
+export function ManageBody(props: ManageBodyProps) {
+  // Teams v1: a machine grantee configures but never disconnects or removes.
+  return <OwnerActions value={ownsMachine(props.machine)}><HarnessManage {...props} /></OwnerActions>;
+}
+
+type ManageBodyProps = { machine: Machine; target: ManageTarget; fix?: PackageFix; onClose: () => void };
+
+function HarnessManage({ machine, target, fix, onClose }: ManageBodyProps) {
   const [actionId, select] = useState(target.actionId);
   const [replaced, setReplaced] = useState<ReplacedConnection | null>(null);
   const descriptors = useScopedHarnessDescriptors(machineLive(machine));
   const descriptor = descriptors.data?.harnesses.find((entry) => entry.kind === target.descriptor.kind) ?? target.descriptor;
-  const { Setup, Presentation, handledSetupActions } = harnessSlots(descriptor.kind);
+  const { Setup, Presentation, handledSetupActions, packageStep } = harnessSlots(descriptor.kind);
   const live = machineLive(machine) && descriptor.available && descriptor.connectable;
   // Adding (no row yet): the other machines it is already connected on.
   const elsewhere = target.connectionId === undefined && target.disconnected === undefined ? (target.elsewhere ?? []) : [];
@@ -338,9 +346,16 @@ function ManageBody({ machine, target, onClose }: {
         const changed = actionId !== undefined && status !== undefined && status.connectionId !== target.connectionId;
         const actions = status === undefined || changed ? [] : availableSetupActions(descriptor.setup.actions, status.actions)
           .filter((action) => actionId === undefined ? !handledSetupActions(action.id) : action.id === actionId);
+        const step = actionId !== undefined || fix?.p === undefined || status === undefined ? null : fixStep(fix.p, packageStep?.(status) ?? null);
         return (
           <div className="flex min-w-0 flex-col gap-3.5">
             <ReplacedConnectionNotice replaced={replaced} />
+            {step === null ? null : (
+              <Alert actions={<Button small className="max-md:h-11" onClick={() => fix?.open(step)}>{step === "install" ? "Install" : "Sign in"}</Button>}>
+                {step === "install" ? <>You can install {descriptor.name} on <MachineName name={machine.label} look={machine} className="align-bottom" /> from here.</>
+                  : <>You can sign in to {descriptor.name} on <MachineName name={machine.label} look={machine} className="align-bottom" /> from here.</>}
+              </Alert>
+            )}
             {elsewhere.length === 0 || status?.configured === true ? null : (
               <Hint className="wrap-anywhere">
                 <MachineText text={`${descriptor.name} is already connected on ${listNames(elsewhere)}. Check whether you need another connection.`} machine={elsewhere} />

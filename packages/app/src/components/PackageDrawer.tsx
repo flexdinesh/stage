@@ -1,21 +1,28 @@
-// One package's steps on a machine, in order (DESIGN.md "Machines"): install, start its service, sign in, connect. Each runs the
-// vendor's own command through the command runner (ElevatedRun.tsx) and only after a press. What is open there is found again
-// by its command, so closing this or reloading loses nothing. Links in output open only on the site the package declares.
+// One package's steps on a machine, in order (DESIGN.md "Machines"): install, start its service, sign in, connect. All but the
+// last run the vendor's own command through the command runner (ElevatedRun.tsx) and only after a press. What is open there is
+// found again by its command, so closing this or reloading loses nothing. Links in output open only on the site the package
+// declares. Connect is the harness's own setup, as its Manage drawer has it.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { Link } from "react-router";
-import type { ElevatedCommand, Machine, MachineCommands, MachinePackage, PackageSignIn } from "../api/types.ts";
+import { useHarnessApi, useScopedKey } from "../api/harnessScope.tsx";
+import { invalidateConnectionChange, keys, useHarnesses, useMachines } from "../api/queries.ts";
+import type { ElevatedCommand, HarnessDescriptor, HarnessStatus, Machine, MachineCommands, MachinePackage, PackageSignIn } from "../api/types.ts";
+import { harnessSlots } from "../harnesses/index.ts";
+import { connectedElsewhere } from "../lib/connectionRows.ts";
 import { commandMeta, commandOpen } from "../lib/elevated.ts";
-import { machinePath } from "../lib/machinePages.ts";
 import { useNow } from "../lib/now.ts";
-import { missedText, packageStep, runMissed, signInAsk, type PackageAgain, type PackageRun, type PackageStepId, type PackageView, type SignInAsk } from "../lib/packages.ts";
+import { missedText, packageStep, runMissed, signInAsk, startedLately, type PackageAgain, type PackageRun, type PackageStepId, type SignInAsk } from "../lib/packages.ts";
 import { useApi } from "../platform/context.tsx";
+import { MachineScope, ManageBody } from "./ConnectionRows.tsx";
 import { Fact, Output, RunOutput, useElevatedActions, useSend, type ElevatedActions } from "./ElevatedRun.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
+import { ReplacedConnectionNotice } from "./HarnessPresentation.tsx";
 import { IconCommand, IconOpen } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { PrivateInput, takeValue } from "./PrivateInput.tsx";
-import { Alert, Button, CommandBox, CopyButton, DisclosureButton, Drawer, ErrorText, ExternalButton, Marker, Meta, buttonClass, cx, type ChipTone } from "./ui.tsx";
+import { Alert, Button, CommandBox, CopyButton, DisclosureButton, Drawer, ErrorText, ExternalButton, Marker, Meta, SkeletonRows, cx, type ChipTone } from "./ui.tsx";
+import type { PackageItem, Packages } from "./usePackages.ts";
 
 export function PackageMark({ pkg: p }: { pkg: MachinePackage }) {
   return p.kind === "" ? <IconCommand size={14} /> : <HarnessMark kind={p.kind} size={14} label={false} />;
@@ -27,29 +34,42 @@ const STEPS: readonly PackageStepId[] = ["install", "start", "signIn", "connect"
 
 type Props = {
   machine: Machine;
-  p: MachinePackage;
-  run: PackageRun | null;
-  view: PackageView;
-  connected: boolean;
-  /** Its command ended and the machine has not said yet what came of it. */
-  checking: boolean;
-  /** A step asked for again from the row's menu. */
+  item: PackageItem;
+  packages: Packages;
+  commands: MachineCommands;
+  /** A step the person asked for; null: the next one. */
   again: PackageAgain | null;
-  support: MachineCommands["support"];
-  answerable: boolean;
-  /** Why this page can't run commands there; null when it can. */
-  problem: ReactNode;
-  /** The packages are being read. */
-  reading: boolean;
-  onCheck: () => void;
-  onStarted: () => void;
+  onAgain: (again: PackageAgain | null) => void;
   onClose: () => void;
 };
 
+const drawerTitle = (m: Machine, name: string, mark: ReactNode) => ({
+  title: `${name} on ${m.label}`,
+  heading: <span className="inline-flex max-w-full items-center gap-1.5">{mark}<span className="truncate">{name}</span> on <MachineName name={m.label} look={m} /></span>,
+});
+
+/** A harness was picked and the machine has not said yet what its package needs. */
+export function PackagePending({ machine: m, descriptor: d, onConnect, onClose }: { machine: Machine; descriptor: HarnessDescriptor; onConnect: () => void; onClose: () => void }) {
+  return (
+    <Drawer {...drawerTitle(m, d.name, <HarnessMark kind={d.kind} size={14} label={false} />)} onClose={onClose}>
+      <SkeletonRows label={`Checking ${d.name} on ${m.label}`} />
+      <AnotherWay onConnect={onConnect} />
+    </Drawer>
+  );
+}
+
 export function PackageDrawer(props: Props) {
-  const { machine: m, p, run, view, connected, checking, again, support, reading, onCheck, onClose } = props;
+  return <MachineScope machine={props.machine}><PackageSteps {...props} /></MachineScope>;
+}
+
+function PackageSteps(props: Props) {
+  const { machine: m, item, packages, commands: { support }, again, onAgain, onClose } = props;
+  const { p, run, view } = item;
   const open = run !== null && commandOpen(run.command);
-  const settling = checking && !open && again === null;
+  const ended = run === null || open || item.checking ? null : run.command.id;
+  const works = useWorks(p.kind, item.connected, ended);
+  const connected = item.connected && works !== false;
+  const settling = (item.checking || works === undefined) && !open && again === null;
   const ran = run === null ? null : run.step === "update" ? "install" : run.step;
   const at = settling ? ran : packageStep(p, run, connected, again);
   const now = useNow(1000, open);
@@ -63,6 +83,8 @@ export function PackageDrawer(props: Props) {
     const focused = document.activeElement;
     if (focused === null || focused === document.body || focused instanceof HTMLHeadingElement) current.current?.focus();
   }, [place]);
+  useReadAgain(p.kind, ended);
+  const replaced = useReplaced(m, p.kind, item.connected);
   // An update or a second sign-in that failed is told at its step, though another one may be next.
   const missed = !open && !settling && again === null && runMissed(p, run) ? run : null;
   const done: Record<PackageStepId, boolean> = {
@@ -83,10 +105,10 @@ export function PackageDrawer(props: Props) {
   const tone = (step: PackageStepId): ChipTone | undefined =>
     step === ran && missed !== null && missed.command.state !== "stopped" ? "bad" : step !== at ? undefined : waits ? "need" : open || settling ? "run" : undefined;
   return (
-    <Drawer title={`${p.name} on ${m.label}`} heading={<span className="inline-flex max-w-full items-center gap-1.5"><PackageMark pkg={p} /><span className="truncate">{p.name}</span> on <MachineName name={m.label} look={m} /></span>} onClose={onClose}>
+    <Drawer {...drawerTitle(m, p.name, <PackageMark pkg={p} />)} onClose={onClose}>
       <p role="status" className="sr-only">{p.name}: {view.text}</p>
       {p.state !== "unknown" || open || settling || again !== null ? null : (
-        <Alert className="mb-4" actions={<Button small className="max-md:h-11" busy={reading} onClick={onCheck}>Check again</Button>}><span className="wrap-anywhere">{p.problem}</span></Alert>
+        <Alert className="mb-4" actions={<Button small className="max-md:h-11" busy={packages.reading} onClick={packages.check}>Check again</Button>}><span className="wrap-anywhere">{p.problem}</span></Alert>
       )}
       <ol aria-label={`Set up ${p.name}`} className="flex flex-col">
         {steps.map((step) => (
@@ -106,11 +128,13 @@ export function PackageDrawer(props: Props) {
                   <p className="text-small text-muted">Checking <MachineName name={m.label} look={m} className="align-bottom text-fg" />…</p>
                 </>
               )
-              : step === "connect" ? <Connect machine={m} name={p.name} onClose={onClose} /> : <Offer {...props} step={step} missed={step === ran ? missed : null} />}
+              : step === "connect" ? <Connect machine={m} p={p} run={run} onBack={again === "connect" ? () => onAgain(null) : null} onClose={onClose} /> : <Offer {...props} step={step} missed={step === ran ? missed : null} />}
           </StepBlock>
         ))}
       </ol>
-      {at !== null || p.state === "unknown" ? null : (
+      {p.kind === "" || item.connected || open || settling || at === "connect" ? null : <AnotherWay onConnect={() => onAgain("connect")} />}
+      {replaced}
+      {at !== null || (p.state === "unknown" && !connected) ? null : (
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <p className="min-w-0 flex-1 text-small">{p.name} is {connected ? "connected" : "ready"} on <MachineName name={m.label} look={m} className="align-bottom" />.</p>
           <Button variant="primary" onClick={onClose}>Done</Button>
@@ -144,14 +168,14 @@ function StepBlock({ title, note, phase, tone, live, heading, children }: {
 }
 
 /** A step before it runs (`missed`: once more): the exact command, whose it is and as whom it runs. */
-function Offer({ machine: m, p, step, again, missed, support, problem, reading, onCheck, onStarted, onClose }: Props & { step: "install" | "start" | "signIn"; missed: PackageRun | null }) {
+function Offer({ machine: m, item: { p }, step, again, missed, commands: { support }, packages: { problem, reading, check }, onAgain, onClose }: Props & { step: "install" | "start" | "signIn"; missed: PackageRun | null }) {
   const api = useApi();
   const { busy, error, send } = useSend();
   const update = step === "install" && again === "update";
   const command = (update ? p.steps.update : p.steps[step])?.command ?? "";
   const label = missed !== null ? "Try again" : update ? "Update" : step === "install" ? "Install" : step === "start" ? "Start" : "Sign in";
   async function start() {
-    if (await send(() => api.runMachineCommand(m.id, { command, root: false, dir: "" }))) onStarted();
+    if (await send(() => api.runMachineCommand(m.id, { command, root: false, dir: "" }))) onAgain(null);
   }
   return (
     <>
@@ -169,7 +193,7 @@ function Offer({ machine: m, p, step, again, missed, support, problem, reading, 
       {problem !== null ? <p className="text-small">{problem}</p> : command === "" ? null : (
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" busy={busy} onClick={() => void start()}>{label}</Button>
-          {missed?.command.state === "succeeded" ? <Button busy={reading} onClick={onCheck}>Check again</Button> : null}
+          {missed?.command.state === "succeeded" ? <Button busy={reading} onClick={check}>Check again</Button> : null}
           <Button variant="ghost" disabled={busy} onClick={onClose}>Not now</Button>
         </div>
       )}
@@ -178,19 +202,94 @@ function Offer({ machine: m, p, step, again, missed, support, problem, reading, 
   );
 }
 
-function Connect({ machine: m, name, onClose }: { machine: Machine; name: string; onClose: () => void }) {
+/** For a harness the steps don't fit: in another place, on another machine, under another command. */
+function AnotherWay({ onConnect }: { onConnect: () => void }) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-4">
+      <p className="min-w-0 flex-[1_1_14rem] text-small text-muted">Installed in another place, or running on another machine?</p>
+      <Button small className="max-md:h-11" onClick={onConnect}>Connect it another way</Button>
+    </div>
+  );
+}
+
+/**
+ * Whether a harness that is set up works after a command that ended here: one that was gone can need its Connect again. Null: no
+ * command ended or it can't be read; undefined: being read.
+ */
+function useWorks(kind: string, setUp: boolean, ended: string | null): boolean | null | undefined {
+  const api = useHarnessApi();
+  const scoped = useScopedKey();
+  const enabled = setUp && ended !== null;
+  const read = useQuery({
+    queryKey: scoped(["package-harness", kind, ended ?? ""]),
+    queryFn: () => api.harnessStatus(kind),
+    enabled,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (q) => (q.state.data?.connected === false ? 2000 : false),
+  });
+  return !enabled || read.error !== null ? null : read.data?.connected;
+}
+
+/** What Stage knows of the harness is from before a command that ended here: it is read again. */
+function useReadAgain(kind: string, ended: string | null) {
+  const qc = useQueryClient();
+  const scoped = useScopedKey();
+  const seen = useRef(ended);
+  useEffect(() => {
+    if (ended === null || ended === seen.current) return;
+    seen.current = ended;
+    if (kind === "") return;
+    void qc.resetQueries({ queryKey: scoped(harnessSlots(kind).statusKey(kind)) });
+    void invalidateConnectionChange(qc, scoped);
+  }, [ended, kind, qc, scoped]);
+}
+
+/** Connecting here can put another connection in the place of a disconnected one: that is said once. */
+function useReplaced(m: Machine, kind: string, connected: boolean): ReactNode {
+  const { list } = useHarnesses();
+  const [before] = useState(() => (connected || kind === "" ? null : (list.find((c) => c.active && c.harness === kind && c.machineId === m.id)?.id ?? null)));
+  const old = connected && before !== null ? list.find((c) => c.id === before && !c.active) : undefined;
+  return old === undefined ? null : <div className="mt-4"><ReplacedConnectionNotice replaced={old} /></div>;
+}
+
+/** The harness answers Stage too, so its setup offers what it can. */
+function answers(d: HarnessDescriptor, s: HarnessStatus): boolean {
+  const main = d.setup.actions.find((a) => a.primary === true);
+  return s.phase !== "unavailable" && s.actions.find((a) => a.id === main?.id)?.available !== false;
+}
+
+function Connect({ machine: m, p, run, onBack, onClose }: { machine: Machine; p: MachinePackage; run: PackageRun | null; onBack: (() => void) | null; onClose: () => void }) {
+  const harnesses = useHarnesses();
+  const { machines } = useMachines();
+  const api = useHarnessApi();
+  const scoped = useScopedKey();
+  const descriptor = harnesses.descriptor(p.kind);
+  const waits = startedLately(run, useNow(1000));
+  const asked = useQuery({
+    queryKey: scoped([...keys.harnessStatus, p.kind, "started", run?.command.id ?? ""]),
+    queryFn: () => api.harnessStatus(p.kind),
+    enabled: waits && descriptor !== undefined,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (q) => (descriptor === undefined || (q.state.data !== undefined && answers(descriptor, q.state.data)) ? false : 2000),
+  });
+  if (descriptor === undefined) return <p className="text-small text-muted">Connection setup is unavailable.</p>;
+  const settled = !waits || asked.error !== null || (asked.data !== undefined && answers(descriptor, asked.data));
   return (
     <>
-      <p className="text-small text-muted">Lets Stage run tasks with {name} on <MachineName name={m.label} look={m} className="align-bottom text-fg" />. Skip it if you only want it installed.</p>
-      <div className="flex flex-wrap gap-2">
-        <Link to={machinePath(m.id, "harnesses")} className={buttonClass("primary")}>Connect in Harnesses</Link>
-        <Button variant="ghost" onClick={onClose}>Not now</Button>
+      {/* Above the setup, whose own button ends the step: some are long. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <p className="min-w-0 flex-[1_1_14rem] text-small text-muted">Lets Stage run tasks with {p.name} on <MachineName name={m.label} look={m} className="align-bottom text-fg" />.{onBack === null ? " Skip it if you only want it installed." : null}</p>
+        {onBack === null ? <Button small className="max-md:h-11" onClick={onClose}>Not now</Button> : <Button small className="max-md:h-11" onClick={onBack}>Back to the steps</Button>}
       </div>
+      {settled ? <ManageBody machine={m} target={{ descriptor, elsewhere: connectedElsewhere(machines, m.id, harnesses.connection, p.kind) }} onClose={onClose} />
+        : <SkeletonRows label={`Checking ${p.name} on ${m.label}`} />}
     </>
   );
 }
 
-function OpenRun({ machine: m, p, run, answerable }: Props & { run: PackageRun }) {
+function OpenRun({ machine: m, item: { p }, run, commands: { answerable } }: Props & { run: PackageRun }) {
   const actions = useElevatedActions(run.command.id);
   const step = run.step === "signIn" ? p.steps.signIn : null;
   const ask = signInAsk(step, run.command.output);

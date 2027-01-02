@@ -5,7 +5,7 @@ import { ConnectionRow } from "../../components/ConnectionRow.tsx";
 import { GENERIC_STATUS, statusSlots } from "../status.ts";
 import type { ConnectionRowProps, HarnessSlots } from "../types.ts";
 import { ClaudeMark } from "./Mark.tsx";
-import { CLAUDE, claudeRowDetail, claudeStatusView } from "./claude.ts";
+import { CLAUDE, claudePackageStep, claudeRowDetail, claudeStatusView } from "./claude.ts";
 import { ClaudeSetup } from "./Setup.tsx";
 
 export const CLAUDE_SLOTS: HarnessSlots = {
@@ -16,6 +16,7 @@ export const CLAUDE_SLOTS: HarnessSlots = {
   ...statusSlots({ query: GENERIC_STATUS.query, presentation: GENERIC_STATUS.presentation, view: (read, _kind, name) => claudeStatusView(read, name), rowDetail: claudeRowDetail }),
   handledSetupActions: (id) => id === "connect" || id === "check",
   statusKey: (kind) => [...keys.harnessStatus, kind],
+  packageStep: claudePackageStep,
 };
 
 function ClaudeRow({ descriptor, machine, onManage, isDefault, overflow }: ConnectionRowProps) {
