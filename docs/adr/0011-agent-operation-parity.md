@@ -39,7 +39,7 @@ keep their contracts: [acceptance](../api/completion.md#user-acceptance-api-v4),
 [session interaction](../api/sessions.md#session-interaction-api-v6),
 opening prompt (removed by ADR 0022),
 [projects](../api/projects.md#projects), [group membership](../api/projects.md#logical-project-groups),
-[snippets](../api/snippets.md#snippets) and [images](../api/snippets.md#images). This
+[snippets](../reference/snippet.md) and [images](../api/tasks.md#images). This
 decision changes who may call them, not what they do.
 
 ## Decision

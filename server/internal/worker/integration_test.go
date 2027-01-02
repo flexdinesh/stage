@@ -596,9 +596,9 @@ func TestAgentThroughGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "append_journal", Arguments: map[string]any{"taskId": taskID, "text": "mcp note", "requestId": "mcp-1"}})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "journal_add", Arguments: map[string]any{"taskId": taskID, "text": "mcp note", "requestId": "mcp-1"}})
 	if err != nil || res.IsError {
-		t.Fatalf("append_journal: %v %+v", err, res)
+		t.Fatalf("journal_add: %v %+v", err, res)
 	}
 
 	var page struct {

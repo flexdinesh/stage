@@ -16,20 +16,20 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [connection-setup.md](api/connection-setup.md) | Setup, status details and disconnect for T3, OpenCode, Claude Code and Codex; `POST /api/sync` |
 | [capabilities.md](api/capabilities.md) | What a connection offers a launch (models, options, workspace sources) and its declared actions and facts |
 | [projects.md](api/projects.md) | Projects, project groups, workspace discovery, adding and choosing a workspace, folder browsing, route authorization |
-| [tasks.md](api/tasks.md) | `Task`, list, create, read, update, start, launch links, pause, resume, stop, archive, duplicate |
+| [tasks.md](api/tasks.md) | `Task`, list, create, read, update, start, launch links, pause, resume, stop, archive, duplicate, images (`/api/uploads`, `/api/attachments`) |
 | [secret-requests.md](api/secret-requests.md) | One-time input, private saved entries, owner decisions and scoped agent proposals |
 | [elevated.md](api/elevated.md) | Commands an agent or a person runs on a machine with approval, as root or as the user |
 | [sessions.md](api/sessions.md) | A task's session: requests, messages, queue, activity, past attempts |
 | [completion.md](api/completion.md) | Accepting, completing, closing and reopening work; what a dependent task receives |
 | [trees.md](api/trees.md) | Tree routes, targets, needs, `runBy` and readiness rules |
 | [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, agent questions, review policy, discarding a run |
-| [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles |
+| [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles, `GET /api/refs/resolve` |
 | [schedules.md](api/schedules.md) | Schedule routes, preview, fire rules |
 | [note.md](reference/note.md) | `/api/notes`, with its CLI and MCP tools |
 | [stats.md](api/stats.md) | `/api/stats`: work done in a date range, by project, model, machine and harness, and its pull requests |
-| [snippets.md](api/snippets.md) | `/api/snippets`, uploads and attachments |
+| [snippet.md](reference/snippet.md) | `/api/snippets`, with its CLI and MCP tools |
 | [notifications.md](api/notifications.md) | Inbox, stream, event rules, Web Push, presence, preferences |
-| [journals.md](api/journals.md) | Task and tree journals, `GET /api/refs/resolve` |
+| [journal.md](reference/journal.md) | Task and tree journals, with their CLI and MCP tools |
 | [desktop.md](api/desktop.md) | `stageLink`, opening a page in the desktop app (`/api/desktop`) |
 | [changes.md](api/changes.md) | What each version changed, removed inputs and their errors; additive changes too |
 | [changes-v8.md](api/changes-v8.md) | The same for v8, v7, v6 and v3 |
@@ -112,11 +112,11 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | Tasks | [tasks.md](api/tasks.md#tasks) | [`GET /api/tasks/:id/sessions/:attempt`](api/sessions.md#get-apitasksidsessionsattempt), [`GET /api/connections/:connectionId/capabilities`](api/capabilities.md#get-apiconnectionsconnectionidcapabilities), [Declared actions and facts](api/capabilities.md#declared-actions-and-facts), [Session interaction (API v6)](api/sessions.md#session-interaction-api-v6) |
 | One-time secret requests | [secret-requests.md](api/secret-requests.md) | Agent proposals and status, owner review, saved input and local or worker delivery |
 | Elevated commands | [elevated.md](api/elevated.md) | Agent routes, person routes, CLI and MCP |
-| Journals | [journals.md](api/journals.md#journals) |  |
+| Journals | [journal.md](reference/journal.md) |  |
 | Trees | [trees.md](api/trees.md#trees) |  |
 | Agent-run tasks | [agent-run.md](api/agent-run.md#agent-run-tasks) | Ready work, Claim brief, Pickup brief, Tree brief, Agent questions, Reporters and claim sessions, Review policy, Takeover and observation |
 | Schedules | [schedules.md](api/schedules.md#schedules) | Schedule rules |
-| Images | [snippets.md](api/snippets.md#images) |  |
+| Images | [tasks.md](api/tasks.md#images) |  |
 | Explicit session lookup | [connections.md](api/connections.md#explicit-session-lookup) |  |
 | API v10 changes | [changes.md](api/changes.md#api-v10-changes) |  |
 | API v9 changes | [changes.md](api/changes.md#api-v9-changes) |  |
@@ -124,10 +124,10 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | API v7 changes | [changes-v8.md](api/changes-v8.md#api-v7-changes) |  |
 | API v6 changes | [changes-v8.md](api/changes-v8.md#api-v6-changes) |  |
 | API v3 retirement | [changes-v8.md](api/changes-v8.md#api-v3-retirement) |  |
-| References | [journals.md](api/journals.md#references) |  |
+| References | [agent-interface.md](api/agent-interface.md#references) |  |
 | Stage links | [desktop.md](api/desktop.md#stage-links) | [Open in the desktop app](api/desktop.md#open-in-the-desktop-app) |
 | Notes | [note.md](reference/note.md) |  |
-| Snippets | [snippets.md](api/snippets.md#snippets) | [Task and schedule workspace selection](api/projects.md#task-and-schedule-workspace-selection) |
+| Snippets | [snippet.md](reference/snippet.md) | [Task and schedule workspace selection](api/projects.md#task-and-schedule-workspace-selection) |
 | Preferences | [notifications.md](api/notifications.md#preferences) |  |
 | Notifications (Web Push) | [notifications.md](api/notifications.md#notifications-web-push) | Push payload, Presence |
 | Notifications inbox | [notifications.md](api/notifications.md#notifications-inbox) | Team delivery (#903) |

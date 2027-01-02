@@ -258,10 +258,10 @@ func runEdit(ctx context.Context, c *capability.Command, args []string, write fu
 	for i := range replace {
 		a.Edits = append(a.Edits, contract.NoteEdit{Old: replace[i], New: with[i]})
 	}
-	if a.ProjectID, err = clearableID(c, "project", project, noProject); err != nil {
+	if a.ProjectID, err = c.ClearableID("project", project, noProject); err != nil {
 		return err
 	}
-	if a.TaskID, err = clearableID(c, "task", task, noTask); err != nil {
+	if a.TaskID, err = c.ClearableID("task", task, noTask); err != nil {
 		return err
 	}
 	if a.Title == nil && a.Body == nil && len(a.Edits) == 0 && !a.ProjectID.Set && !a.TaskID.Set {
@@ -271,19 +271,6 @@ func runEdit(ctx context.Context, c *capability.Command, args []string, write fu
 		a.ID = id
 		return Edit(ctx, api, a)
 	})
-}
-
-// clearableID is --NAME ID, --no-NAME (null) or neither.
-func clearableID(c *capability.Command, name string, id int64, none bool) (contract.Optional[int64], error) {
-	switch {
-	case none && c.Given(name):
-		return contract.Optional[int64]{}, capability.Usagef("%s: choose --%s or --no-%s", c.Flags.Name(), name, name)
-	case none:
-		return contract.Optional[int64]{Set: true, Null: true}, nil
-	case c.Given(name):
-		return contract.Optional[int64]{Set: true, V: id}, nil
-	}
-	return contract.Optional[int64]{}, nil
 }
 
 func progress(n contract.NoteSummary) string {

@@ -88,7 +88,13 @@ Attach evidence with `--branch`, `--worktree`, `--pr`, `--pr-state`, `--commit` 
 
 ### Journals
 
-Use `stage task journal ID` or `stage tree journal ID` with `list`, `get ENTRY_ID` or `add --text TEXT`. Add `--source-task ID` to attribute a tree entry. Filter by `--kind`, `--category` or `--q`.
+| Command | Purpose |
+|---|---|
+| `stage journal list --task ID` / `--tree ID` | Read entries, newest first. Filter with `--kind`, `--category` or `--q`. |
+| `stage journal show ENTRY_ID` | Read a long entry in full. |
+| `stage journal add --task ID --text TEXT` | Add an entry. Use `--tree ID` for a tree, with `--source-task ID` to name the task it comes from. |
+
+`stage task journal ID` and `stage tree journal ID` do the same for one task or tree.
 
 ## Schedules
 
@@ -117,6 +123,17 @@ A note is markdown for you: ideas for later, or the steps only you can do. A lin
 | `stage note delete ID` | Delete a note. |
 
 Pass `-` as the text to read it from stdin. `stage note --help` lists every option.
+
+## Snippets
+
+Saved prompt text, for every project or one. Type `/` in a task prompt to insert it.
+
+| Command | Purpose |
+|---|---|
+| `stage snippet list` / `show ID` | List snippets or read one. |
+| `stage snippet create --name N --body TEXT` | Save a snippet. Add `--project ID` to keep it to one project. |
+| `stage snippet edit ID` | Change `--name`, `--body` or `--project`. `--no-project` makes it global. |
+| `stage snippet delete ID` | Delete a snippet. |
 
 ## Agent setup and tools
 

@@ -30,7 +30,6 @@ const ProfileHeader = "Stage-MCP-Profile"
 // needs_input; wait_task waits for the answer.
 var RunnerTools = append([]string{
 	"get_context", "list_ready", "claim_next", "get_task", "get_tree", "claim_task",
-	"append_journal", "read_journal", "get_journal_entry",
 	"set_work_details", "report_task", "release_task",
 	"wait_task", "request_secret", "run_with_secret", "get_secret_request",
 	"request_elevated_command", "get_elevated_command",

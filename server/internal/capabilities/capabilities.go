@@ -5,12 +5,16 @@ package capabilities
 import (
 	"slices"
 
+	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
 	"github.com/flexdinesh/stage/server/internal/capabilities/note"
+	"github.com/flexdinesh/stage/server/internal/capabilities/snippet"
 	"github.com/flexdinesh/stage/server/internal/capability"
 )
 
 var all = []capability.Capability{
+	journal.Capability,
 	note.Capability,
+	snippet.Capability,
 }
 
 // All lists the capabilities.
