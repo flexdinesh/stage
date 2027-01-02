@@ -227,6 +227,9 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		mustFail(t, pool, "unknown event", `INSERT INTO notifications(event,title,url) VALUES('settled','t','/')`)
 		wantRows(t, pool, `PRAGMA foreign_key_check`)
 	}}},
+	110: {{"no machine uses shared instructions yet", seedV0058Machines, func(t *testing.T, pool *sqlite.DB) {
+		wantRows(t, pool, `SELECT (SELECT count(*) FROM instructions), (SELECT count(*) FROM machine_instructions)`, "0|0")
+	}}},
 }
 
 // v0109Seed has an entry with a receipt and a scope, a saved filter, one with

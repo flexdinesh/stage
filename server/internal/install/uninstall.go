@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/flexdinesh/stage/server/internal/agentfiles"
 )
 
 // Uninstall removes this product's installation: the service definition,
@@ -119,6 +121,15 @@ func uninstall(ctx context.Context, d Deps, res *Result) error {
 	}
 	if err := os.RemoveAll(l.Root); err != nil {
 		return permErr(err, l.Root)
+	}
+	if *outcome != "foreign" {
+		dir := st.DataDir
+		if st.Worker != nil {
+			dir = filepath.Dir(st.Worker.Config)
+		}
+		if dir != "" {
+			res.Retained = append(res.Retained, agentfiles.New(d.Home, dir, nil, nil).Off()...)
+		}
 	}
 	res.OK = true
 	res.Message = fmt.Sprintf("uninstalled %s %s; your data was kept", l.AppName, rec.Version)

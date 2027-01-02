@@ -172,7 +172,7 @@ func writeWorkerCallError(w http.ResponseWriter, err error) error {
 		return nil
 	case errors.As(err, &re):
 		switch re.Code {
-		case workerchan.CodeOperationUnavailable, workerchan.CodeUpdateUnavailable, workerchan.CodeUpdateRunning, workerchan.CodeSkillUnmanaged:
+		case workerchan.CodeOperationUnavailable, workerchan.CodeUpdateUnavailable, workerchan.CodeUpdateRunning, workerchan.CodeSkillUnmanaged, workerchan.CodeAgentNotFound:
 			return &db.ConflictError{Code: re.Code, Msg: re.Message}
 		case workerchan.CodeInvalidTarget:
 			return db.Invalid("%s", re.Message)

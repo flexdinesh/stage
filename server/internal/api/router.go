@@ -25,6 +25,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/instance"
+	"github.com/flexdinesh/stage/server/internal/instructions"
 	"github.com/flexdinesh/stage/server/internal/machineload"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/packages"
@@ -86,6 +87,9 @@ type Deps struct {
 	Skill *agentskill.Manager
 	// Packages lists the packages of the main server's own machine (ADR 0051).
 	Packages func(context.Context) []packages.Status
+	// Instructions brings people's shared instructions to their machines
+	// (nil: one on Channels that leaves the local machine alone).
+	Instructions *instructions.Service
 }
 
 // MachineHosts follows the remote machines the server hosts
@@ -135,6 +139,9 @@ type routeInfo struct {
 var accountRoutes = map[string]bool{
 	"GET /api/me":          true,
 	"GET /api/agent-setup": true,
+	// The caller's own shared instructions (ADR 0052).
+	"GET /api/instructions": true,
+	"PUT /api/instructions": true,
 	// The caller's own desktop app (docs/api/desktop.md).
 	"GET /api/desktop":               true,
 	"POST /api/desktop/opens":        true,
@@ -322,6 +329,10 @@ var convertedRoutes = map[string]bool{
 	"POST /api/machines/{id}/ping":                              true,
 	"POST /api/machines/{id}/update":                            true,
 	"POST /api/machines/{id}/skill":                             true,
+	"GET /api/machines/{id}/instructions":                       true,
+	"PATCH /api/machines/{id}/instructions":                     true,
+	"POST /api/machines/{id}/instructions/use":                  true,
+	"GET /api/machines/{id}/instructions/files":                 true,
 	"GET /api/machines/{id}/load":                               true,
 	"GET /api/machines/{id}/load/history":                       true,
 	"GET /api/machines/{id}/runs":                               true,
@@ -431,6 +442,9 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	s.Channels.SetHarnessKinds(s.registry().Kinds())
 	if s.Updates == nil {
 		s.Updates = NewUpdates(s.Store, s.Channels, updates.Build{}, nil, nil, s.log)
+	}
+	if s.Instructions == nil {
+		s.Instructions = instructions.New(s.Store, s.Channels, nil, s.log)
 	}
 	if s.Engine != nil {
 		s.Engine.Coordinator.SetFleet(fleet{s})
@@ -557,6 +571,12 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("POST /api/machines/{id}/ping", s.guardMachine(needManage, s.pingMachine))
 	h("POST /api/machines/{id}/update", s.guardMachine(needOwner, s.updateMachine))
 	h("POST /api/machines/{id}/skill", s.guardMachine(needOwner, s.changeMachineSkill))
+	h("GET /api/instructions", s.forPerson(s.getInstructions))
+	h("PUT /api/instructions", s.forPerson(s.saveInstructions))
+	h("GET /api/machines/{id}/instructions", s.guardMachine(needOwner, s.forMachine(s.machineInstructions)))
+	h("PATCH /api/machines/{id}/instructions", s.guardMachine(needOwner, s.forMachine(s.setMachineInstructions)))
+	h("POST /api/machines/{id}/instructions/use", s.guardMachine(needOwner, s.forMachine(s.useInstructions)))
+	h("GET /api/machines/{id}/instructions/files", s.guardMachine(needOwner, s.forMachine(s.instructionsFiles)))
 	agent("GET /api/machines/{id}/load", s.guardMachine(needUse, s.machineLoad))
 	agent("GET /api/machines/{id}/load/history", s.guardMachine(needUse, s.machineLoadHistory))
 	h("GET /api/machines/{id}/sessions", s.guardMachine(needOwner, s.outsideSessions))

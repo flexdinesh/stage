@@ -11,6 +11,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [teams.md](api/teams.md) | Teams, members, team catalog, sharing a machine or connection, team-bound worker registrations |
 | [shared-work.md](api/shared-work.md) | Who sees, starts, automates and controls work on a Teams server: visibility, evidence, published results, starts, automation, live sessions, machine runs |
 | [machines.md](api/machines.md) | Machine administration: load history, sessions started outside Stage, updates, pairing, enrollment keys. Records, load and capacity: [machine](reference/machine.md) |
+| [instructions.md](api/instructions.md) | Shared instructions: a person's text, and the machines that use it |
 | [worker.md](api/worker.md) | `/api/worker/*`: join, channel, observation, agent gateway |
 | [connections.md](api/connections.md) | Connection settings and setup routes, session identity, state mapping, session context lookup. Kinds, status, connections, models, launch options and actions: [harness](reference/harness.md) |
 | [connection-setup.md](api/connection-setup.md) | Setup, status details and disconnect for T3, OpenCode, Claude Code and Codex; `POST /api/sync` |

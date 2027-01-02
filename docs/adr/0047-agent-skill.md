@@ -2,7 +2,8 @@
 
 Status: accepted (2027-01-02), Stage task #1397. Amends
 [ADR 0028](0028-agent-surface.md#guide-and-skill), where the skill was a copy
-of the guide and Stage installed nothing for agents.
+of the guide and Stage installed nothing for agents. Decision 8 is amended by
+[ADR 0052](0052-shared-instructions.md).
 
 ## Context
 
@@ -47,7 +48,8 @@ because the text comes from the binary that runs the commands.
    `stage`.
 8. **The rest stays the user's.** MCP and a note for the agent's own
    instructions are optional, and Stage writes neither. The note names no
-   command.
+   command. Since [ADR 0052](0052-shared-instructions.md), Stage writes the
+   instructions file when its owner turns that on for the machine.
 
 A test runs every command, flag and tool that the guide, skill and note name.
 
@@ -74,6 +76,7 @@ sends no notification: agents work without it.
 - **Asking before the install.** A question on every machine for a file that
   does nothing until the user asks for Stage.
 - **Writing the instructions file.** It is the user's own text, and the skill's
-  description already tells agents when to load it.
+  description already tells agents when to load it. ADR 0052 writes the
+  person's own shared text there, and nothing about Stage.
 - **A Claude Code plugin.** One agent, a marketplace to keep, and its own update
   schedule.

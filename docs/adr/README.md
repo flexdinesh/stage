@@ -57,3 +57,4 @@ A bare `#NNN` in the docs, code comments and these records is a maintainer's Sta
 - [0049](0049-capability-modules.md): Capability modules
 - [0050](0050-exec-beyond-one-machine.md): Commands on other machines, and without a person waiting (stage 1 accepted)
 - [0051](0051-machine-packages.md): Packages on a machine
+- [0052](0052-shared-instructions.md): Shared instructions and skills

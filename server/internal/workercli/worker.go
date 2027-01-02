@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentfiles"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/elevate"
@@ -173,12 +174,13 @@ func runWorker(ctx context.Context, env cli.Env, args []string) error {
 		}
 		return cli.CodeErr(code)
 	default: // leave
-		res, err := worker.Leave(ctx, worker.LeaveOptions{ConfigPath: path, Local: local})
+		res, err := worker.Leave(ctx, worker.LeaveOptions{ConfigPath: path, Local: local,
+			AgentFiles: agentfiles.New(env.InstallDeps().Home, worker.Dir(path), env.Getenv, nil)})
 		if err != nil {
 			return err
 		}
 		svc := workerServiceInstalled(ctx, env)
-		return out(map[string]any{"removed": res.Removed, "alreadyRemoved": res.AlreadyRemoved, "running": res.Running, "serviceInstalled": svc, "config": path}, func(w io.Writer) {
+		return out(map[string]any{"removed": res.Removed, "alreadyRemoved": res.AlreadyRemoved, "running": res.Running, "serviceInstalled": svc, "config": path, "kept": append([]string{}, res.Kept...)}, func(w io.Writer) {
 			name := env.CLIName()
 			switch {
 			case res.Removed:
@@ -190,6 +192,9 @@ func runWorker(ctx context.Context, env cli.Env, args []string) error {
 			default:
 				cli.Warn(w, "Deleted %s, but the server still lists machine %d", path, res.Config.MachineID)
 				cli.FixLine(w, fmt.Sprintf("remove machine %d in Machines on the server", res.Config.MachineID))
+			}
+			if len(res.Kept) > 0 {
+				cli.Warn(w, "Kept shared instructions files that changed: %s", strings.Join(res.Kept, ", "))
 			}
 			if res.Running {
 				cli.Warn(w, "A worker process still runs here; it stops at its next request (its token is revoked)")
@@ -363,10 +368,12 @@ func runWorkerRun(ctx context.Context, env cli.Env, cfgFlag string, managed, loc
 		opts.Busy = elevated.Busy
 		opts.ScopedHost = workerHost(profile, harnessEnv, tools, elevated, opts.ConfigPath, env.CLIName(), opts.Logger)
 		opts.Updater = workerUpdater(env, tools, opts.ConfigPath, managed)
-		opts.Skill = install.Skill(env.InstallDeps(), env.Executable, func(command string) bool {
+		onPath := func(command string) bool {
 			_, err := tools.LookPath(command)
 			return err == nil
-		})
+		}
+		opts.Skill = install.Skill(env.InstallDeps(), env.Executable, onPath)
+		opts.AgentFiles = agentfiles.New(env.InstallDeps().Home, worker.Dir(opts.ConfigPath), env.Getenv, onPath)
 		opts.Packages = (&packages.Machine{Packages: harnesses.Packages(), Tools: tools}).List
 		opts.CLIName = env.CLIName()
 		err = worker.Run(ctx, opts)

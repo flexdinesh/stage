@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/flexdinesh/stage/server/internal/agentfiles"
 	"github.com/flexdinesh/stage/server/internal/filelock"
 	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/flexdinesh/stage/server/internal/workerstate"
@@ -499,8 +500,22 @@ func TestUninstallKeepsData(t *testing.T) {
 	}
 	d := e.d
 	d.Version = "1.0.0"
+	// Shared instructions leave with Stage, and the person's own come back.
+	own := filepath.Join(d.Home, ".claude", "CLAUDE.md")
+	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, []byte("own"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agentfiles.New(d.Home, e.svc.dataDir, nil, nil).Use(agentfiles.Wanted{On: true, Text: "shared"}, "claude"); err != nil {
+		t.Fatal(err)
+	}
 	r := Uninstall(context.Background(), d)
 	mustOK(t, r)
+	if b, err := os.ReadFile(own); err != nil || string(b) != "own" {
+		t.Fatalf("own instructions: %q %v", b, err)
+	}
 	if !e.svc.uninstalled {
 		t.Fatal("service definition kept")
 	}

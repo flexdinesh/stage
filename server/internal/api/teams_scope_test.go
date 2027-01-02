@@ -429,6 +429,8 @@ func TestRouteTeamClassification(t *testing.T) {
 			"DELETE /api/machines/pairings/{id}", "GET /api/machines/enrollment-keys", "POST /api/machines/enrollment-keys",
 			"DELETE /api/machines/enrollment-keys/{id}", "GET /api/machines/{id}", "PATCH /api/machines/{id}", "DELETE /api/machines/{id}",
 			"POST /api/machines/{id}/ping", "POST /api/machines/{id}/update", "POST /api/machines/{id}/skill",
+			"GET /api/machines/{id}/instructions", "PATCH /api/machines/{id}/instructions", "POST /api/machines/{id}/instructions/use",
+			"GET /api/machines/{id}/instructions/files",
 			"GET /api/harnesses", "GET /api/harnesses/{kind}/status", "PUT /api/harnesses/{kind}/settings",
 			"POST /api/harnesses/{kind}/actions/{action}", "DELETE /api/harnesses/{kind}/connection",
 			"GET /api/machines/{id}/harnesses", "GET /api/machines/{id}/harnesses/{kind}/status",
@@ -471,6 +473,7 @@ func TestRouteTeamClassification(t *testing.T) {
 		"none": {
 			"/api/", "DELETE /api/account/agent-credential", "DELETE /api/admin/invitations/{id}", "GET /api/admin/accounts",
 			"GET /api/admin/invitations", "GET /api/admin/teams", "GET /api/agent-setup", "GET /api/me", "GET /api/teams",
+			"GET /api/instructions", "PUT /api/instructions",
 			"GET /api/desktop", "GET /api/desktop/opens/{code}", "POST /api/desktop/opens", "POST /api/desktop/opens/{code}",
 			"PATCH /api/account", "PATCH /api/admin/accounts/{id}/role", "POST /api/account/agent-credential",
 			"POST /api/account/password", "POST /api/admin/accounts/{id}/disable", "POST /api/admin/accounts/{id}/reset",

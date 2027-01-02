@@ -9,11 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/agenthome"
 )
 
 // Statuses of a State and a Place.
@@ -55,29 +55,21 @@ type Place struct {
 }
 
 // Problem is why Stage could not write a place, and the fix.
-type Problem struct {
-	Summary string `json:"summary"`
-	Message string `json:"message"`
-	// Command fixes it, when one command does.
-	Command string `json:"command,omitempty"`
-}
-
-// agent is a coding agent: on PATH as command, or with a home folder.
-type agent struct{ kind, command, home string }
+type Problem = agenthome.Problem
 
 // root is a folder of skills below the home directory. Claude Code reads only
 // its own; the other agents share ~/.agents/skills.
 type root struct {
 	key, dir string
-	agents   []agent
+	agents   []agenthome.Agent
 	// shared: agents Stage does not know read it too, so an existing folder
 	// is reason enough to install there.
 	shared bool
 }
 
 var roots = []root{
-	{key: "claude", dir: ".claude/skills", agents: []agent{{"claude", "claude", ".claude"}}},
-	{key: "agents", dir: ".agents/skills", agents: []agent{{"codex", "codex", ".codex"}, {"opencode", "opencode", ".config/opencode"}}, shared: true},
+	{key: "claude", dir: ".claude/skills", agents: []agenthome.Agent{agenthome.Claude}},
+	{key: "agents", dir: ".agents/skills", agents: []agenthome.Agent{agenthome.Codex, agenthome.OpenCode}, shared: true},
 }
 
 // Manager installs, updates and removes the skill on this machine.
@@ -234,17 +226,17 @@ func (m *Manager) each(run step) *State {
 		dir := filepath.Join(m.Home, r.dir, name)
 		p := Place{Dir: "~/" + r.dir + "/" + name, Agents: []string{}}
 		for _, a := range r.agents {
-			if m.Has != nil && m.Has(a.command) || isDir(filepath.Join(m.Home, a.home)) {
-				p.Agents = append(p.Agents, a.kind)
+			if a.Found(m.Home, nil, m.Has) {
+				p.Agents = append(p.Agents, a.Kind)
 			}
 		}
-		used := len(p.Agents) > 0 || r.shared && isDir(filepath.Join(m.Home, r.dir))
+		used := len(p.Agents) > 0 || r.shared && agenthome.IsDir(filepath.Join(m.Home, r.dir))
 		if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); !used && err != nil {
 			continue
 		}
 		status, next, err := run(r, dir, rec.Roots[r.key], used)
 		if err != nil {
-			p.Problem = m.problem(filepath.Join(m.Home, r.dir), err)
+			p.Problem = agenthome.Explain(m.Home, filepath.Join(m.Home, r.dir), "the skill", err)
 		}
 		if next == "" {
 			delete(rec.Roots, r.key)
@@ -260,9 +252,9 @@ func (m *Manager) each(run step) *State {
 			break
 		}
 	}
-	if after, err := json.Marshal(rec); err == nil && string(after) != string(before) && (len(rec.Roots) > 0 || exists(m.Record)) {
+	if after, err := json.Marshal(rec); err == nil && string(after) != string(before) && (len(rec.Roots) > 0 || agenthome.Exists(m.Record)) {
 		// Losing the record costs only a removal made by hand.
-		_ = writeFile(m.Record, string(after)+"\n", 0o600)
+		_ = agenthome.WriteFile(m.Record, string(after)+"\n", 0o600)
 	}
 	m.last.Store(st)
 	return st
@@ -275,7 +267,7 @@ func (m *Manager) sync(r root, dir, known string, _ bool) (string, string, error
 	case errors.Is(err, fs.ErrNotExist):
 		// The user deleted it: same as Remove. Without the folder around it
 		// the agent itself was set up again.
-		if known == recOff || known == recInstalled && isDir(filepath.Join(m.Home, r.dir)) {
+		if known == recOff || known == recInstalled && agenthome.IsDir(filepath.Join(m.Home, r.dir)) {
 			return StatusRemoved, recOff, nil
 		}
 	case err != nil:
@@ -285,7 +277,7 @@ func (m *Manager) sync(r root, dir, known string, _ bool) (string, string, error
 	case !Untouched(string(text)):
 		return StatusEdited, recInstalled, nil
 	}
-	if err := writeFile(path, File(m.CLI), 0o644); err != nil {
+	if err := agenthome.WriteFile(path, File(m.CLI), 0o644); err != nil {
 		return StatusFailed, known, err
 	}
 	return StatusCurrent, recInstalled, nil
@@ -296,7 +288,7 @@ func (m *Manager) install(_ root, dir, known string, _ bool) (string, string, er
 	if err := keepEdited(path); err != nil {
 		return StatusFailed, known, err
 	}
-	if err := writeFile(path, File(m.CLI), 0o644); err != nil {
+	if err := agenthome.WriteFile(path, File(m.CLI), 0o644); err != nil {
 		return StatusFailed, known, err
 	}
 	return StatusCurrent, recInstalled, nil
@@ -322,7 +314,7 @@ func keepEdited(path string) error {
 		return err
 	}
 	to := path + ".edited"
-	for n := 2; exists(to); n++ {
+	for n := 2; agenthome.Exists(to); n++ {
 		to = fmt.Sprintf("%s.edited-%d", path, n)
 	}
 	return os.Rename(path, to)
@@ -346,62 +338,4 @@ func drop(dir string) error {
 	}
 	_ = os.Remove(dir) // only when empty
 	return nil
-}
-
-// writeFile replaces path, through the links in it, in one step.
-func writeFile(path, text string, perm fs.FileMode) error {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".stage-*")
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	err = errors.Join(err, f.Chmod(perm), f.Close())
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
-}
-
-// problem explains err, met while writing below dir.
-func (m *Manager) problem(dir string, err error) *Problem {
-	at := strings.Replace(dir, m.Home, "~", 1)
-	p := &Problem{Summary: "can't write its folder", Message: fmt.Sprintf("Stage couldn't write to %s: %s", at, strings.ReplaceAll(err.Error(), m.Home, "~"))}
-	switch {
-	case errors.Is(err, fs.ErrPermission):
-		p.Summary = "no permission to write"
-		p.Message = fmt.Sprintf("Your user can't write to %s. Make it writable.", at)
-		if st, serr := os.Stat(dir); serr == nil {
-			if own, ok := st.Sys().(*syscall.Stat_t); ok && int(own.Uid) != os.Getuid() {
-				p.Message = fmt.Sprintf("Your user doesn't own %s. Take it back with:", at)
-				p.Command = `sudo chown -R "$(id -un)" ` + at
-			}
-		}
-	case errors.Is(err, syscall.EROFS):
-		p.Summary = "its folder is read-only"
-		p.Message = fmt.Sprintf("%s is read-only. If another tool manages it, add the skill there.", at)
-	case errors.Is(err, syscall.ENOSPC):
-		p.Summary = "the disk is full"
-		p.Message = "The disk is full. Free some space."
-	}
-	return p
-}
-
-func isDir(path string) bool {
-	st, err := os.Stat(path)
-	return err == nil && st.IsDir()
-}
-
-func exists(path string) bool {
-	_, err := os.Lstat(path)
-	return err == nil
 }

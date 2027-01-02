@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentfiles"
 	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
@@ -22,6 +23,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/install"
+	"github.com/flexdinesh/stage/server/internal/instructions"
 	"github.com/flexdinesh/stage/server/internal/jobs"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/machine/consumer"
@@ -50,6 +52,10 @@ type workRuntime struct {
 	registry *harness.Registry
 	skill    *agentskill.Manager // the Stage skill of this machine's agents
 	packages *packages.Machine   // what this machine offers to install
+	// agentFiles has this machine's shared instructions, and instructions
+	// brings them to every machine.
+	agentFiles   *agentfiles.Manager
+	instructions *instructions.Service
 
 	local    *localMachine
 	machines *machine.Set // local, plus one per joined worker
@@ -154,10 +160,12 @@ func composeRuntime(ctx context.Context, o Options, h *host, a *accessMode, stor
 	tools := &toolpath.Resolver{Getenv: cfg.Getenv}
 	rt.packages = &packages.Machine{Packages: harnesses.Packages(), Tools: tools}
 	exe, _ := os.Executable()
-	rt.skill = install.Skill(install.Deps{Platform: install.Platform{Home: home}, Identity: buildinfo.Identity}, exe, func(command string) bool {
+	onPath := func(command string) bool {
 		_, err := tools.LookPath(command)
 		return err == nil
-	})
+	}
+	rt.skill = install.Skill(install.Deps{Platform: install.Platform{Home: home}, Identity: buildinfo.Identity}, exe, onPath)
+	rt.agentFiles = agentfiles.New(home, cfg.DataDir, cfg.Getenv, onPath)
 	profile := o.Profile
 	if profile.Kind == "" {
 		profile.Kind = harness.ProfileServer
@@ -299,6 +307,7 @@ func (rt *workRuntime) serveWorkers(ctx context.Context, access *api.Access) {
 		},
 	})
 	rt.channels = channels
+	rt.instructions = instructions.New(store, channels, rt.agentFiles, logger)
 	api.RecordMachineHost(channels, store, func(err error) {
 		logger.Warn("machine os and form factor", "err", err)
 	})
@@ -388,6 +397,7 @@ func (rt *workRuntime) startWork(ctx context.Context, a *accessMode) {
 		agentSchedules := rt.newAgentScheduleRunner()
 		rt.loops.Go(func() { agentSchedules.Run(systemCtx) })
 		rt.loops.Go(func() { rt.moved.Run(systemCtx) })
+		rt.loops.Go(func() { rt.instructions.Watch(systemCtx, time.Minute) })
 		rt.loops.Go(func() { sweepStagedAttachments(systemCtx, rt.store, rt.logger) })
 	})
 }
