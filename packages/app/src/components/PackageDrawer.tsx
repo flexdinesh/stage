@@ -239,7 +239,7 @@ function SignIn({ machine: m, step, ask, command: c, answerable, actions }: { ma
           <div className="flex flex-wrap gap-2">{site}<CopyButton small={false} text={ask.link} label="Copy link" /></div>
           <PrivateInput input={input} label={`Code from ${step.host}`} />
           <div className="flex flex-wrap gap-2"><Button type="submit" busy={actions.busy || checking}>Finish sign-in</Button>{stop}</div>
-          <p role="status" className="text-small text-muted empty:hidden">{checking ? "Checking the code…" : sent && !actions.busy && c.state === "asking" ? "It asks for the code again. The last one may have been wrong or too old." : null}</p>
+          <p role="status" className="text-small text-muted empty:hidden">{checking ? "Checking the code…" : sent && !actions.busy && actions.error === null && c.state === "asking" ? "It asks for the code again. The last one may have been wrong or too old." : null}</p>
         </form>
       )}
       <p className="text-small text-muted">The sign-in stays on <MachineName name={m.label} look={m} className="align-bottom text-fg" />. Stage doesn’t keep it.</p>
