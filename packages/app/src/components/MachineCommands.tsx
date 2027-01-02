@@ -1,6 +1,6 @@
 // A machine's Commands tab and its setting (DESIGN.md "Elevated commands"): run one by hand, answer it, see the latest. For whoever
 // may use the machine; its owner also sees and stops everyone else's, and alone changes the setting. API: docs/reference/exec.md.
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { keys, useMachineCommands } from "../api/queries.ts";
 import type { ElevatedCommand, ElevatedPolicy, Machine, MachineCommands } from "../api/types.ts";
@@ -70,6 +70,13 @@ function StopCommand({ command: c }: { command: ElevatedCommand }) {
   );
 }
 
+/** Why nobody can run a command on the machine from this page, with the way out; null when they can. */
+export function commandsProblem(m: Machine, { support, answerable }: Pick<MachineCommands, "support" | "answerable">): ReactNode {
+  return m.elevated === "off" ? ownsMachine(m) ? <>Commands are off for this machine. <TextLink variant="rest" to={machinePath(m.id, "settings")}>Turn them on in Settings</TextLink></>
+    : "This machine’s owner turned commands off."
+    : !support.available ? support.reason : !answerable ? NOT_PRIVATE : null;
+}
+
 function RunCommand({ machine: m, data: { support, answerable } }: { machine: Machine; data: MachineCommands }) {
   const api = useApi();
   const { busy, error, send } = useSend();
@@ -77,9 +84,7 @@ function RunCommand({ machine: m, data: { support, answerable } }: { machine: Ma
   const [command, setCommand] = useState("");
   const [as, setAs] = useState<"root" | "user">("root");
   const root = as === "root" && support.root;
-  const problem = m.elevated === "off" ? ownsMachine(m) ? <>Commands are off for this machine. <TextLink to={machinePath(m.id, "settings")}>Turn them on in Settings</TextLink></>
-    : "This machine’s owner turned commands off."
-    : !support.available ? support.reason : !answerable ? NOT_PRIVATE : null;
+  const problem = commandsProblem(m, { support, answerable });
   async function run(e: FormEvent) {
     e.preventDefault();
     if (busy) return;

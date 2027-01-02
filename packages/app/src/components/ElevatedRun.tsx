@@ -44,17 +44,22 @@ export function useSend() {
 
 /** The panel of a command its server holds; `answerable`: this page's connection keeps a password private. */
 export function ElevatedRun({ command, machine, taskMachine, answerable }: { command: ElevatedCommand; machine: OnMachine; taskMachine?: string | undefined; answerable: boolean }) {
+  const actions = useElevatedActions(command.id);
+  const now = useNow(1000, commandOpen(command));
+  return <ElevatedRunPanel command={command} machine={machine} taskMachine={taskMachine} answerable={answerable} now={now} actions={actions} />;
+}
+
+/** What a person does with command `id`, sent to its server. */
+export function useElevatedActions(id: string): ElevatedActions {
   const api = useApi();
   const { busy, error, send } = useSend();
-  const now = useNow(1000, commandOpen(command));
-  const { id } = command;
-  return <ElevatedRunPanel command={command} machine={machine} taskMachine={taskMachine} answerable={answerable} now={now} actions={{
+  return {
     busy, error,
     onRun: (password) => void send(() => api.decideCommand(id, true, password)),
     onDeny: () => void send(() => api.decideCommand(id, false)),
     onReply: (text, hidden) => void send(() => api.replyCommand(id, text, hidden)),
     onStop: () => void send(() => api.stopCommand(id)),
-  }} />;
+  };
 }
 
 /** Where the command itself runs. */
@@ -73,32 +78,41 @@ export function ElevatedRunPanel({ command: c, machine, taskMachine, answerable,
 }) {
   const waits = commandWaits(c);
   const chip = commandChip(c);
-  const note = commandNote(c);
   return (
     <Panel title={c.state === "pending" ? "Approve command" : waits ? "Command is asking" : "Command"} tone={waits ? "need" : undefined} meta={commandMeta(c, now)}
       actions={waits ? undefined : c.state === "running" ? <Chip tone="run" dot live>running</Chip> : <Chip tone={chip.tone} dot>{chip.text}</Chip>}>
       <div className="flex min-w-0 flex-col gap-3">
         <Summary command={c} machine={machine} taskMachine={taskMachine} />
-        {c.state !== "pending" && c.output !== "" ? <Output text={c.output} /> : null}
-        {note === null ? null : <p className="text-small text-muted">{note}</p>}
-        {waits && !answerable ? (
+        {c.state !== "pending" ? <RunOutput command={c} answerable={answerable} actions={actions} /> : (
           <>
-            <Alert>{NOT_PRIVATE}</Alert>
-            {c.state === "pending" ? null : <div><Button variant="danger" busy={actions.busy} onClick={actions.onStop}>Stop command</Button></div>}
+            {answerable ? <Approve command={c} machine={machine} actions={actions} /> : <Alert>{NOT_PRIVATE}</Alert>}
+            <ErrorText error={actions.error} />
           </>
-        )
-          : c.state === "pending" ? <Approve command={c} machine={machine} actions={actions} />
-          : c.state === "asking" && c.prompt !== null ? <Reply key={c.prompt.text} prompt={c.prompt} agent={c.taskId !== null} actions={actions} />
-          : c.state === "running" ? <Running answerable={answerable} agent={c.taskId !== null} actions={actions} />
-          : c.state === "screen" ? (
-            <>
-              <p className="text-small">This command opened a full-screen menu, which Stage can’t show. Stop it and {c.taskId === null ? "run it" : "ask the agent to run it"} without the menu.</p>
-              <div><Button variant="danger" busy={actions.busy} onClick={actions.onStop}>Stop command</Button></div>
-            </>
-          ) : null}
-        <ErrorText error={actions.error} />
+        )}
       </div>
     </Panel>
+  );
+}
+
+/** An approved command: what it printed, then the one thing to do. */
+export function RunOutput({ command: c, answerable, actions }: { command: ElevatedCommand; answerable: boolean; actions: ElevatedActions }) {
+  const note = commandNote(c);
+  const stop = <div><Button variant="danger" busy={actions.busy} onClick={actions.onStop}>Stop command</Button></div>;
+  return (
+    <>
+      {c.output === "" ? null : <Output text={c.output} />}
+      {note === null ? null : <p className="text-small text-muted">{note}</p>}
+      {commandWaits(c) && !answerable ? <><Alert>{NOT_PRIVATE}</Alert>{stop}</>
+        : c.state === "asking" && c.prompt !== null ? <Reply key={c.prompt.text} prompt={c.prompt} agent={c.taskId !== null} actions={actions} />
+        : c.state === "running" ? <Running answerable={answerable} agent={c.taskId !== null} actions={actions} />
+        : c.state === "screen" ? (
+          <>
+            <p className="text-small">This command opened a full-screen menu, which Stage can’t show. Stop it and {c.taskId === null ? "run it" : "ask the agent to run it"} without the menu.</p>
+            {stop}
+          </>
+        ) : null}
+      <ErrorText error={actions.error} />
+    </>
   );
 }
 
@@ -122,7 +136,7 @@ function Summary({ command: c, machine, taskMachine }: { command: ElevatedComman
   );
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <><dt className="text-muted">{label}</dt><dd className="min-w-0 wrap-anywhere">{children}</dd></>;
 }
 
@@ -155,7 +169,7 @@ function Approve({ command: c, machine, actions }: { command: ElevatedCommand; m
 }
 
 /** What it printed, kept at the end while it grows, unless the reader scrolled up. */
-function Output({ text }: { text: string }) {
+export function Output({ text }: { text: string }) {
   const box = useRef<HTMLPreElement>(null);
   const atEnd = useRef(true);
   useEffect(() => {

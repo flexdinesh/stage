@@ -1,4 +1,4 @@
-// /machines/:id (DESIGN.md "Machines"): one machine, its Overview, Harnesses, Commands and Settings as tabs. A machine reached only
+// /machines/:id (DESIGN.md "Machines"): one machine, its Overview, Harnesses, Setup, Commands and Settings as tabs. A machine reached only
 // through connections shared with the viewer (Teams v1) has its overview alone.
 import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
@@ -10,6 +10,7 @@ import { MachineCommandsTab } from "../components/MachineCommands.tsx";
 import { MachineName } from "../components/MachineLabel.tsx";
 import { MachineOverview } from "../components/MachineOverview.tsx";
 import { MachineSettings } from "../components/MachineSettings.tsx";
+import { MachineSetupTab } from "../components/MachineSetup.tsx";
 import { MachineText } from "../components/MachineText.tsx";
 import { MachineSkeleton } from "../components/PageSkeletons.tsx";
 import { ShareDrawer, type ShareTarget } from "../components/Sharing.tsx";
@@ -55,7 +56,7 @@ function Page({ machine: m, machines, tab }: { machine: Machine; machines: reado
   const items: TabNavItem[] = [
     { to: machinePath(m.id), label: "Overview", end: true },
     { to: machinePath(m.id, "harnesses"), label: "Harnesses", ...(broken ? { marker: <><Marker tone="need" /><span className="sr-only">needs attention</span></> } : {}) },
-    ...(commands ? [{ to: machinePath(m.id, "commands"), label: "Commands" }] : []),
+    ...(commands ? [{ to: machinePath(m.id, "setup"), label: "Setup" }, { to: machinePath(m.id, "commands"), label: "Commands" }] : []),
     { to: machinePath(m.id, "settings"), label: "Settings" },
   ];
   const state = (
@@ -91,16 +92,17 @@ function Page({ machine: m, machines, tab }: { machine: Machine; machines: reado
         </>
       )}
       {alert === null ? null : <Alert tone={m.status === "needs_update" ? "bad" : "plain"} className="mb-3.5"><MachineText text={alert} machine={m.label} /></Alert>}
-      {(shared && tab !== "overview") || (tab === "commands" && !commands) ? <Navigate to={machinePath(m.id)} replace />
+      {(shared && tab !== "overview") || ((tab === "setup" || tab === "commands") && !commands) ? <Navigate to={machinePath(m.id)} replace />
         : tab === "overview" ? <MachineOverview machine={m} />
+        : tab === "setup" ? <MachineSetupTab machine={m} />
         : tab === "commands" ? <MachineCommandsTab machine={m} />
-        : <MachineScope machine={m}><Setup machine={m} machines={machines} tab={tab} /></MachineScope>}
+        : <MachineScope machine={m}><Connections machine={m} machines={machines} tab={tab} /></MachineScope>}
     </>
   );
 }
 
 /** Its harnesses, or its own settings; sharing (Teams v1, the owner in person) opens from both. */
-function Setup({ machine: m, machines, tab }: { machine: Machine; machines: readonly Machine[]; tab: "harnesses" | "settings" }) {
+function Connections({ machine: m, machines, tab }: { machine: Machine; machines: readonly Machine[]; tab: "harnesses" | "settings" }) {
   const connections = useMachineConnections(m, machines);
   const [manage, setManage] = useState<ManageTarget | null>(null);
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
