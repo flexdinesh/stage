@@ -1,7 +1,7 @@
 // Notes (ADR 0043): rows on the Notes and project pages, one note's text with tickable steps, its editor, and the open
 // steps on a task and the Dashboard.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Suspense, lazy, useCallback, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link, useBlocker, useNavigate } from "react-router";
 import { ApiError } from "../api/client.ts";
@@ -21,7 +21,7 @@ import { GroupPanel } from "./TaskGroups.tsx";
 import {
   Alert, Button, Checkbox, Chip, Combobox, ConfirmDialog, DisclosureButton, EmptyState, ErrorText, Field, FieldGroup, IconButton, Input, Menu, MenuItem, MenuSeparator, Panel,
   PhoneActionBar, PhoneMenuItem, PhonePageMenu, RelTime, RowList, Segmented, Skeleton, SkeletonBar, TextLink, Textarea, activeRowClass, copyStatusText, cx,
-  rowHoverClass, rowRuleClass, rowTargetClass, useCopy, useMenu, type ComboboxOption,
+  rowHoverClass, rowLiftClass, rowRuleClass, rowTargetClass, useCopy, useMenu, type ComboboxOption,
 } from "./ui.tsx";
 
 const markdown = () => import("./ReplyMarkdown.tsx");
@@ -443,8 +443,11 @@ function useNoteFolds(notes: readonly NoteSummary[]) {
 /** Steps added since the Dashboard's section was folded. */
 const NewSteps = ({ count }: { count: number }) => <span className="text-fg">{count} new</span>;
 
-/** A note that opens in place. Folded: its title, what is left and one line of `preview`. The body stays mounted, so a tick on its way survives a fold. */
-function NoteFold({ note, fresh = 0, open, onToggle, preview, children }: { note: NoteSummary; fresh?: number; open: boolean; onToggle: () => void; preview: ReactNode; children: ReactNode }) {
+/**
+ * A note that opens in place. Folded: its title, what is left (after `place`, where the row has room) and `preview` under
+ * it. The body stays mounted, so a tick on its way survives a fold.
+ */
+function NoteFold({ note, fresh = 0, open, onToggle, place = null, preview, children }: { note: NoteSummary; fresh?: number; open: boolean; onToggle: () => void; place?: ReactNode; preview: ReactNode; children: ReactNode }) {
   const bodyId = useId();
   return (
     <li className={rowRuleClass}>
@@ -461,9 +464,9 @@ function NoteFold({ note, fresh = 0, open, onToggle, preview, children }: { note
               <span className="min-w-0 wrap-anywhere">{note.title}</span>
             </DisclosureButton>
           </h3>
-          {noteProgress(note) === null ? null : <span className="flex h-lh shrink-0 items-center font-mono text-muted tabular"><span className="text-meta">{fresh === 0 ? null : <><NewSteps count={fresh} /> · </>}{noteProgress(note)}</span></span>}
+          {noteProgress(note) === null ? null : <span className="flex h-lh shrink-0 items-center font-mono text-muted tabular">{open || place === null ? null : <span className="text-meta whitespace-pre max-md:hidden">{place} · </span>}<span className="text-meta">{fresh === 0 ? null : <><NewSteps count={fresh} /> · </>}{noteProgress(note)}</span></span>}
         </div>
-        {open || preview === null ? null : <div className="flex min-w-0 items-baseline gap-1.5 pl-4.5 text-small text-muted">{preview}</div>}
+        {open || preview === null ? null : <div className="min-w-0 pl-4.5 text-small text-muted">{preview}</div>}
       </div>
       <div id={bodyId} hidden={!open} className="pr-3 pb-2.5 pl-7.5">
         {children}
@@ -475,7 +478,7 @@ function NoteFold({ note, fresh = 0, open, onToggle, preview, children }: { note
 
 /** The one line a folded note shows: its next step, or the start of its text. */
 function PreviewLine({ text, next = false }: { text: string; next?: boolean }) {
-  return <span className="min-w-0 truncate">{next ? "Next: " : null}<Suspense fallback={text}><InlineMarkdown text={text} links={false} /></Suspense></span>;
+  return <span className="block truncate">{next ? "Next: " : null}<Suspense fallback={text}><InlineMarkdown text={text} links={false} /></Suspense></span>;
 }
 
 /** A task's note; opened, it shows in full. */
@@ -503,24 +506,68 @@ export function TaskNotesPanel({ notes, action }: { notes: readonly NoteSummary[
 
 const stepKey = (note: NoteSummary, text: string) => `${note.id}:${text}`;
 
+/** How long a step ticked on a folded note stays before the next one takes its line. */
+const TICKED_MS = 3000;
+
+/**
+ * A folded note's step, ticked in place: the one just ticked while it lingers (its box, or Undo, unticks it), else the
+ * first open one. The last step of a note stays. Phone: Undo sits at the end of the `lineAbove` (the project's), so a
+ * tick never rewraps the step.
+ */
+function NextStep({ note, lineAbove, onTick }: { note: NoteSummary; lineAbove: boolean; onTick: (n: number, text: string, done: boolean) => void }) {
+  const [last, setLast] = useState<string | null>(null);
+  const open = note.items.find((it) => !it.done);
+  const step = note.items.find((it) => it.done && it.text === last) ?? open;
+  const moves = step?.done === true && open !== undefined;
+  useEffect(() => {
+    if (!moves) return;
+    const timer = setTimeout(() => setLast(null), TICKED_MS);
+    return () => clearTimeout(timer);
+  }, [moves]);
+  if (step === undefined) return null;
+  return (
+    // Phone: the label's ::after makes the line a 44px target without spacing the rows apart.
+    <label className={cx("inline-flex max-w-full cursor-pointer items-start gap-2 py-0.5 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2.5", lineAbove && step.done && "max-md:w-full", rowLiftClass)}>
+      <span className="flex h-lh shrink-0 items-center">
+        <Checkbox
+          checked={step.done}
+          onChange={(e) => {
+            setLast(e.target.checked ? step.text : null);
+            onTick(step.n, step.text, e.target.checked);
+          }}
+        />
+      </span>
+      <span className={cx("line-clamp-2 min-w-0 wrap-anywhere", step.done ? "text-muted" : "text-fg")}>
+        <Suspense fallback={step.text}><InlineMarkdown text={step.text} links={false} /></Suspense>
+      </span>
+      {step.done ? <span aria-hidden className={cx("shrink-0 font-medium text-fg underline underline-offset-2", lineAbove && "max-md:absolute max-md:right-0 max-md:bottom-full")}>Undo</span> : null}
+    </label>
+  );
+}
+
 function StepsRow({ note, fresh, open, onToggle, ticked, onTicked }: { note: NoteSummary; fresh: number; open: boolean; onToggle: () => void; ticked: ReadonlySet<string>; onTicked: (note: NoteSummary, text: string) => void }) {
   const tick = useTickNote(note.id);
   const steps = note.items.filter((it) => !it.done || ticked.has(stepKey(note, it.text)));
   const project = note.projectId === null || note.projectTitle === null ? null : [{ id: note.projectId, title: note.projectTitle }];
-  const step = nextStep(note);
+  const place = project === null ? null : <ProjectLabel projects={project} link={false} />;
+  const onTick = (n: number, text: string, done: boolean) => {
+    onTicked(note, text);
+    tick.mutate({ n, done, revision: note.revision });
+  };
   return (
     <NoteFold
       note={note}
       fresh={fresh}
       open={open}
       onToggle={onToggle}
-      preview={project === null && step === null ? null : (
+      place={place}
+      preview={
         <>
-          {project === null ? null : <span className="max-w-1/2 shrink-0 font-mono text-meta"><ProjectLabel projects={project} link={false} /></span>}
-          {project === null || step === null ? null : dot}
-          {step === null ? null : <PreviewLine next text={step} />}
+          {place === null ? null : <div className="font-mono text-meta md:hidden">{place}</div>}
+          <NextStep note={note} lineAbove={place !== null} onTick={onTick} />
+          <TickError error={tick.error} />
         </>
-      )}
+      }
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-meta text-muted">
         {project === null ? null : <span className="min-w-0"><ProjectLabel projects={project} /></span>}
@@ -533,10 +580,7 @@ function StepsRow({ note, fresh, open, onToggle, ticked, onTicked }: { note: Not
               <Checkbox
                 className="mt-0.5"
                 checked={it.done}
-                onChange={(e) => {
-                  onTicked(note, it.text);
-                  tick.mutate({ n: it.n, done: e.target.checked, revision: note.revision });
-                }}
+                onChange={(e) => onTick(it.n, it.text, e.target.checked)}
               />
               <span className={cx("min-w-0 text-small wrap-anywhere", it.done && "text-muted")}>
                 <Suspense fallback={it.text}><InlineMarkdown text={it.text} /></Suspense>
@@ -566,11 +610,16 @@ export function StepsForYou({ notes, all }: { notes: readonly NoteSummary[]; all
   const finished = kept.filter((k) => !notes.some((n) => n.id === k.id));
   const latest = notes.filter((n) => kept.some((k) => k.id === n.id));
   if (latest.some((n) => kept.find((k) => k.id === n.id) !== n)) setKept(kept.map((k) => latest.find((n) => n.id === k.id) ?? k));
-  const shown = [...notes, ...finished];
+  // The list comes newest change first, and a tick is a change: rows hold their place, so the next tick lands where it was aimed.
+  const [order, setOrder] = useState<readonly number[]>([]);
+  const listed = [...notes, ...finished];
+  const added = listed.filter((n) => !order.includes(n.id));
+  if (added.length > 0) setOrder([...order, ...added.map((n) => n.id)]);
+  const shown = [...listed.filter((n) => order.includes(n.id)).toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), ...added];
   const folds = useNoteFolds(shown);
   if (shown.length === 0) return null;
   const left = notes.reduce((sum, n) => sum + n.unticked, 0);
-  const added = shown.reduce((sum, n) => sum + newSteps(fold, n), 0);
+  const gained = shown.reduce((sum, n) => sum + newSteps(fold, n), 0);
   const toggle = () => {
     const next = toggleStepsFold(fold, all);
     setFold(next);
@@ -580,12 +629,11 @@ export function StepsForYou({ notes, all }: { notes: readonly NoteSummary[]; all
   return (
     <GroupPanel
       info={STEPS_GROUP}
-      count={shown.length}
-      meta={<>{left} {left === 1 ? "step" : "steps"}{fold.folded && added > 0 ? <> · <NewSteps count={added} /></> : null}</>}
+      count={left}
+      unit={left === 1 ? "step" : "steps"}
+      meta={fold.folded && gained > 0 ? <NewSteps count={gained} /> : undefined}
       collapsed={fold.folded}
       onToggle={toggle}
-      // Phone: the button's padding hangs in the margin, so its label ends where the rows do and the bar fits one line.
-      actions={folds.foldAll === null ? undefined : <div className="max-md:-mr-2.5">{folds.foldAll}</div>}
     >
       <RowList label="Steps for you">
         {shown.map((n) => (

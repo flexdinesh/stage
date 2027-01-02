@@ -116,6 +116,7 @@ export function useGroupFold(storageKey: string) {
 export function GroupPanel({
   info: g,
   count,
+  unit,
   meta,
   collapsed = false,
   onToggle,
@@ -124,6 +125,8 @@ export function GroupPanel({
 }: {
   info: Pick<GroupMeta, "title" | "tone" | "live" | "halted" | "waits">;
   count: number;
+  /** What the count counts, when it is not the rows ("steps"). */
+  unit?: string;
   /** Extra mono meta after the count. */
   meta?: ReactNode;
   collapsed?: boolean;
@@ -160,6 +163,7 @@ export function GroupPanel({
       meta={
         <span className="tabular">
           {count}
+          {unit === undefined ? null : ` ${unit}`}
           {meta === undefined ? null : <> · {meta}</>}
         </span>
       }
