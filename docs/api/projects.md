@@ -160,10 +160,10 @@ truncated}`: folders only, sorted by name ignoring case, at most 500
 reads only and is `Cache-Control: private, no-store`.
 
 Only people may browse: the personal operator and
-active shared members and admins. Agent credentials, MCP tool calls,
-private agent sockets and worker agent gateways receive 403
-`principal_forbidden` ("Browse folders from the Stage app. Agents type
-paths."). There is no MCP or CLI equivalent.
+active shared members and admins. Agent credentials, MCP tool calls and
+private agent sockets receive 403 `principal_forbidden` ("Browse folders
+from the Stage app. Agents type paths."), worker agent gateways 403
+`gateway_forbidden`. There is no MCP or CLI equivalent.
 
 400 means invalid input or the harness refused the folder (missing, a
 file, unreadable), in the harness's words. 409 `operation_unavailable`

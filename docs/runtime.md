@@ -1163,11 +1163,13 @@ so `stage`, `stage mcp` and HTTP MCP clients there can report work. Code:
   `source_machine_id` ([architecture.md](architecture.md#users)). The outer
   request already passed `guard.Policy`; the MCP SDK's loopback Host check
   is skipped for it (a proxy on the same host forwards the public Host).
-  Machine management and harness setup changes through either
-  `/api/harnesses/...` or `/api/machines/{id}/harnesses/...` are 403
-  `gateway_forbidden`. Raw workspace inventory, discovery review,
-  resolution and sync also require the human surface. An agent can read
-  the scoped destination summary through the gateway.
+  In both access modes it admits only routes registered for agents
+  (`routeScope` in `server/internal/api/access.go`). Human, admin and
+  unclassified routes are 403 `gateway_forbidden`, so a new route is refused
+  until it is registered as an agent route. Exceptions (`gatewayAdmits`):
+  `GET /api/health` and `GET /api/auth/status` pass, because the CLI reads
+  them, and `POST /api/project-groups/membership` is refused although it is
+  an agent route.
   The gateway also forbids pushing observations
   (`POST /api/connections/{id}/observations`) for another machine's
   connection; `/api/worker/*`
@@ -1183,7 +1185,7 @@ so `stage`, `stage mcp` and HTTP MCP clients there can report work. Code:
   ([ADR 0028](adr/0028-agent-surface.md)).
 - **Trust.** A machine token grants agent-level API access through the
   gateway. Without a proxy this matches direct access; behind one it is the
-  only way past user auth, which is why machine management is refused.
+  only way past user auth, which is why every person-only route is refused.
   Removing the machine revokes it at once.
 
 ## Remote main server and workers

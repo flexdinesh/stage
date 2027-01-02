@@ -209,23 +209,23 @@ func TestSharedBrowseDirectoriesThroughWorker(t *testing.T) {
 	}
 	calls := worker.calls.Load()
 
-	deny := func(h http.Handler, path string, headers map[string]string) {
+	deny := func(h http.Handler, path string, headers map[string]string, code string) {
 		t.Helper()
 		var got errOut
-		if w := raw(t, h, http.MethodGet, path, headers, nil, &got); w.Code != http.StatusForbidden || got.Code != "principal_forbidden" {
+		if w := raw(t, h, http.MethodGet, path, headers, nil, &got); w.Code != http.StatusForbidden || got.Code != code {
 			t.Fatalf("GET %s %v: %d %+v", path, headers, w.Code, got)
 		}
 	}
-	deny(shared, p, map[string]string{"Authorization": agent})
+	deny(shared, p, map[string]string{"Authorization": agent}, "principal_forbidden")
 	headers := workerHeaders(grant.Token)
 	headers[workerchan.PrivateGatewayHeader] = workerchan.PrivateGatewayProof(grant.Token)
-	deny(shared, api.GatewayPrefix+p, headers)
+	deny(shared, api.GatewayPrefix+p, headers, "gateway_forbidden")
 	localAgent := access.LocalAgent(e.h)
 	deny(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Host = "stage"
 		ctx := context.WithValue(r.Context(), http.LocalAddrContextKey, &net.UnixAddr{Name: "stage.sock", Net: "unix"})
 		localAgent.ServeHTTP(w, r.WithContext(ctx))
-	}), p, nil)
+	}), p, nil, "principal_forbidden")
 	if worker.calls.Load() != calls {
 		t.Fatal("a denied request reached the worker")
 	}

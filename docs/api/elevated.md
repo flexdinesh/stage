@@ -50,7 +50,8 @@ message, within seconds and for up to 6 hours, if the run is still current.
 
 ## Person routes
 
-Refused for agents, tokens and worker gateways (403 `principal_forbidden`).
+Refused for agents and tokens (403 `principal_forbidden`) and worker gateways
+(403 `gateway_forbidden`).
 Decisions, replies and runs also need a page that keeps a password private
 (403 `elevated_insecure`): the signed-in browser on a shared server, else
 Stage's own page over HTTPS, on the computer it runs on, or in the desktop app.

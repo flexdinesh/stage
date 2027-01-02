@@ -79,8 +79,8 @@ every default team member keeps prior access until the owner revokes it.
 Sharing routes take the team from the verified request scope
 (`Stage-Team-Id`, [team selection](access.md#team-selection)). Any team member may
 call them: a registration of another team is `404`. They admit only
-people, the owner in person; an agent credential or a worker gateway gets
-`403 principal_forbidden`.
+people, the owner in person; an agent credential gets
+`403 principal_forbidden`, a worker gateway `403 gateway_forbidden`.
 
 | Request | Result |
 | --- | --- |

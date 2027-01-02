@@ -47,9 +47,10 @@ The app answers and sends on the current Session tab and can also answer from ne
 activity and the queue (`list_requests`, `get_session_activity`,
 `queued_messages`; CLI `task requests|activity|queue`), their own task
 included. Answers, messages and queue writes are human routes that also
-refuse agent principals in personal mode (a worker's agent gateway, the
-shared agent socket, and requests the CLI or MCP mark with
-`Stage-Tool-Transport: mcp`): 403 `{"code": "principal_forbidden"}`. The
+refuse agent principals in personal mode (the shared agent socket, and
+requests the CLI or MCP mark with `Stage-Tool-Transport: mcp`): 403
+`{"code": "principal_forbidden"}`. A worker's agent gateway answers 403
+`gateway_forbidden`. The
 journal event records the target task in `cause.taskId` (`cause.kind`
 `session_message`, `session_request` or `session_queue`) and no caller
 session.

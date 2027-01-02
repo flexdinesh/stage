@@ -15,52 +15,26 @@ import (
 // <GatewayPrefix>/mcp (docs/runtime.md "Agent gateway").
 const GatewayPrefix = workerchan.GatewayPath
 
-// gatewayForbidden are the routes a machine token never reaches through
-// the gateway: machine management (a token that could mint pairing codes
-// could outlive its own revocation) and changes to a machine's harness
-// setup (pairing and credentials belong to the user), and human workspace
-// inventory. Reading setup status and destination summaries stays allowed.
-var gatewayForbidden = func() *http.ServeMux {
-	m := http.NewServeMux()
-	for _, p := range []string{
-		"GET " + secretPath + "/vault",
-		"POST " + secretPath + "/vault",
-		"GET " + secretPath + "/reviews",
-		"POST " + secretPath + "/{ref}/decision",
-		"POST /api/elevated/{id}/decision",
-		"POST /api/elevated/{id}/reply",
-		"POST /api/elevated/{id}/stop",
-		"GET /api/tasks/{id}/elevated",
-		"GET /api/machines/{id}/elevated",
-		"POST /api/machines/{id}/elevated",
-		"POST /api/machines/pairings",
-		"DELETE /api/machines/pairings/{id}",
-		"GET /api/machines/enrollment-keys",
-		"POST /api/machines/enrollment-keys",
-		"DELETE /api/machines/enrollment-keys/{id}",
-		"PATCH /api/machines/{id}",
-		"DELETE /api/machines/{id}",
-		"POST /api/machines/{id}/ping",
-		"POST /api/machines/{id}/update",
-		"POST /api/machines/{id}/skill",
-		"PUT /api/machines/{id}/harnesses/{kind}/settings",
-		"POST /api/machines/{id}/harnesses/{kind}/actions/{action}",
-		"DELETE /api/machines/{id}/harnesses/{kind}/connection",
-		"PUT /api/harnesses/{kind}/settings",
-		"POST /api/harnesses/{kind}/actions/{action}",
-		"DELETE /api/harnesses/{kind}/connection",
-		"GET /api/connections/{connectionId}/workspaces",
-		"POST /api/connections/{connectionId}/workspaces/decline",
-		"POST /api/connections/{connectionId}/workspaces/undecline",
-		"POST /api/connections/{connectionId}/resolve",
-		"GET /api/workspaces/review",
-		"POST /api/project-groups/membership",
-		"POST /api/sync",
-	} {
-		m.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
+// gatewayAdmits reports whether a machine token may reach the /api route
+// that serves r: only routes registered for agents. Human, passive, admin
+// and unclassified routes are refused, so a new route is closed to workers
+// until it is registered as an agent route. The cases are the exceptions.
+func (s *server) gatewayAdmits(r *http.Request) bool {
+	_, pattern := s.mux.Handler(r)
+	switch pattern {
+	case "GET /api/health", "GET /api/auth/status":
+		// Public status outside the audience policy: the CLI on a worker
+		// reads both to check the server and its access mode.
+		return true
+	case "/api/":
+		// Unknown paths and methods keep their own answer.
+		return true
+	case "POST /api/project-groups/membership":
+		// An agent route everywhere else, never for a machine token.
+		return false
 	}
-	return m
-}()
+	return s.routes[pattern].audience == agentRoute
+}
 
 // workerGateway is <GatewayPrefix>/{rest...}: serves a request a worker's
 // agent gateway forwarded, as the same request on this server's /api or
@@ -121,7 +95,7 @@ func (s *server) workerGateway(w http.ResponseWriter, r *http.Request) error {
 	case strings.HasPrefix(rest, WorkerPrefix) || !strings.HasPrefix(rest, "/api/"):
 		writeError(w, http.StatusNotFound, "not found")
 	default:
-		if _, pattern := gatewayForbidden.Handler(inner); pattern != "" {
+		if !s.gatewayAdmits(inner) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "This operation requires the Stage UI or a human CLI session on the main server.", "code": "gateway_forbidden"})
 			return nil
 		}

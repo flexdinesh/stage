@@ -1,12 +1,16 @@
 package api_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
@@ -180,6 +184,64 @@ func TestWorkerGatewayScope(t *testing.T) {
 	out = errOut{}
 	if rec := e.gw(j.Token, "GET", "/api/tasks", nil, &out); rec.Code != 401 || out.Code != "machine_token_invalid" {
 		t.Fatalf("removed: %d %+v", rec.Code, out)
+	}
+}
+
+// Every registered route, as a worker reaches it: only agent routes get
+// through, so a new person-only route is refused without a list to edit.
+func TestWorkerGatewayAdmitsOnlyAgentRoutes(t *testing.T) {
+	var routes map[string]string
+	e := newEnv(t, withPublicURL, func(d *api.Deps) { routes = api.RouteTeams(*d) })
+	j := e.join("laptop")
+	values := strings.NewReplacer("{scope}", "pairings", "{kind}", "t3", "{action}", "pair",
+		"{connectionId}", fmt.Sprint(e.workerConnection(j.MachineID)))
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	admitted := 0
+	for pattern, class := range routes {
+		method, path, ok := strings.Cut(pattern, " ")
+		if !ok {
+			continue // the /api/ fallback, below
+		}
+		path = param.ReplaceAllString(values.Replace(path), "1")
+		want := strings.HasPrefix(class, "agent/") && pattern != "POST /api/project-groups/membership"
+		var out errOut
+		// A stream that got through ends at the deadline.
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		req := httptest.NewRequestWithContext(ctx, method, api.GatewayPrefix+path, strings.NewReader("{}"))
+		for k, v := range workerHeaders(j.Token) {
+			req.Header.Set(k, v)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		cancel()
+		_ = json.Unmarshal(rec.Body.Bytes(), &out) // some agent routes answer no object
+		refused := rec.Code == 403 && out.Code == "gateway_forbidden"
+		if refused == want {
+			t.Errorf("%s (%s): %d %s", pattern, class, rec.Code, rec.Body)
+		}
+		if want {
+			admitted++
+		}
+	}
+	if admitted == 0 || admitted == len(routes) {
+		t.Fatalf("%d of %d routes admitted", admitted, len(routes))
+	}
+	// Outside the audience policy: the status reads a worker's CLI makes,
+	// unknown paths and wrong methods.
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/health", 200},
+		{"GET", "/api/auth/status", 200},
+		{"GET", "/api/nope", 404},
+		{"PUT", "/api/preferences/notifications/nope", 404},
+		{"DELETE", "/api/preferences/default-connection", 404},
+	} {
+		if rec := e.gw(j.Token, c.method, c.path, nil, nil); rec.Code != c.want {
+			t.Errorf("%s %s: %d %s, want %d", c.method, c.path, rec.Code, rec.Body, c.want)
+		}
 	}
 }
 
