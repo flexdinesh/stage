@@ -1,6 +1,6 @@
 # ADR 0050: Commands on other machines, and without a person waiting
 
-Status: proposed (2027-01-02). Nothing here is built. Extends
+Status: stage 1 accepted (2027-01-02), stages 2 and 3 proposed. Extends
 [ADR 0048](0048-elevated-commands.md); the capability is `exec`
 ([ADR 0049](0049-capability-modules.md)).
 
@@ -23,16 +23,27 @@ The rules of ADR 0048 stay in every stage:
 
 `stage exec run --machine ID [--root] -- COMMAND`, `exec_run {machineId}`.
 
-- **The machine's owner approves**, not the run's owner. The prompt leads with
-  the machine's name and the user it runs as, then the command, the asking task
-  and its owner.
-- **Who may ask:** by default only tasks of the machine's owner. The owner can
-  let their team's tasks ask, per machine. `off` refuses everything, as now.
-- **The output goes to the asking agent,** so it can leave the machine. The
-  approval says so when the task belongs to someone else.
+- **Whoever may use the machine may run commands on it**: its owner, and the
+  people and teams its owner shared the machine with (a machine grant,
+  [ADR 0033](0033-teams-v1.md)). A machine starts private to its owner. A grant
+  on one connection is not enough. There is no second permission to manage.
+- **The person whose run asked approves**, as today, and needs that access when
+  they approve and at every reply. The prompt leads with the machine's name and
+  the user the command runs as.
+- **The same rule holds everywhere**: on the run's own machine, on another one,
+  and for a command typed on a machine's page. ADR 0048 allowed only the owner.
+- **What that gives a grantee:** as the user, nothing new, since a task they start
+  there can already run anything as that user. As root, they need that user's
+  password.
+- **The owner keeps control:** they see and can stop every command on their
+  machine, and `off` refuses everyone. Others see only their own commands.
+- **Losing access ends it.** A waiting request expires and a running command is
+  stopped, as when its run is over.
+- **The output goes to the asking agent,** so it can leave the machine.
 - `dir` is a path on that machine, its user's home by default. Nothing is copied
   between machines.
-- The command still ends with the run that asked for it.
+- The command still ends with the run that asked for it, and a run still has one
+  open command.
 
 ## Stage 2: one approval, several machines
 
@@ -51,7 +62,7 @@ The rules of ADR 0048 stay in every stage:
 - **Passwords:** one field per machine. "Same password for all" is a choice the
   person makes in the browser. Either way each is sealed to its own machine's
   run.
-- **Owners:** every machine's owner approves their own machines.
+- **Access:** the person approving needs access to every machine named.
 - **Expiry:** an approved machine that is offline runs when it returns, within 24
   hours of the request if the command needs no root. A root run needs the machine
   online at approval: Stage has no password to keep for later.
