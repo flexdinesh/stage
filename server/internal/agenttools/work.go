@@ -4,38 +4,18 @@ import (
 	"context"
 
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Reopening work and reading sessions. Agents finish work with report_task
-// (ADR 0016); only a person answers, messages or reorders a session
+// Reading sessions. Only a person answers, messages or reorders a session
 // (ADR 0021).
 
-// addWorkTools registers reopen and the session read tools.
+// addWorkTools registers the session read tools.
 func addWorkTools(s *mcp.Server, o *Ops, ro *mcp.ToolAnnotations) {
-	add(s, o, "reopen_task", "Reopen a completed task, your own included: its accepted result stays in history and unclaimed dependents wait for acceptance again. requestId is an idempotency key.", nil, o.ReopenTask)
 	add(s, o, "list_requests", "List what a task's session waits on: approvals, questions and input requests, with their options. The user answers them in Stage or the harness.", ro, o.ListRequests)
 	add(s, o, "get_session_activity", "Read bounded recent activity, plan and changed files for a task's current session or recorded attempt, including your own task. Requires the session connection's activity operation.", ro, o.GetSessionActivity)
 	add(s, o, "queued_messages", "List the messages in a task's current session's native queue, including your own task. Requires the session connection's queueManage operation.", ro, o.QueuedMessages)
-}
-
-// ReopenTaskArgs is reopen_task.
-type ReopenTaskArgs struct {
-	CallerArgs
-	TaskID int64 `json:"taskId" jsonschema:"task to reopen"`
-	// Revision guards a reopen; omitted, Stage reopens the current result.
-	Revision  int64  `json:"revision,omitempty" jsonschema:"acceptanceRevision from task_show to refuse the reopen if the task's acceptance changed since; omit to reopen the current result"`
-	RequestID string `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
-}
-
-func (o *Ops) ReopenTask(ctx context.Context, a ReopenTaskArgs) (contract.AcceptanceResult, error) {
-	c, err := o.caller(ctx, a.CallerArgs)
-	if err != nil {
-		return contract.AcceptanceResult{}, err
-	}
-	return o.Client.ReopenTask(ctx, a.TaskID, contract.AcceptanceRequest{RequestID: a.RequestID, Revision: a.Revision}, c.Session)
 }
 
 // RequestsOut is list_requests.

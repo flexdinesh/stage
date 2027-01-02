@@ -193,7 +193,7 @@ func (s *Store) CloseTask(ctx context.Context, id int64, in CloseRequest) (Close
 		case t.State.Active():
 			return Conflict("#%d is %s: stop it first", id, strings.ReplaceAll(string(t.State), "_", " "))
 		case t.AgentRun != nil && t.AgentRun.Active:
-			return Conflict("Task #%d is claimed. Report it closed (report_task {state: \"closed\"}) or release it first.", id)
+			return Conflict("Task #%d is claimed. Report it closed (task_report {state: \"closed\"}) or release it first.", id)
 		}
 		if by == ByAgent && t.EffectiveReview == ReviewRequired {
 			res.Held = true

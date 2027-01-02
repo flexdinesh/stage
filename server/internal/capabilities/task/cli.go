@@ -8,7 +8,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 )
 
-const help = `stage task: saved work
+const help = `stage task: saved work and its report
 
 A task is a saved prompt. Stage launches it into a new harness session, or an
 agent claims it, works it and reports it.
@@ -32,10 +32,45 @@ Plan:
   stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
   stage task duplicate ID             copy it to a new backlog task
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
+  stage task close ID --reason TEXT|- [reporter] [--request-id KEY]
+                                      the work will not be done (dependents stay blocked; a person's
+                                      review holds an agent's close)
   stage task delete ID                only a task with no recorded work
   stage task attachment delete ID     delete a staged upload or a backlog task's image
 
-Claims, reports, runs and session reads (claim, complete, start, wait, requests): stage help.
+Work a task yourself:
+  stage task next [--project P | --all] [--tree ID] [--limit N]
+                                      the work you may take, oldest ready first: backlog tasks run by
+                                      agent whose needs are completed, unclaimed (default: your
+                                      session's project)
+  stage task claim next [--shared] [reporter] [--project P | --all] [--tree ID]
+                                      claim the next ready task in one atomic step and print its brief
+  stage task claim ID [--shared] [reporter]
+                                      Stage marks it running, launches nothing and prints its brief
+                                      (prompt, accepted needs, how to report). The claim is exclusive
+                                      to your session (--shared lets other sessions claim it)
+  stage task attach ID [reporter]     list yourself (a subagent or another session) on a claimed task
+  stage task details ID [--pr URL [--pr-state S]]... [--branch B] [--commit SHA] [--worktree W]
+                        [--link LABEL=URL]... [--replace]
+                                      record where the work lives, at any time, finished tasks included:
+                                      pull requests (S: draft, open, merged or closed), branch, commit,
+                                      worktree and links, added to the recorded ones (--replace: only the
+                                      given ones; an empty value clears a field); no flag prints them
+  stage task complete ID --summary TEXT|- | --summary-file F [details] [reporter] [--no-complete]
+                         [--request-id KEY]
+                                      report it completed, your own included (claimed, running, done for
+                                      review or ended); --no-complete leaves it for review
+  stage task fail ID --reason TEXT|- [details] [reporter] [--request-id KEY]
+                                      report a claimed, running or done task failed
+  stage task report ID --state completed|closed|failed ...
+                                      the same report by state: --summary for completed and closed,
+                                      --reason for failed
+  stage task release ID               hand a claimed task back unfinished (back to backlog)
+  stage task reopen ID [--revision N] [--request-id KEY]
+                                      reopen a completed or closed task, your own included
+
+Runs and session reads (start, pause, resume, stop, discard-run, wait, requests, activity, queue):
+stage help.
 
 Under task, on their own help: journal (stage journal --help), ask (stage ask --help),
 request-secret, run-with-secret and secret-status (stage secret --help).
@@ -46,13 +81,16 @@ config: [--prompt TEXT|- | --prompt-file PATH] [--image PATH]... [--project P]
         --workspace-id "" clears the workspace. [--execution-config JSON] harness models shows
         the choices, launch options such as a worktree, its base ref or branch included; null
         clears it on edit. edit also takes --title.
+details: [--pr URL [--pr-state S]] [--branch B] [--commit SHA] [--worktree W] [--link LABEL=URL]...,
+        recorded as task details does.
 reporter: [--as LABEL] [--harness NAME] [--session-url URL], who you are, shown on the task (your
         harness's name and session id when omitted and it has no Stage connection).
 Needs: joining a tree without --needs makes a parallel root; --needs ID runs it after that task
        (joining its tree). A tree member follows its tree (tree edit --run-by); --run-by is for a
        standalone task.
-create takes --caller-connection ID --caller-session ID.
-ls, get, add, new, update, dup and rm are list, show, create, edit, duplicate and delete.
+create, next, claims and reports take --caller-connection ID --caller-session ID.
+ls, get, add, new, update, dup and rm are list, show, create, edit, duplicate and delete;
+stage next is stage task next, with --claim stage task claim next.
 Without a verb: list. Global flags (--url, --json, --human, --team): stage help.
 `
 
@@ -67,7 +105,7 @@ type command struct {
 func run(ctx context.Context, cli capability.CLI, args []string) error {
 	v, rest := capability.Verb(args, "list")
 	name := "task " + v
-	if sub, more := capability.Verb(rest, ""); v == "attachment" {
+	if sub, more := capability.Verb(rest, ""); v == "attachment" || v == "claim" && sub == "next" {
 		if sub != "" {
 			name += " " + sub
 		}
@@ -87,17 +125,39 @@ func run(ctx context.Context, cli capability.CLI, args []string) error {
 		return c.needs(ctx)
 	case "task archive":
 		return c.archive(ctx)
+	case "task close":
+		return c.close(ctx)
 	case "task delete", "task rm":
 		return c.delete(ctx)
 	case "task attachment delete", "task attachment rm":
 		return c.deleteAttachment(ctx)
 	case "task duplicate", "task dup":
 		return c.onTask(ctx, Duplicate)
+	case "task next":
+		return c.next(ctx, false)
+	case "task claim next":
+		return c.next(ctx, true)
+	case "task claim":
+		return c.claim(ctx)
+	case "task attach":
+		return c.attach(ctx)
+	case "task details":
+		return c.details(ctx)
+	case "task complete", "task fail", "task report":
+		return c.report(ctx)
+	case "task release":
+		return c.release(ctx)
+	case "task reopen":
+		return c.reopen(ctx)
 	case "task attachment":
 		if _, err := c.Parse(rest); err != nil {
 			return err
 		}
 		return capability.Usagef("task attachment: want delete")
+	case "task preview", "task done":
+		return capability.Usagef("task %s was removed: report your work with `task complete ID --summary TEXT`, which completes it; people complete tasks in the app", v)
+	case "task respond", "task send":
+		return capability.Usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
 	}
 	return capability.Missingf("%s: unknown", name)
 }

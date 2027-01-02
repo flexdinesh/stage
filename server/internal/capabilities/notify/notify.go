@@ -18,7 +18,7 @@ var Capability = capability.Capability{
 	Operations: []capability.Operation{{
 		Verb: "user", Effect: capability.Write, Runner: true,
 		Route: "POST /api/tasks/{id}/notify", Handler: capability.Handle(User),
-		Description: "Tell the user one thing worth knowing now, from the session working on a task: a notification on their devices, and you do not wait. Optional and rare: only what they asked to be told or would want to be interrupted for. Need a reply? ask_user. Progress goes in the journal (journal_add), and finishing (report_task) already notifies. The task does not change. Plain text, at most 500 characters, never a secret; 3 per task in 10 minutes, 20 in a day.",
+		Description: "Tell the user one thing worth knowing now, from the session working on a task: a notification on their devices, and you do not wait. Optional and rare: only what they asked to be told or would want to be interrupted for. Need a reply? ask_user. Progress goes in the journal (journal_add), and finishing (task_report) already notifies. The task does not change. Plain text, at most 500 characters, never a secret; 3 per task in 10 minutes, 20 in a day.",
 	}},
 }
 

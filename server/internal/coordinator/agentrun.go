@@ -35,11 +35,11 @@ func (s *Service) ClaimTask(ctx context.Context, id int64, opts db.ClaimOptions)
 	return r.Task, brief, r.Created, err
 }
 
-// claimNextRounds bounds claim_next's relisting when every candidate was
+// claimNextRounds bounds task_claim_next's relisting when every candidate was
 // taken by another caller between the list and the claim.
 const claimNextRounds = 3
 
-// claimNextBatch is how many ready tasks claim_next tries per round.
+// claimNextBatch is how many ready tasks task_claim_next tries per round.
 const claimNextBatch = 25
 
 // ClaimNext claims the first ready task in f's scope (oldest ready first)
@@ -79,7 +79,7 @@ func (s *Service) claimNext(ctx context.Context, id int64, opts db.ClaimOptions)
 	return r, err
 }
 
-// skipNext: claim_next's candidate went to another caller or changed since
+// skipNext: task_claim_next's candidate went to another caller or changed since
 // it was listed (claimed, blocked, its tree closed or switched).
 func skipNext(err error) bool {
 	var conflict *db.ConflictError
@@ -197,12 +197,12 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 - `+contract.QuestionGuidance+`
 - Ask the user: ask_user {taskId: %[1]d, question, options?, requestId}, then ask_wait {taskId: %[1]d, questionId: <question.id>} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. One question at a time. No such tools (an older CLI)? report_task {state: "needs_input"} with the same fields, then wait_task {id: %[1]d, question: <question.id>}.
 - Messages: the user may leave you messages; task_show's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
-- Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with attach_session {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
+- Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with task_attach {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
 - %[8]s
-- Completed: report_task {taskId: %[1]d, state: "completed", summary, requestId} (%[2]s task complete %[1]d --summary TEXT). %[5]s
-- Closed (the work will not be done; its dependents stay blocked): report_task {taskId: %[1]d, state: "closed", summary: why, requestId} (%[2]s task close %[1]d --reason TEXT).
-- Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
-- Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
+- Completed: task_report {taskId: %[1]d, state: "completed", summary, requestId} (%[2]s task complete %[1]d --summary TEXT). %[5]s
+- Closed (the work will not be done; its dependents stay blocked): task_report {taskId: %[1]d, state: "closed", summary: why, requestId} (%[2]s task close %[1]d --reason TEXT).
+- Failed: task_report {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
+- Hand it back unfinished: task_release {taskId: %[1]d} (%[2]s task release %[1]d).
 - HTTP (%[7]s): notes POST /api/tasks/%[1]d/journal {text, requestId, category?}; ask (state needs_input), completed, closed and failed POST /api/tasks/%[1]d/report {state, ..., requestId} with the fields above; work details PATCH /api/tasks/%[1]d/work {pullRequests, branch, commit, worktree, links}; release POST /api/tasks/%[1]d/release; read GET /api/tasks/%[1]d. Send the header Stage-Caller-Session: <connectionId>:<externalSessionId> when your harness session has a Stage connection.
 </stage-agent-run>`, t.ID, cli, held, fresh, reportOutcome(t), lead, api, workDetailsText(t.ID, cli))
 }
@@ -221,7 +221,7 @@ func (s *Service) ReadyBrief(ctx context.Context, t db.Task) (string, error) {
 // readyLine tells an agent that ready task id is free and how to claim it
 // with the CLI named cli, MCP or HTTP.
 func (s *Service) readyLine(id int64, cli string) string {
-	return fmt.Sprintf("Task #%[1]d is ready and not claimed. Claim it before working it: claim_task {taskId: %[1]d} (%[2]s task claim %[1]d; HTTP POST /api/tasks/%[1]d/claim). The claim is exclusive to your session and returns how to report.", id, cli)
+	return fmt.Sprintf("Task #%[1]d is ready and not claimed. Claim it before working it: task_claim {taskId: %[1]d} (%[2]s task claim %[1]d; HTTP POST /api/tasks/%[1]d/claim). The claim is exclusive to your session and returns how to report.", id, cli)
 }
 
 // PickupBrief is what a person hands an agent to pick task t up (the app's
@@ -252,12 +252,12 @@ func (s *Service) PickupBrief(ctx context.Context, t db.Task) (string, error) {
 // CLI cli.
 func (s *Service) pickupLine(ctx context.Context, t db.Task, cli string) (string, error) {
 	id := t.ID
-	claim := fmt.Sprintf("claim_task {taskId: %[1]d} (%[2]s task claim %[1]d; HTTP POST /api/tasks/%[1]d/claim)", id, cli)
+	claim := fmt.Sprintf("task_claim {taskId: %[1]d} (%[2]s task claim %[1]d; HTTP POST /api/tasks/%[1]d/claim)", id, cli)
 	switch {
 	case t.ClosedAt != nil:
 		return fmt.Sprintf("Task #%[1]d is closed in Stage: the work will not be done. It accepts no changes; tell the user rather than working it.", id), nil
 	case t.AcceptanceID != nil:
-		return fmt.Sprintf("Task #%[1]d is completed in Stage. Reopen it before working it again: reopen_task {taskId: %[1]d} (%[2]s task reopen %[1]d).", id, cli), nil
+		return fmt.Sprintf("Task #%[1]d is completed in Stage. Reopen it before working it again: task_reopen {taskId: %[1]d} (%[2]s task reopen %[1]d).", id, cli), nil
 	case t.AgentRun != nil && t.AgentRun.Active:
 		who := "an agent"
 		if t.AgentRun.Actor == "user" {
@@ -273,15 +273,15 @@ func (s *Service) pickupLine(ctx context.Context, t db.Task, cli string) (string
 		if t.AgentRun.Stale {
 			stale = " The claim is stale: no note or report for a while."
 		}
-		return fmt.Sprintf("Task #%[1]d is claimed by %[3]s.%[4]s Continue it only for that claim: report it when done (report_task, %[2]s task complete %[1]d --summary TEXT | task fail %[1]d --reason TEXT), or hand it back (release_task {taskId: %[1]d}, %[2]s task release %[1]d) and claim it yourself.", id, cli, who, stale), nil
+		return fmt.Sprintf("Task #%[1]d is claimed by %[3]s.%[4]s Continue it only for that claim: report it when done (task_report, %[2]s task complete %[1]d --summary TEXT | task fail %[1]d --reason TEXT), or hand it back (task_release {taskId: %[1]d}, %[2]s task release %[1]d) and claim it yourself.", id, cli, who, stale), nil
 	}
 	switch t.State {
 	case db.StateDone:
-		return fmt.Sprintf("Task #%[1]d already finished and waits for review. Report it to complete it: report_task {taskId: %[1]d, state: \"completed\", summary, requestId} (%[2]s task complete %[1]d --summary TEXT).", id, cli), nil
+		return fmt.Sprintf("Task #%[1]d already finished and waits for review. Report it to complete it: task_report {taskId: %[1]d, state: \"completed\", summary, requestId} (%[2]s task complete %[1]d --summary TEXT).", id, cli), nil
 	case db.StateFailed, db.StateInterrupted, db.StateCancelled:
 		return fmt.Sprintf("Task #%d is %s. Claim it to run it yourself: %s. The claim takes over its attempt and returns how to report.", id, t.State, claim), nil
 	case db.StateRunning, db.StateNeedsInput:
-		return fmt.Sprintf("Task #%[1]d is %[3]s in a session Stage launched. Claiming it takes that session over (Stage stops following it): %[4]s. If the work finished elsewhere, report it instead (report_task, %[2]s task complete %[1]d --summary TEXT).", id, cli, t.State, claim), nil
+		return fmt.Sprintf("Task #%[1]d is %[3]s in a session Stage launched. Claiming it takes that session over (Stage stops following it): %[4]s. If the work finished elsewhere, report it instead (task_report, %[2]s task complete %[1]d --summary TEXT).", id, cli, t.State, claim), nil
 	case db.StateLaunching:
 		return fmt.Sprintf("Task #%d is launching. Wait for its session, then claim it to take it over: %s.", id, claim), nil
 	case db.StateBacklog:
@@ -443,8 +443,8 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 	} else {
 		fmt.Fprintf(&b, "Run by Stage: Stage launches members once their needs are completed. To run members yourself, switch the tree to run by agent first (tree_edit {id: %[2]d, runBy: \"agent\"}, %[1]s tree edit %[2]d --run-by agent).\n", cli, d.ID)
 	}
-	b.WriteString("Order: members on the same level may run in parallel; a member may start once every task it needs is completed in Stage. Claim a member before working it (claim_task), report it when done (report_task).\n")
-	fmt.Fprintf(&b, "Ready members with their briefs: %[1]s tree next %[2]d (list_ready {treeId: %[2]d, briefs: true}). Take the next one: claim_next {treeId: %[2]d} (%[1]s next --tree %[2]d --claim).\n", cli, d.ID)
+	b.WriteString("Order: members on the same level may run in parallel; a member may start once every task it needs is completed in Stage. Claim a member before working it (task_claim), report it when done (task_report).\n")
+	fmt.Fprintf(&b, "Ready members with their briefs: %[1]s tree next %[2]d (task_next {treeId: %[2]d, briefs: true}). Take the next one: task_claim_next {treeId: %[2]d} (%[1]s next --tree %[2]d --claim).\n", cli, d.ID)
 	fmt.Fprintf(&b, "HTTP: ready members GET /api/tasks/ready?tree=%[1]d&brief=1; take the next POST /api/tasks/claim-next {\"treeId\": %[1]d}; run by agent PATCH /api/trees/%[1]d {\"runBy\": \"agent\"}. Each claim returns how to report that task.\n", d.ID)
 	for level, ids := range d.Levels {
 		fmt.Fprintf(&b, "\nLevel %d\n", level)

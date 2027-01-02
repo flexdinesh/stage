@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `context_show`, `list_ready`, `claim_next`, `task_show`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `report_task`, `set_work_details`, `release_task`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `context_show`, `task_next`, `task_claim_next`, `task_show`, `tree_show`, `task_claim`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `task_report`, `task_details`, `task_release`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
 
 ### Caller identity
 
@@ -39,7 +39,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Find and inspect | `task_list`, `task_show`, `wait_task` |
 | Save or revise | `task_create`, `task_edit`, `task_duplicate` |
 | Launch, pause or resume | `start_task`, `pause_task`, `resume_task`, `stop_task`, `discard_run` |
-| Close or reopen | `close_task`, `reopen_task` |
+| Close or reopen | `task_close`, `task_reopen` |
 | Hide or delete | `task_archive`, `task_delete` |
 
 `task_create` saves to backlog by default. Provide `project` to plan or select `connectionId` and `workspaceId` from `project_list` to launch. Use `start` for an immediate launch or `claim` to take the work yourself.
@@ -48,16 +48,16 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 
 | Action | Tools |
 |---|---|
-| Find or take ready work | `list_ready`, `claim_next` |
-| Take a specific task or join it | `claim_task`, `attach_session` |
+| Find or take ready work | `task_next`, `task_claim_next` |
+| Take a specific task or join it | `task_claim`, `task_attach` |
 | Ask the user and wait for the answer | `ask_user`, `ask_wait` |
 | Tell the user something without waiting | `notify_user` |
-| Report progress or return a claim | `report_task`, `release_task` |
-| Record the pull request, branch and links | `set_work_details` |
+| Report progress or return a claim | `task_report`, `task_release` |
+| Record the pull request, branch and links | `task_details` |
 | Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
 | Read and write journal entries | `journal_list`, `journal_show`, `journal_add` |
 
-Use `brief: true` on `task_show` or `tree_show` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
+Use `brief: true` on `task_show` or `tree_show` for pickup instructions. For `task_report`, supply `taskId`, a unique `requestId` and a `state`.
 
 | State | Include |
 |---|---|

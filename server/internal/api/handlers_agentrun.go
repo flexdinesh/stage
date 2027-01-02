@@ -71,7 +71,7 @@ func decodeOptional(r *http.Request, v any) error {
 	return db.DecodeStrict(body, v)
 }
 
-// readyScope is the scope a ready-work read or claim_next used: the project
+// readyScope is the scope a ready-work read or task_claim_next used: the project
 // and tree it filtered on, and where the project came from (project: the
 // request; tree: a tree alone, any project; session: the caller session's
 // project; all: every project).
@@ -288,7 +288,7 @@ type claimNextReq struct {
 	Reporter  *db.Reporter `json:"reporter"`
 }
 
-// claimNextJSON is claim_next's response: the claim shape and its scope;
+// claimNextJSON is task_claim_next's response: the claim shape and its scope;
 // task null when nothing is ready.
 type claimNextJSON struct {
 	Task    *taskJSON  `json:"task"`

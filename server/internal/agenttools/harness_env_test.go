@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
+	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/claudecode"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/codex"
@@ -85,8 +86,8 @@ func TestHarnessEnvPrecedence(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			o := &agenttools.Ops{Client: c, HarnessEnv: func(k string) string { return tc.env[k] }}
-			out, err := contextcap.Show(context.Background(), &o.API, agenttools.CallerArgs{})
+			o := &capability.API{Client: c, HarnessEnv: func(k string) string { return tc.env[k] }}
+			out, err := contextcap.Show(context.Background(), o, capability.CallerArgs{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -124,8 +125,8 @@ func TestHarnessEnvPrecedenceOwnsAndYieldsAll(t *testing.T) {
 	t.Cleanup(srv.Close)
 	for mode, warning := range map[string]string{"x": "several harness session variables are set (A_ID, B_ID); pass the caller explicitly", "y": ""} {
 		env := map[string]string{"A_ID": "a", "B_ID": "b", "MODE": mode}
-		o := &agenttools.Ops{Client: client.New(srv.URL), HarnessEnv: func(k string) string { return env[k] }}
-		out, err := contextcap.Show(context.Background(), &o.API, agenttools.CallerArgs{})
+		o := &capability.API{Client: client.New(srv.URL), HarnessEnv: func(k string) string { return env[k] }}
+		out, err := contextcap.Show(context.Background(), o, capability.CallerArgs{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,10 +176,10 @@ func TestReporterFromUnconnectedHarness(t *testing.T) {
 		}
 		return ""
 	}
-	claim := func(r *agenttools.ReporterArg) map[string]any {
+	claim := func(r *capability.ReporterArg) map[string]any {
 		t.Helper()
-		o := &agenttools.Ops{Client: client.New(srv.URL), HarnessEnv: env}
-		if _, err := o.ClaimTask(context.Background(), agenttools.ClaimTaskArgs{TaskID: 5, ReporterArgs: agenttools.ReporterArgs{Reporter: r}}); err != nil {
+		o := &capability.API{Client: client.New(srv.URL), HarnessEnv: env}
+		if _, err := taskcap.Claim(context.Background(), o, taskcap.ClaimArgs{TaskID: 5, ReporterArgs: capability.ReporterArgs{Reporter: r}}); err != nil {
 			t.Fatal(err)
 		}
 		return bodies[len(bodies)-1]
@@ -187,7 +188,7 @@ func TestReporterFromUnconnectedHarness(t *testing.T) {
 	if string(got) != `{"harness":"OpenCode","label":"oc-1"}` {
 		t.Fatalf("filled reporter %s", got)
 	}
-	got, _ = json.Marshal(claim(&agenttools.ReporterArg{Label: "mine"})["reporter"])
+	got, _ = json.Marshal(claim(&capability.ReporterArg{Label: "mine"})["reporter"])
 	if string(got) != `{"label":"mine"}` {
 		t.Fatalf("given reporter %s", got)
 	}

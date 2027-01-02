@@ -142,7 +142,7 @@ type ClaimNextInput struct {
 	Reporter  *contract.Reporter
 }
 
-// ClaimNext is claim_next's result: Task nil when nothing is ready.
+// ClaimNext is task_claim_next's result: Task nil when nothing is ready.
 type ClaimNext struct {
 	Task    *Task      `json:"task"`
 	Brief   string     `json:"brief"`

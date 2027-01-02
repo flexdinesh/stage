@@ -14,6 +14,7 @@ var shortcuts = map[string][]string{
 	"capacity":   {"machine", "capacity"},
 	"models":     {"harness", "models"},
 	"action":     {"harness", "action"},
+	"next":       {"task", "next"},
 	"workspace":  {"project", "workspace"},
 	"workspaces": {"project", "workspace"},
 }
@@ -80,9 +81,8 @@ var (
 	ts      = capability.Time
 	kvPad   = capability.KVPad
 
-	printTask        = capability.PrintTask
-	printWorkDetails = capability.PrintWorkDetails
-	printQuestion    = capability.PrintQuestion
+	printTask     = capability.PrintTask
+	printQuestion = capability.PrintQuestion
 )
 
 // Usagef reports an invalid command or flag.

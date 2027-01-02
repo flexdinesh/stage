@@ -236,9 +236,9 @@ func TestBacklogContract(t *testing.T) {
 	if dup = captest.StageJSON[client.Task](e, "", "", "task", "archive", dupID, "--undo"); dup.ArchivedAt != nil {
 		t.Fatalf("task archive --undo %+v", dup)
 	}
-	closed := captest.Tool[client.TaskClose](e, "close_task", args{"id": dup.ID, "reason": "not needed", "requestId": "close"})
+	closed := captest.Tool[client.TaskClose](e, "task_close", args{"id": dup.ID, "reason": "not needed", "requestId": "close"})
 	if closed.Task.ClosedAt == nil || closed.Task.Status != contract.StatusClosed {
-		t.Fatalf("close_task %+v", closed)
+		t.Fatalf("task_close %+v", closed)
 	}
 	again := captest.StageJSON[client.Task](e, "", "", "task", "dup", id)
 	if out := captest.Tool[capability.Deleted](e, "task_delete", args{"id": again.ID}); !out.Deleted {

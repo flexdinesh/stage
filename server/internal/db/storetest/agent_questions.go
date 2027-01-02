@@ -298,7 +298,7 @@ func caseAgentInboxMessages(t *testing.T, open Factory) {
 }
 
 // caseAgentAskFromLaunchedSession: the session Stage launched for a task
-// asks through its harness, not report_task (ADR 0016 "Agent questions"):
+// asks through its harness, not task_report (ADR 0016 "Agent questions"):
 // no question, no takeover. Once it claims the task it may ask.
 func caseAgentAskFromLaunchedSession(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)

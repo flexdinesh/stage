@@ -36,7 +36,7 @@ var Capability = capability.Capability{
 		{
 			Verb: "create", Effect: capability.Write,
 			Route: "POST /api/schedules", Formerly: []string{"create_schedule"}, Handler: capability.Handle(Create),
-			Description: "Create a recurring schedule. runBy stage (default): each cron fire spawns and starts a task on connectionId and workspaceId from project_list; without both it is saved only paused (a draft). runBy agent: each fire spawns a ready task run by agent for an agent to claim (claim_task) and report, launches nothing and needs no connection; the next fire skips while that task waits, is claimed or needs input.",
+			Description: "Create a recurring schedule. runBy stage (default): each cron fire spawns and starts a task on connectionId and workspaceId from project_list; without both it is saved only paused (a draft). runBy agent: each fire spawns a ready task run by agent for an agent to claim (task_claim) and report, launches nothing and needs no connection; the next fire skips while that task waits, is claimed or needs input.",
 		},
 		{
 			Verb: "edit", Effect: capability.Write,

@@ -81,7 +81,7 @@ type Descriptor struct {
 	// Results: the harness may report an execution's structured result
 	// (execution.Observation.Result, #901). Stage refuses a result from a
 	// harness that does not declare it; every harness's agents can still
-	// report results through report_task.
+	// report results through task_report.
 	Results bool `json:"results,omitempty"`
 	// StableIdentity means an instance identity always names the same instance.
 	// A retired connection with that identity is revived. Otherwise the

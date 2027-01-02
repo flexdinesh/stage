@@ -192,7 +192,7 @@ func TestSelfReportKeepsSessionFollowed(t *testing.T) {
 	}
 }
 
-// A tree run by agent reads with runBy and its brief; claim_task refuses a
+// A tree run by agent reads with runBy and its brief; task_claim refuses a
 // backlog member of a tree run by Stage; Stage launches no member of a tree
 // run by agent until it is switched back (ADR 0023). The tree claim routes
 // are gone.
@@ -270,7 +270,7 @@ func (r readyOut) ids() []int64 {
 }
 
 // Ready work lists backlog tasks run by agent in scope, oldest first;
-// claim_next takes the first atomically and exclusively; another session's
+// task_claim_next takes the first atomically and exclusively; another session's
 // claim on it is 409 claim_held naming the holder (ADR 0025).
 func TestReadyWorkAndClaimNext(t *testing.T) {
 	e := newEnv(t)
@@ -338,7 +338,7 @@ func TestReadyWorkAndClaimNext(t *testing.T) {
 	}
 	for _, body := range []map[string]any{nil, {"exclusive": false}} {
 		if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/claim", first.ID), b, body, &held); rec.Code != 409 || held.Code != "claim_held" ||
-			held.Holder.Session == nil || held.Holder.Session.ExternalSessionID != "agent-a" || held.Holder.StaleAt == nil || !strings.Contains(held.Error, "release_task") {
+			held.Holder.Session == nil || held.Holder.Session.ExternalSessionID != "agent-a" || held.Holder.StaleAt == nil || !strings.Contains(held.Error, "task_release") {
 			t.Fatalf("claim held by another session (%v): %d %s", body, rec.Code, rec.Body)
 		}
 	}
@@ -366,7 +366,7 @@ func TestReadyWorkAndClaimNext(t *testing.T) {
 		t.Fatalf("release by another session: %d %s", rec.Code, rec.Body)
 	}
 
-	// Concurrent claim_next calls take different tasks.
+	// Concurrent task_claim_next calls take different tasks.
 	second := e.task(p.ID, "Second", map[string]any{"runBy": "agent"})
 	got := make(chan int64, 2)
 	for _, who := range []string{"1:racer-c", "1:racer-d"} {
@@ -485,7 +485,7 @@ func TestPickupBriefInterfaces(t *testing.T) {
 	for _, want := range []string{
 		"<stage-interfaces>", "never install one", "mcp --profile runner", "Stage-Caller-Session",
 		"Write the parser.",
-		fmt.Sprintf("<stage-pickup task=\"%d\">", tk.ID), fmt.Sprintf("claim_task {taskId: %d}", tk.ID), fmt.Sprintf("HTTP POST /api/tasks/%d/claim", tk.ID),
+		fmt.Sprintf("<stage-pickup task=\"%d\">", tk.ID), fmt.Sprintf("task_claim {taskId: %d}", tk.ID), fmt.Sprintf("HTTP POST /api/tasks/%d/claim", tk.ID),
 		contract.QuestionGuidance, fmt.Sprintf("Once you claim task #%d:", tk.ID), fmt.Sprintf("task complete %d --summary", tk.ID), fmt.Sprintf("POST /api/tasks/%d/report", tk.ID),
 		fmt.Sprintf("POST /api/tasks/%d/release", tk.ID),
 	} {
