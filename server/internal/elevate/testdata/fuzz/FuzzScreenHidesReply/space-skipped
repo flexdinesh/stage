@@ -1,0 +1,7 @@
+go test fuzz v1
+[]byte("token is ")
+[]byte(":*$)8'5:%'(8")
+[]byte(" ok\n")
+[]byte("")
+uint16(0)
+[]byte("\x09")

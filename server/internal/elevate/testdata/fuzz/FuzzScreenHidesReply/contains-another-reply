@@ -1,6 +1,7 @@
 go test fuzz v1
 []byte("curl -u user:")
-[]byte("correct horse")
+[]byte(":*$)8'5:%'(8")
 []byte("@devbox\n")
-[]byte("correct")
+[]byte(":*$)8'")
 uint16(0)
+[]byte("")
