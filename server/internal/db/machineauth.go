@@ -698,6 +698,9 @@ func (s *Store) RemoveMachine(ctx context.Context, id int64) error {
 		if err := tx.Machines().DeleteTokens(ctx, id); err != nil {
 			return err
 		}
+		if err := tx.Instructions().ForgetMachine(ctx, id); err != nil {
+			return err
+		}
 		c := tx.Connections()
 		ids, err := c.ActiveOnMachine(ctx, id)
 		if err != nil {

@@ -189,6 +189,8 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 
 - Agent skill (additive, no version bump; [ADR 0047](../adr/0047-agent-skill.md)): `Machine.skill` and `POST /api/machines/{id}/skill`. Stage installs its skill itself. `stage skill` and `stage guide TOPIC|--all` are new, and `GET /api/agent-setup` `snippet` no longer names commands.
 
+- Shared instructions (additive, no version bump; [ADR 0052](../adr/0052-shared-instructions.md)): `/api/instructions` and `/api/machines/{id}/instructions` ([instructions.md](instructions.md)). People only: no CLI command or MCP tool. Migration 0110.
+
 - Worker update recovery (additive, no version bump; [ADR 0045](../adr/0045-worker-update-recovery.md)): `Machine.update` adds `problem` and `retry`, `update.last` adds `fix`; event `update_blocked`, group `machine:<id>`, tag `machine-<id>`. New machines default to the `auto` policy. `POST /api/machines/{id}/update` asks a worker that said it cannot update itself again, instead of refusing at once. Migration 0106.
 
 - Machine packages (additive, no version bump; [ADR 0051](../adr/0051-machine-packages.md)): `GET /api/machines/{id}/packages`, for people only. Workers answer `worker.packages`.

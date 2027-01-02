@@ -98,6 +98,31 @@ The folder has the CLI's name, so a custom `--cli-name` or Stage Dev
 `stage setup` also prints the optional parts, which Stage never writes: MCP and a
 note for `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`.
 
+## Shared instructions
+
+Off until a machine's owner turns it on for that machine
+([ADR 0052](adr/0052-shared-instructions.md)). Stage then keeps the owner's text
+in the file each agent reads in every session:
+
+| File | Read by | Written once |
+| --- | --- | --- |
+| `~/.claude/CLAUDE.md` | Claude Code | `claude` is on `PATH` or the folder exists |
+| `~/.codex/AGENTS.md` | Codex | `codex` is on `PATH` or the folder exists |
+| `~/.config/opencode/AGENTS.md` | OpenCode | `opencode` is on `PATH` or the folder exists |
+
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the first two, when the server or
+worker runs with them.
+
+- Stage writes where there is no file or an empty one. Your own file or link
+  stays until you choose to use the shared one there. It then moves to
+  `<name>.before-stage`.
+- A file you edit or delete stays that way until you ask for the shared one.
+- Turning it off, `stage uninstall`, `stage worker leave` and removing the
+  machine take Stage's files away and put yours back. A file that changed stays,
+  with yours beside it, and Stage names both.
+- `agent-files.json` in the data dir (a worker's: `worker/`) records what Stage
+  wrote.
+
 ## Join a worker
 
 On the main server, set [`STAGE_PUBLIC_URL`](runtime.md#remote-main-server-and-workers)
@@ -245,7 +270,7 @@ stage uninstall
 
 Removes the installed product's service, the app and the previous version, the CLI link and desktop
 entry (only if unchanged), MyGo's URL-handler and login entries that point
-into the app, the [Stage skill](#agent-skill) where you did not edit it, and the install root. It keeps and lists the data dir (with a worker's
+into the app, the [Stage skill](#agent-skill) where you did not edit it, [shared instructions](#shared-instructions) (your own files come back), and the install root. It keeps and lists the data dir (with a worker's
 config, `worker/`), config (`service.env`, `worker.env`), logs, database backups and desktop preferences; delete
 them yourself to remove everything. On macOS 13+, remove a leftover login
 item in System Settings > General > Login Items.

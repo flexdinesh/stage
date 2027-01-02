@@ -879,7 +879,7 @@ main server through its [agent gateway](#agent-gateway).
 | `stage worker join <server-url> --key-file F [--id ID] [--wait D] [--label L]` | The same with an [enrollment key](api/machines.md#enrollment-keys) read from a file (never argv), for init scripts and container start commands; `STAGE_JOIN_URL`, `STAGE_JOIN_KEY_FILE` and `STAGE_WORKER_ID` stand in for the URL and flags. The fingerprint comes from `--id` (a pod name, an instance id: the id alone names the machine), else the OS machine id, else the worker dir's `host-id` file. A key join may rotate the token of a joined machine whose worker channel is not live (`rotated`); while it is live, the join retries `machine_active` with backoff for up to `--wait` (default 90s), then fails. |
 | `stage worker run [--listen ADDR] [--local-harnesses]` | The foreground worker: holds the worker dir, serves the [agent gateway](#agent-gateway), connects the channel and reconnects until stopped. Over the channel it serves this machine's adapters, fs/process work and connection setup (`remote.Host`, `workersetup`; harness credentials by kind and key in schema-2 `credentials.json` beside the config, `0600`; known schema-1 entries upgrade atomically on first use). Its [machine profile](#machine-profile-and-hosted-harnesses) decides whether hosted harnesses (Claude Code, Codex) may run here: the worker service always, a foreground worker with `--local-harnesses` or `STAGE_LOCAL_HARNESSES=1`, a container never; it logs `machine profile` with `localHarnesses=on|off` at start. Harness options (`T3_FAKE`, `T3_FAKE_SEED`, `T3_BIN`) come from its environment: the managed worker reads them only from `worker.env`. Connections are set up in Machines, or on the machine with `stage worker harness`; the T3 admin token, like the T3 token, stays in `credentials.json`. |
 | `stage worker status` | Config, the server's view of this machine, the running process and, when the last update failed, why, its fix and the retry command, with the same plain `http://` warning as `join` (not in `--json`, which has the URL). Exit 0 the server says online, 1 not online (or unreachable, or an invalid config), 4 not joined, 7 revoked. |
-| `stage worker leave [--local]` | Removes this machine on the main server (`POST /api/worker/leave`), then deletes the local config and state. A revoked token counts as already removed. `--local` only deletes locally. |
+| `stage worker leave [--local]` | Removes this machine on the main server (`POST /api/worker/leave`), then deletes the local config and state, and turns [shared instructions](#worker-agent-files) off here. A revoked token counts as already removed. `--local` only deletes locally. |
 | `stage worker harness [list] \| KIND status\|set\|run\|disconnect [--wait D]` | This machine's own harness setup with its machine token (`/api/worker/harnesses...`, [ADR 0034](adr/0034-unattended-workers.md)), the same fields and actions as `stage harness`: a boot script connects harnesses after `join`. `--wait` retries `machine_offline` and `machine_setup_starting` with backoff (1s to 10s); `run --if-disconnected` skips a connected harness; `FIELD=@FILE` reads a value from a file. |
 | `stage worker update [--to VERSION\|SHA] [--check]` | Updates this worker's installation ([worker updates](#worker-updates)). Stable: `stage update --version` (default the latest release). Stage Dev: fetches `scripts/install-dev.sh` at the commit and runs it in this install's mode (default `main`'s newest commit; `--check` runs `mise run check` first). Records the run in `update.json`. Exits with the installer's codes ([install.md](install.md#exit-codes)); 3 while another update runs. |
 | `stage worker service ...` | The worker service ([service.md](service.md#worker-service)). |
@@ -1040,6 +1040,34 @@ on a worker.
 - **`worker.packages`** (no body) answers `{packages}`: each package's state and
   the commands of its steps on this machine. Each part of a check has 10s, the
   whole answer 35s.
+
+### Worker agent files
+
+[ADR 0052](adr/0052-shared-instructions.md), routes in
+[api/instructions.md](api/instructions.md), files in
+[install.md](install.md#shared-instructions). `internal/agentfiles` keeps the
+owner's shared instructions on one machine, the same on the main one and on a
+worker. `internal/instructions` on the main server decides what each machine
+should have and brings it there.
+
+- **`worker.agent_files`** carries the whole wanted state:
+  `{instructions: {on, text, use?}}`. `text` is the finished file. `use` names an
+  agent whose own, edited or deleted file makes way. The worker applies it and
+  answers `{instructions: {wanted, files}}`: a digest of what it was asked, and
+  each file. A missing part is left as it is. Error: `agent_not_found`.
+- **`worker.agent_files.read`** answers `{instructions: [{agent, path, text,
+  tooLarge}]}`, the files there now, 64 KiB each at most.
+- **`ready`** has the same answer as `agentFiles`. After a restart
+  `instructions` is absent until the main server said what it wants, unless Stage
+  has written nothing here. The worker looks at the files
+  again every 5 seconds and sends a new `ready` when one changed.
+
+The main server sends on every change, when a worker becomes ready and every
+minute, one delivery per machine at a time, and only when the digest differs.
+Its own machine is looked at every minute.
+
+A worker whose machine was removed turns the instructions off as it stops.
+`stage worker leave` does it when no worker runs.
 
 ### Elevated commands
 

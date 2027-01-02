@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentfiles"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/filelock"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -232,6 +233,9 @@ type LeaveOptions struct {
 	// or already removed the machine).
 	Local bool
 	HTTP  *http.Client
+	// AgentFiles are the shared instructions, taken away here unless a worker
+	// process still runs, which does it as it stops (nil: none).
+	AgentFiles *agentfiles.Manager
 }
 
 // LeaveResult is what Leave did.
@@ -242,6 +246,8 @@ type LeaveResult struct {
 	Removed bool `json:"removed"`
 	// AlreadyRemoved: the server refused the token (removed before).
 	AlreadyRemoved bool `json:"alreadyRemoved"`
+	// Kept are shared instructions files that stay because they changed.
+	Kept []string `json:"kept,omitempty"`
 	// Running: a worker process still holds the directory; it stops on its
 	// next request (its token is revoked).
 	Running bool `json:"running"`
@@ -277,6 +283,7 @@ func Leave(ctx context.Context, o LeaveOptions) (LeaveResult, error) {
 	res.Running, _, _ = ReadHolder(dir)
 	if !res.Running {
 		removeDetachedObservationFiles(o.ConfigPath)
+		res.Kept = o.AgentFiles.Off()
 	}
 	return res, nil
 }

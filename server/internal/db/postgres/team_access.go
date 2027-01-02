@@ -88,6 +88,10 @@ func (r teamScopes) SetRegistration(ctx context.Context, machineID, teamID, owne
 		identity_key = CASE WHEN team_id = $2 OR identity_key = '' OR NOT EXISTS (SELECT 1 FROM machine_registrations o
 		 WHERE o.team_id = $2 AND o.identity_key = machine_registrations.identity_key) THEN identity_key ELSE '' END
 		WHERE machine_id = $1`, machineID, teamID, owner)
+	if err == nil && current.OwnerUserID != owner {
+		// The shared instructions were the former owner's (ADR 0052).
+		_, err = r.Exec(ctx, `DELETE FROM machine_instructions WHERE machine_id = $1`, machineID)
+	}
 	return err
 }
 

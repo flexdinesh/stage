@@ -205,6 +205,9 @@ type Ready struct {
 	// Skill is the Stage skill of the worker machine's agents (nil: the worker
 	// does not manage it, or is older).
 	Skill *agentskill.State `json:"skill,omitempty"`
+	// AgentFiles is what Stage keeps for the worker machine's agents (nil: an
+	// older worker).
+	AgentFiles *AgentFiles `json:"agentFiles,omitempty"`
 }
 
 // Machine OS values (ADR 0032).

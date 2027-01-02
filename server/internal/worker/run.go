@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agentfiles"
 	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
@@ -85,6 +86,10 @@ type RunOptions struct {
 	// Packages lists this machine's packages for workerchan.KindWorkerPackages
 	// (nil: not served).
 	Packages func(context.Context) []packages.Status
+	// AgentFiles keeps the owner's shared instructions on this machine,
+	// reported in ready and set by workerchan.KindWorkerAgentFiles (nil:
+	// neither). A worker whose machine was removed takes them away.
+	AgentFiles *agentfiles.Manager
 	// Busy reports work an update would end (nil: never). An update waits.
 	Busy func() bool
 	// CLIName is the Stage CLI's name on this machine's PATH
@@ -184,6 +189,10 @@ func Run(ctx context.Context, o RunOptions) error {
 			return workerchan.PackagesReply{Packages: o.Packages(ctx)}, nil
 		}
 	}
+	if o.AgentFiles != nil {
+		w.handlers[workerchan.KindWorkerAgentFiles] = agentFilesHandler(o.AgentFiles)
+		w.handlers[workerchan.KindWorkerAgentFilesRead] = agentFilesReader(o.AgentFiles)
+	}
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var restore func(context.Context) (bool, error)
@@ -195,7 +204,8 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 	if w.host != nil {
 		for kind, h := range w.host.Handlers() {
-			if kind != workerchan.KindPing && kind != sampling.KindWatch && kind != workerchan.KindWorkerUpdate && kind != workerchan.KindWorkerSkill && kind != workerchan.KindWorkerPackages {
+			if kind != workerchan.KindPing && kind != sampling.KindWatch && kind != workerchan.KindWorkerUpdate && kind != workerchan.KindWorkerSkill &&
+				kind != workerchan.KindWorkerPackages && kind != workerchan.KindWorkerAgentFiles && kind != workerchan.KindWorkerAgentFilesRead {
 				w.handlers[kind] = h
 			}
 		}
@@ -230,8 +240,14 @@ func Run(ctx context.Context, o RunOptions) error {
 	if w.observer != nil {
 		w.observer.pause()
 	}
-	if _, err := LoadConfig(o.ConfigPath); errors.Is(err, ErrNotJoined) {
+	_, joined := LoadConfig(o.ConfigPath)
+	if errors.Is(joined, ErrNotJoined) {
 		removeObservationFiles(dir)
+	}
+	if errors.Is(err, ErrRevoked) || errors.Is(joined, ErrNotJoined) {
+		if kept := o.AgentFiles.Off(); len(kept) > 0 {
+			log.Warn("shared instructions: files that changed stay", "files", kept)
+		}
 	}
 	_ = instance.Notify("STOPPING=1")
 	if errors.Is(err, ErrRevoked) {
@@ -564,6 +580,8 @@ type channel struct {
 	ability string
 	// skill is the state last published (under readyMu).
 	skill *agentskill.State
+	// files is the state last published (under readyMu).
+	files *agentfiles.State
 
 	mu    sync.Mutex
 	calls map[string]context.CancelFunc
@@ -644,6 +662,7 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 		c.w.observer.attach(c)
 	}
 	c.w.o.Skill.Sync()
+	c.w.o.AgentFiles.Sync()
 	if err := c.ready(); err != nil {
 		c.cancel(fmt.Errorf("publish worker capabilities: %w", err))
 		return
@@ -657,7 +676,7 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 	// interrupted) is published in a new ready.
 	var updates <-chan time.Time
 	lastUpdate := c.w.updateStamp()
-	if c.w.o.Updater != nil || c.w.o.Skill != nil {
+	if c.w.o.Updater != nil || c.w.o.Skill != nil || c.w.o.AgentFiles != nil {
 		t := time.NewTicker(updateWatchEvery)
 		defer t.Stop()
 		updates = t.C
@@ -685,16 +704,16 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 }
 
 // machineChanged reports whether the worker became able or unable to update
-// itself, or its agents' skill changed, since the last ready.
+// itself, or its agents' skill or files changed, since the last ready.
 func (c *channel) machineChanged() bool {
 	now := ""
 	if c.w.o.Updater != nil {
 		now = abilityStamp(c.w.o.Updater.Build())
 	}
-	skill := c.w.o.Skill.Sync()
+	skill, files := c.w.o.Skill.Sync(), c.w.o.AgentFiles.Sync()
 	c.readyMu.Lock()
 	defer c.readyMu.Unlock()
-	return now != c.ability || !reflect.DeepEqual(skill, c.skill)
+	return now != c.ability || !reflect.DeepEqual(skill, c.skill) || !reflect.DeepEqual(files, c.files)
 }
 
 func (c *channel) ready() error {
@@ -724,6 +743,10 @@ func (c *channel) ready() error {
 	}
 	c.skill = c.w.o.Skill.State()
 	snapshot.Skill = c.skill
+	c.files = c.w.o.AgentFiles.State()
+	if c.w.o.AgentFiles != nil {
+		snapshot.AgentFiles = &workerchan.AgentFiles{Instructions: c.files}
+	}
 	snapshot.OS = workerchan.HostOS(runtime.GOOS)
 	snapshot.FormFactor = formfactor.Host()
 	snapshot.Distro = distro.Host()
