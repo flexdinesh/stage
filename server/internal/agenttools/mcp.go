@@ -55,27 +55,6 @@ func NewServer(o *Ops) *mcp.Server {
 	del := &mcp.ToolAnnotations{DestructiveHint: &destructive}
 
 	add(s, o, "get_context", "Your session id, cwd, resolved Stage project, owning task, selected workspaceId, current treeId/treeTitle, launchAttempt, secretRequestsAvailable for that attempt, secretRequestsReason when unavailable, and machines when more than one can run the project.", ro, o.Context)
-	add(s, o, "list_projects", "List Stage project groups and destinations. Use connectionId and workspaceId of an available destination to launch; an unavailable one carries the reason (for example, not trusted in its harness).", ro, o.ListProjects)
-	add(s, o, "list_models", "List execution capabilities for connectionId. Supply workspaceId for exact workspace-specific models and agents.", ro, o.ListModels)
-	add(s, o, "get_project", "Read a Stage project by id: id, title, archivedAt, aliases.", ro, o.GetProject)
-	add(s, o, "list_project_groups", "List logical project groups (id, title, archivedAt, aliases); unarchived by default (archived true|all for others).", ro, o.ListProjectGroups)
-	add(s, o, "get_project_group", "Read a project group by id (a project id or legacy alias): id, title, archivedAt, aliases.", ro, o.GetProjectGroup)
-	add(s, o, "create_project", "Create an empty Stage project group by title. Group workspaces into it with preview_membership and set_membership.", nil, o.CreateProject)
-	add(s, o, "update_project", "Rename a project (title) or archive it (archived=true; false unarchives). Omitted fields keep their value.", nil, o.UpdateProject)
-	add(s, o, "get_project_events", "Read a project's lifecycle events (merges, splits): id, type, text, createdAt, createdBy.", ro, o.GetProjectEvents)
-	add(s, o, "preview_membership", "Preview moving one exact workspace (connectionId and workspaceId from list_projects destinations) into targetProjectId, or into a new group titled after the workspace when omitted. Returns source, target, blocked and previewToken; nothing changes.", ro, o.PreviewMembership)
-	add(s, o, "set_membership", "Apply a preview_membership result: the same inputs plus its previewToken. A changed preview fails: preview again. Tasks, schedules and history stay where they are.", nil, o.SetMembership)
-	add(s, o, "list_workspace_sources", "Whether connectionId can add a workspace to its harness, and the harness-declared sources (id, label, help, input fields, confirm text, availability). Stage relays the request; the harness creates and owns the workspace.", ro, o.ListWorkspaceSources)
-	add(s, o, "add_workspace", "Ask a harness to add a workspace: connectionId, sourceId and input from list_workspace_sources, a required requestId (retry an uncertain outcome with the same one), optional projectId to put it in that group, confirmed=true only after the user agreed to the source's confirm text. Returns the destination (no paths), its group and existing.", nil, o.AddWorkspace)
-	add(s, o, "list_connections", "List harness connections (the active one per harness and replaced ones): id, machineId, harness, label, active, configured, autoComplete, retiredAt, task count and newTaskConfig (the model pin).", ro, o.ListConnections)
-	add(s, o, "list_machines", "List machines that run harnesses (local first): status, version, os (macos, linux or other; null unknown), load (level ok: has room; busy: full but keeping up; overloaded: work is stalling; unknown), busy (why it is busy, null when it is not) and their connections. To choose where work goes use get_capacity.", ro, o.ListMachines)
-	add(s, o, "get_capacity", "What each machine can take now: os, online, busy with why, runs and runLimit, harness connections and projects. With project: usable says which machines can run it (unusable says why not) and harnesses gives the connectionId and workspaceId to create tasks there. here is your machine. Call it before you plan tasks or a tree across machines, and again before each batch you start.", ro, o.Capacity)
-	add(s, o, "get_machine", "Read a machine by id.", ro, o.GetMachine)
-	add(s, o, "list_harnesses", "List harness kinds on a machine (default: the server's): availability, session and attribution policy, setup fields and actions.", ro, o.ListHarnesses)
-	add(s, o, "get_harness_status", "Read a harness kind's connection setup on a machine (default: the server's): configured, connected, state, phase, lastError, fix, fields and actions. Refreshes a stale probe.", ro, o.GetHarnessStatus)
-	add(s, o, "get_preferences", "Read preferences: defaultConnectionId (the shared new-task connection default) and notifyEvents (empty for agents on a shared server).", ro, o.GetPreferences)
-	add(s, o, "list_actions", "List harness actions for exactly one connectionId, taskId, or projectId. For a project, also supply onConnectionId and workspaceId.", ro, o.ListActions)
-	add(s, o, "run_action", "Run a harness action by actionId from list_actions. Use the same target and pass its declared input fields. Send confirmed=true only after the user agreed to the action's confirm text; an action may require it. A journalError in the result means the action succeeded and Stage could not record it.", nil, o.RunAction)
 
 	add(s, o, "list_tasks", "List tasks (compact rows, newest created first); open tasks by default (work left, not archived); finished=true lists completed and closed tasks, all lists everything.", ro, o.ListTasks)
 	add(s, o, "get_task", "Read a task with its events, session attempts (newest first), final reply, tree (members, edges, levels), currentHandoffs (what its launch appended, one per need) and, for an agent-run task, agentInbox (your questions with the user's answers, and the user's messages). brief: true adds brief, the pickup text for working it yourself from its current state, self-contained for an agent without the Stage skill (how to reach Stage over MCP, the CLI or HTTP).", ro, o.GetTask)
@@ -84,7 +63,7 @@ func NewServer(o *Ops) *mcp.Server {
 	add(s, o, "delete_task", "Delete a task only when deletable (no recorded work); otherwise archive it. In a tree, its dependents take over its needs.", del, o.DeleteTask)
 	add(s, o, "archive_task", "Archive a standalone task (archived=false unarchives); not while launching, running or needing input. It leaves the default lists; activity on it unarchives it. A tree member is archived with its tree (tree_edit archived).", nil, o.ArchiveTask)
 	add(s, o, "close_task", "Close a task: the work will not be done (reason required). Not while launching, running or needing input; a completed task must be reopened first; a claimed one is reported closed (report_task) or released. A closed task accepts no changes and never releases its dependents. With review required your close is proposed in a note and held for a person (held: true).", nil, o.CloseTask)
-	add(s, o, "start_task", "Launch an eligible task in a NEW harness session using its configured harness, now, even on a busy machine (see get_capacity first). To do a task yourself in this session, claim_task it instead. Blocked tasks require user completion of their prerequisites.", nil, o.StartTask)
+	add(s, o, "start_task", "Launch an eligible task in a NEW harness session using its configured harness, now, even on a busy machine (see machine_capacity first). To do a task yourself in this session, claim_task it instead. Blocked tasks require user completion of their prerequisites.", nil, o.StartTask)
 	add(s, o, "list_ready", "List the work you may take, oldest ready first: backlog tasks run by agent (standalone, or members of a tree run by agent whose needs are completed) with no open claim. Scope: project (id, title or all; omitted = your session's project) or treeId; a caller with neither gets project_required. briefs=true adds each task's brief.", ro, o.ListReady)
 	add(s, o, "claim_next", "Take the next ready task (as list_ready, oldest first) and claim it for your session in one atomic step, so two agents never get the same task. Returns the claim_task result and the scope used; task null when nothing is ready. Claims are exclusive by default.", nil, o.ClaimNext)
 	add(s, o, "claim_task", "Claim a task to work it yourself (this session, others or subagents): Stage marks it running and launches nothing. Returns brief: the prompt, accepted results of its needs and how to report. The claim is exclusive by default: another session's claim gets 409 claim_held naming the holder (exclusive=false shares it). Also takes over a Stage-launched running or needs-input task whose work continues elsewhere. Needs must be completed; a backlog member of a tree run by Stage is refused: set the tree to run by agent first (tree_edit). A done task needs no claim: report it. Report with report_task.", nil, o.ClaimTask)
@@ -123,7 +102,7 @@ func retiredDestinationInputs(next mcp.MethodHandler) mcp.MethodHandler {
 			return next(ctx, method, req)
 		}
 		switch call.Name {
-		case "create_task", "update_task", "schedule_create", "schedule_edit", "list_models", "list_actions", "run_action":
+		case "create_task", "update_task", "schedule_create", "schedule_edit", "harness_models", "harness_action_list", "harness_action_run":
 			var fields map[string]json.RawMessage
 			if json.Unmarshal(call.Arguments, &fields) == nil {
 				_, binding := fields["bindingId"]
@@ -131,7 +110,7 @@ func retiredDestinationInputs(next mcp.MethodHandler) mcp.MethodHandler {
 				if binding {
 					return retiredInputResult("bindingId"), nil
 				}
-				if call.Name == "list_models" && project {
+				if call.Name == "harness_models" && project {
 					return retiredInputResult("projectId"), nil
 				}
 			}

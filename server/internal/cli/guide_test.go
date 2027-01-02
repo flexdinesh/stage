@@ -27,7 +27,7 @@ func TestGuideNamesWhatExists(t *testing.T) {
 	}
 
 	// Commands whose next word is a verb; the next word of others is prose.
-	verbs := []string{"task", "tree", "schedule", "note", "journal", "snippet", "secret", "exec", "auth", "setup", "skill", "guide"}
+	verbs := []string{"task", "tree", "schedule", "note", "journal", "snippet", "secret", "exec", "project", "machine", "harness", "auth", "setup", "skill", "guide"}
 	seen := map[string]bool{}
 	for _, m := range regexp.MustCompile(`\b`+name+` ([a-z][a-z-]*)(?: ([a-z][a-z|-]*))?`).FindAllStringSubmatch(text, -1) {
 		if m[1] == "help" || m[1] == "mcp" || m[1] == "command" {

@@ -142,6 +142,7 @@ func runServerCommand(ctx context.Context, env Env, args []string) error {
 }
 
 func execute(ctx context.Context, args []string, env Env) int {
+	args = expandShortcut(args)
 	err := run(ctx, args, env)
 	var u UsageError
 	var x ExitError
@@ -163,7 +164,7 @@ func execute(ctx context.Context, args []string, env Env) int {
 				return 2
 			}
 		}
-		fmt.Fprintf(env.Stderr, "\n%s", env.helpFor(args[0]))
+		fmt.Fprintf(env.Stderr, "\n%s", env.helpFor(args))
 		return 2
 	case errors.Is(err, errTimeout):
 		return 3
@@ -190,9 +191,10 @@ func (e Env) Usage() string {
 	return e.product.usage + commandUsage + moved.String() + agentUsage
 }
 
-// helpFor is a command's help: a capability's own, else the whole usage.
-func (e Env) helpFor(command string) string {
-	if c, ok := capabilities.Command(command); ok {
+// helpFor is the help of the command args run: a capability's own, else the
+// whole usage.
+func (e Env) helpFor(args []string) string {
+	if c, ok := capabilityOf(args); ok {
 		return c.Help
 	}
 	return e.Usage()
@@ -211,15 +213,12 @@ Usage:
                                       database and verify it (Docker image only; stage db help)
   stage db invalidate-access         clear restored sessions and account links before startup
                                       (set STAGE_DATA_DIR explicitly; see stage db help)
-  stage harness [list]                the harnesses this server knows, its machine profile, and which
-                                      ones can run here
   stage harness KIND [status]         KIND's connection setup on the server: state, settings, actions
   stage harness KIND set FIELD=VALUE... [--reset FIELD]...
                                       save connection settings
   stage harness KIND run ACTION [FIELD=VALUE...]
                                       run a setup action offered by KIND's status
   stage harness KIND disconnect       forget KIND's connection credentials (tasks stay)
-  stage machine [ls]                  the machines that run harnesses: kind, status, connections
   stage machine pair [--label L]      a one-time code (10 min) and the stage worker join command
                                       that adds a machine; needs STAGE_PUBLIC_URL on the server
   stage machine key add [--label L] [--expires DUR|TIME] [--max-uses N] [--update-policy P] [--out FILE]
@@ -328,18 +327,6 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
   stage context                       your session, cwd and resolved project
   stage show REF                      the task, tree, schedule, note, project, journal entry or
                                       session a stage link, harness session link or #TASK_ID names
-  stage projects ls
-  stage projects add --title T
-  stage projects edit ID [--title T] [--archived true|false]
-  stage models ls --connection ID [--workspace-id ID]
-  stage capacity [--project P]        what each machine can take now: busy or not, runs, projects; with a
-                                      project, the connection and workspace to create tasks on
-  stage workspaces sources --connection ID       how the harness adds workspaces
-  stage workspaces add --connection ID --source S [--input JSON|-] [--project P]
-                   [--request-id KEY] [--confirm]   ask the harness to add one
-  stage action ls TARGET
-  stage action run ACTION_ID TARGET [--input JSON|-] [--confirm]
-                                      TARGET is --connection ID, --task ID, or --project ID --on-connection ID --workspace-id ID
   stage next [--project P | --all] [--tree ID] [--limit N]
                                       the work you may take, oldest ready first: backlog tasks run by
                                       agent whose needs are completed, unclaimed (default: your
@@ -419,11 +406,11 @@ const agentUsage = `  stage tools [NAME] [--profile runner]
 ` + setupUsage + `  stage guide [TOPIC|--all]           agent workflow guide: the basics, then TOPIC: plan, work, tree,
                                       control, notes, machines, journal, secrets or sudo
 
-Config: --connection ID --workspace-id ID from projects ls (optional --project P)
+Config: --connection ID --workspace-id ID from project list (optional --project P)
         --workspace-id "" clears the workspace on a backlog task.
         Planning backlog: --project P (no harness: any agent can claim it; start needs
         --connection and --workspace-id). Edit: --no-connection removes the harness.
-        --execution-config JSON (models ls shows the choices,
+        --execution-config JSON (harness models shows the choices,
         including launch options such as a worktree, its base ref or branch)
         --prompt-file PATH --image PATH...
 Journal: task add accepts --initial-note TEXT.
@@ -473,8 +460,8 @@ func newCmd(env Env, name string) *cmd {
 	c := &cmd{env: env, fs: flag.NewFlagSet(name, flag.ContinueOnError)}
 	c.fs.SetOutput(io.Discard)
 	c.Command = &capability.Command{
-		Flags: c.fs, Help: env.helpFor(group),
-		Stdin: env.Stdin, Stdout: env.Stdout, Styled: env.Output(), Stderr: env.Stderr, CLI: env.CLIName(),
+		Flags: c.fs, Help: env.helpFor(strings.Fields(name)),
+		Stdin: env.Stdin, Stdout: env.Stdout, Styled: env.Output(), Stderr: env.stderr(), CLI: env.CLIName(),
 		Parsed: c.parseTeam, API: func() *capability.API { return &c.ops().API },
 	}
 	c.fs.StringVar(&c.url, "url", "", "server URL")
@@ -529,8 +516,13 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runStatus(ctx, env, sub)
 	case "auth":
 		return runAuth(ctx, env, sub)
-	case "worker", "service", "machine", "machines", "harness", "serve", "db", "owner":
+	case "worker", "service", "serve", "db", "owner":
 		return env.product.commands(ctx, env, args)
+	case "machine", "machines", "harness":
+		// Administration, unless the verb is the capability's.
+		if _, ok := capabilityOf(args); !ok {
+			return env.product.commands(ctx, env, args)
+		}
 	case "version":
 		return runVersion(env, sub)
 	case "licenses":
@@ -543,16 +535,6 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runUninstall(ctx, env, sub)
 	case "show":
 		return runShow(ctx, env, sub)
-	case "projects":
-		return runProjects(ctx, env, sub)
-	case "capacity":
-		return runCapacity(ctx, env, sub)
-	case "models":
-		return runModels(ctx, env, sub)
-	case "workspaces", "workspace":
-		return runWorkspaces(ctx, env, sub)
-	case "action":
-		return runAction(ctx, env, sub)
 	case "task", "tasks":
 		return runTask(ctx, env, sub)
 	case "tree", "trees":
@@ -577,7 +559,7 @@ func run(ctx context.Context, args []string, env Env) error {
 	case "setup":
 		return runSetup(ctx, env, sub)
 	}
-	if c, ok := capabilities.Command(args[0]); ok {
+	if c, ok := capabilityOf(args); ok {
 		return c.Run(ctx, func(name string) *capability.Command { return newCmd(env, name).Command }, sub)
 	}
 	return missingf("unknown command %q", args[0])
@@ -626,50 +608,6 @@ func runShow(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	return c.out(res, func(w io.Writer) { printRef(w, res) })
-}
-
-func runModels(ctx context.Context, env Env, args []string) error {
-	v, rest := verb(args, "ls")
-	if v != "ls" {
-		return missingf("models %s: unknown", v)
-	}
-	c := newCmd(env, "models ls")
-	var a agenttools.ModelsArgs
-	var workspace string
-	retireDestinationFlag(c, "project")
-	c.fs.Int64Var(&a.ConnectionID, "connection", 0, "show this connection’s capabilities")
-	c.fs.StringVar(&workspace, "workspace-id", "", "exact workspace ID from projects ls")
-	retireDestinationFlag(c, "binding")
-	if err := c.parse(rest); err != nil {
-		return err
-	}
-	a.WorkspaceID = strFlag(c, "workspace-id", workspace)
-	res, err := c.ops().ListModels(ctx, a)
-	if err != nil {
-		return err
-	}
-	return c.out(res, func(w io.Writer) {
-		if res.Capabilities != nil {
-			printCapabilities(w, *res.Capabilities)
-		}
-	})
-}
-
-func runCapacity(ctx context.Context, env Env, args []string) error {
-	c := newCmd(env, "capacity")
-	var a agenttools.CapacityArgs
-	c.fs.StringVar(&a.Project, "project", "", "project id or title")
-	if err := c.parse(args); err != nil {
-		return err
-	}
-	if len(c.pos) > 0 {
-		return missingf("capacity %s: unknown", c.pos[0])
-	}
-	res, err := c.ops().Capacity(ctx, a)
-	if err != nil {
-		return err
-	}
-	return c.out(res, func(w io.Writer) { printCapacity(w, res) })
 }
 
 func runMCP(ctx context.Context, env Env, args []string) error {

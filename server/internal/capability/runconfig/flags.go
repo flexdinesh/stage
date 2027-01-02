@@ -31,7 +31,7 @@ var removedConfigFlags = []string{"provider", "model", "effort", "option", "runt
 func RemovedWorkspaceFlags(c *capability.Command, names ...string) {
 	for _, name := range names {
 		c.Flags.Func(name, "removed", func(string) error {
-			return fmt.Errorf("--%s was removed; set the harness's launch options (worktree, baseRef, branch where it declares them) in --execution-config; models ls --connection ID shows them", name)
+			return fmt.Errorf("--%s was removed; set the harness's launch options (worktree, baseRef, branch where it declares them) in --execution-config; harness models --connection ID shows them", name)
 		})
 	}
 }
@@ -61,7 +61,7 @@ func (f *Flags) inputFlag(c *capability.Command) {
 func (f *Flags) Register(c *capability.Command) {
 	f.inputFlag(c)
 	c.Flags.Int64Var(&f.connection, "connection", 0, "destination connection ID (omit to plan backlog with no harness)")
-	c.Flags.StringVar(&f.workspace, "workspace-id", "", "exact workspace ID from projects ls (empty clears it on edit)")
+	c.Flags.StringVar(&f.workspace, "workspace-id", "", "exact workspace ID from project list (empty clears it on edit)")
 	c.Flags.BoolVar(&f.noConnection, "no-connection", false, "edit: remove the harness, its workspace and execution config (a schedule must be paused)")
 	RetiredDestinationFlag(c, "binding")
 	c.Flags.StringVar(&f.project, "project", "", "project id or title")
@@ -108,7 +108,7 @@ func (f *Flags) Create(c *capability.Command) (Args, error) {
 		return Args{}, capability.Usagef("--execution-config null clears a configuration on edit; omit it here for the defaults")
 	}
 	if c.Given("workspace-id") && f.workspace == "" {
-		return Args{}, capability.Usagef("--workspace-id requires a workspace ID from projects ls")
+		return Args{}, capability.Usagef("--workspace-id requires a workspace ID from project list")
 	}
 	return Args{
 		ConnectionID: f.connection, WorkspaceID: capability.IfGiven(c, "workspace-id", f.workspace), ExecutionConfig: f.executionConfig, Project: f.project, Title: f.title, Prompt: prompt,
@@ -148,6 +148,6 @@ func (f *Flags) Edit(c *capability.Command, id int64) (Edit, error) {
 // is a connection and a workspace.
 func RetiredDestinationFlag(c *capability.Command, name string) {
 	c.Flags.Func(name, "retired", func(string) error {
-		return fmt.Errorf("--%s was retired. Choose the connection and --workspace-id from projects ls", name)
+		return fmt.Errorf("--%s was retired. Choose the connection and --workspace-id from project list", name)
 	})
 }

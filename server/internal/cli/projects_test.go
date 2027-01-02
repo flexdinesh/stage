@@ -7,47 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 )
-
-func TestProjectDestinations(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.RequestURI() {
-		case "GET /api/projects?view=destinations":
-			io.WriteString(w, `{"groups":[{"id":1,"title":"Current"}],"destinations":[
-				{"connectionId":7,"workspaceId":"ws_grouped","title":"Build","connectionLabel":"Codex","machineLabel":"Laptop","discriminator":"4ab2","groupProjectId":1,"available":true},
-				{"connectionId":8,"workspaceId":"ws_ungrouped","title":"Build","connectionLabel":"Codex","machineLabel":"Laptop","discriminator":"5nd9","available":true}
-			]}`)
-		case "GET /api/connections":
-			io.WriteString(w, `{"connections":[]}`)
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	h := &harness{t: t, url: srv.URL}
-	code, out, stderr := h.run("", "projects", "ls")
-	if code != 0 || stderr != "" {
-		t.Fatalf("projects ls = %d, %s, %s", code, out, stderr)
-	}
-	for _, want := range []string{"#1  Current", "ws_grouped", "ws_ungrouped", "Build (4ab2)", "Build (5nd9)", "available"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("project list lacks %q: %s", want, out)
-		}
-	}
-	code, out, stderr = h.run("", "projects", "ls", "--json")
-	if code != 0 || stderr != "" {
-		t.Fatalf("projects ls --json = %d, %s, %s", code, out, stderr)
-	}
-	catalog := decode[agenttools.ProjectsOut](t, out)
-	if len(catalog.Groups) != 1 || catalog.Groups[0].ID != 1 || len(catalog.Destinations) != 2 ||
-		catalog.Destinations[0].GroupProjectID == nil || *catalog.Destinations[0].GroupProjectID != 1 ||
-		catalog.Destinations[1].GroupProjectID != nil {
-		t.Fatalf("project destinations: %+v", catalog)
-	}
-}
 
 func TestLaunchCommandsRequireExactWorkspace(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +25,7 @@ func TestLaunchCommandsRequireExactWorkspace(t *testing.T) {
 		{"schedule", "add", "--cron", "@daily", "--tz", "UTC"},
 	} {
 		args = append(args, "--project", "1", "--connection", "8", "--title", "Work", "--prompt", "Do it")
-		if code, _, stderr := h.run("", args...); code != 1 || !strings.Contains(stderr, "select connectionId and workspaceId from list_projects") {
+		if code, _, stderr := h.run("", args...); code != 1 || !strings.Contains(stderr, "select connectionId and workspaceId from project_list") {
 			t.Errorf("%v = %d, %s", args, code, stderr)
 		}
 	}
@@ -80,14 +40,10 @@ func TestExactWorkspaceFlags(t *testing.T) {
 		case "GET /api/connections":
 			io.WriteString(w, `{"connections":[{"id":7,"active":true},{"id":8,"active":true}]}`)
 		case "GET /api/connections/8/capabilities":
-			switch r.URL.RawQuery {
-			case "":
-				io.WriteString(w, `{"models":[{"id":"connection-model","available":true}]}`)
-			case "workspaceId=" + workspace:
-				io.WriteString(w, `{"models":[{"id":"selected-model","label":"Selected model","available":true}]}`)
-			default:
+			if r.URL.RawQuery != "workspaceId="+workspace {
 				t.Errorf("capabilities scope = %s", r.URL.RawQuery)
 			}
+			io.WriteString(w, `{"models":[{"id":"selected-model","label":"Selected model","available":true}]}`)
 		case "POST /api/tasks", "POST /api/schedules", "PATCH /api/tasks/5", "PATCH /api/schedules/5":
 			var in struct {
 				Title        string          `json:"title"`
@@ -117,12 +73,6 @@ func TestExactWorkspaceFlags(t *testing.T) {
 	}))
 	defer srv.Close()
 	h := &harness{t: t, url: srv.URL}
-	if code, out, stderr := h.run("", "models", "ls", "--connection", "8"); code != 0 || !strings.Contains(out, "connection-model") {
-		t.Fatalf("connection models ls = %d, %s, %s", code, out, stderr)
-	}
-	if code, out, stderr := h.run("", "models", "ls", "--connection", "8", "--workspace-id", workspace); code != 0 || !strings.Contains(out, "selected-model") {
-		t.Fatalf("models ls = %d, %s, %s", code, out, stderr)
-	}
 	for _, kind := range []string{"task", "schedule"} {
 		create := []string{kind, "add", "--title", "create", "--prompt", "Build it", "--connection", "8", "--workspace-id", workspace, "--execution-config", `{"model":"selected-model"}`}
 		if kind == "task" {
@@ -143,41 +93,5 @@ func TestExactWorkspaceFlags(t *testing.T) {
 				t.Errorf("%v = %d, %s, %s", args, code, out, stderr)
 			}
 		}
-	}
-}
-
-func TestProjectAddAndEdit(t *testing.T) {
-	var bodies []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		bodies = append(bodies, r.Method+" "+r.URL.RequestURI()+" "+strings.TrimSpace(string(body)))
-		switch r.Method + " " + r.URL.RequestURI() {
-		case "POST /api/projects?view=destinations":
-			w.WriteHeader(http.StatusCreated)
-			io.WriteString(w, `{"id":4,"title":"Atlas","archivedAt":null,"aliases":[]}`)
-		case "PATCH /api/projects/4?view=destinations":
-			io.WriteString(w, `{"id":4,"title":"Atlas","archivedAt":"2026-01-01T00:00:00Z","aliases":[]}`)
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	h := &harness{t: t, url: srv.URL}
-	if code, out, stderr := h.run("", "projects", "add", "--title", "Atlas"); code != 0 || !strings.Contains(out, "#4  Atlas") {
-		t.Fatalf("projects add = %d, %s, %s", code, out, stderr)
-	}
-	if code, out, stderr := h.run("", "projects", "edit", "4", "--archived", "true"); code != 0 || !strings.Contains(out, "(archived)") {
-		t.Fatalf("projects edit = %d, %s, %s", code, out, stderr)
-	}
-	want := []string{
-		`POST /api/projects?view=destinations {"title":"Atlas"}`,
-		`PATCH /api/projects/4?view=destinations {"archived":true}`,
-	}
-	if strings.Join(bodies, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("requests\n%s\nwant\n%s", strings.Join(bodies, "\n"), strings.Join(want, "\n"))
-	}
-	if code, _, stderr := h.run("", "projects", "edit", "4", "--archived", "maybe"); code != 2 || !strings.Contains(stderr, "--archived") {
-		t.Fatalf("bad --archived = %d, %s", code, stderr)
 	}
 }

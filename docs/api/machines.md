@@ -2,86 +2,16 @@
 
 Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes.
 
-A machine runs harnesses ([ADR 0002](../adr/0002-machines-and-workers.md)). Machine 1 is the local machine, inside this server's process; its default label names where the server runs (the hostname, or the `STAGE_PUBLIC_URL` host in a container, else `Stage server`; [runtime.md](../runtime.md#machine-profile-and-hosted-harnesses)), set once and kept across renames. A remote machine runs `stage worker` and is added by pairing, or unattended with an [enrollment key](#enrollment-keys). A machine keeps its id across leave and join ([ADR 0032](../adr/0032-machine-identity.md), [ADR 0034](../adr/0034-unattended-workers.md)): a join from a removed machine's host, or a code that re-pairs it, brings that machine back. Hierarchy: user, machines, harness connections, sessions.
+Administration and what the Machines page shows. What agents and the CLI read, the [`Machine` shape](../reference/machine.md#wire-shapes), [load](../reference/machine.md#load) and [capacity](../reference/machine.md#capacity), is in [machine](../reference/machine.md).
 
-```jsonc
-// Machine
-{
-  "id": 2,
-  "label": "work laptop",
-  "color": "berry",              // effective preset (PATCH below lists them)
-  "colorOverride": "berry",      // owner-selected preset, omitted for automatic color
-  "icon": "arch",                // macos | arch | debian | ubuntu | windows | laptop | desktop | server: the owner's choice, else its OS when it has an icon, else its form factor; null unknown
-  "iconOverride": "arch",        // owner's choice, omitted for automatic
-  "formFactor": "laptop",        // laptop | desktop | server: the owner's choice, else the one the machine detected (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
-  "formFactorOverride": "laptop", // iconOverride when it is a form factor, else omitted
-  "kind": "remote",              // local (id 1) | remote
-  "online": false,               // local: always true; remote: live, ready worker channel
-  "status": "offline",           // online | offline | negotiating | needs_update
-  // statusReason, when present, explains negotiation or identifies which side to update
-  "lastSeenAt": "2026-11-22T10:00:00Z",  // null for the local machine; remote: last worker contact (join, channel connect and disconnect, at most once a minute while connected)
-  "version": "v1.5.0",           // the build it runs: the server's for local; null when unknown
-  "os": "macos",                 // macos | linux | other, as the machine reports it (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
-  "distro": null,                // a Linux machine's os-release ID ("arch", "fedora"), reported like os; null unknown, not Linux or in a container
-  "cli": "stage",                // the Stage CLI on its PATH: the server's own (local); the name its worker last reported (Stage-Worker-CLI); else inferred from version (stage-dev for a dev build, stage otherwise; the server's identity when no version)
-  "cliInferred": false,          // true: cli is that guess (its worker never reported one); Settings says so beside the commands it names
-  "createdBy": 1,                // the user who created its pairing code
-  "createdAt": "2026-11-22T10:00:00Z",
-  "connections": [{ "id": 7, "harness": "t3", "label": "env a" }],  // its active harness connections
-  // the build it runs: the server's own for local (mode "", updatable false);
-  // what a connected worker reports in ready; null while offline or for a worker that does not report it
-  "build": { "identity": "stage-dev", "version": "0.0.0-dev.g1a2b3c4d5e6f", "commit": "<40 hex>", "channel": "dev",  // stable | dev
-             "mode": "worker", "updatable": true },   // earlier workers can report headless or desktop
-  // worker updates (ADR 0015, ADR 0045); null for the local machine
-  "update": {
-    "policy": "auto",            // off | notify | auto (default for a new machine)
-    "status": "behind",          // up_to_date | behind | ahead | diverged | unsupported | unknown (offline, GitHub unreachable, unstamped main)
-    "target": "<40 hex>",        // what it should run: main's commit (dev); main's version, or under a dev main the newest release main's commit contains (stable); null unknown
-    "reason": "",                // why, for unsupported, unknown, ahead and diverged
-    "last": null,                // the worker's latest run: {target, channel, state: running|succeeded|failed|rolled_back, check, startedAt, finishedAt, exit, message, fix, logTail}
-    // what keeps a behind worker from its target; absent when nothing is known.
-    // command: run it on that machine, fix leads into it. log: true: only last.logTail explains it
-    "problem": { "summary": "not enough disk space", "message": "90 MiB are free on this machine's disk and an update needs 128 MiB.", "fix": "Free some disk space" },
-    // Stage's next own try, counting the first one; absent beside problem: the user has to act
-    "retry": { "at": "2026-12-31T10:05:00Z", "attempt": 2, "attempts": 6 }
-  },
-  // the Stage skill of its agents (ADR 0047); null while offline and when its Stage was not installed by its installer.
-  // status, the worst of places: failed | edited | current | removed | none (no agents there) | worker_outdated (it has no worker.skill)
-  "skill": {
-    "status": "failed",
-    "places": [{ "dir": "~/.claude/skills/stage", "agents": ["claude"], "status": "failed",   // agents: harness kinds found there, [] only others
-                 "problem": { "summary": "no permission to write", "message": "Your user doesn't own ~/.claude/skills. Take it back with:", "command": "sudo chown …" } }]
-  },
-  "load": { "level": "ok", … },  // how loaded it is ("Machine load")
-  "runLimit": null,              // runs that hold back Auto starts there ("Capacity"); null no limit; its owner's reads only
-  "busy": null                   // why it is busy, at its run limit or by its load ("5 of 5 runs", "memory low, 1.2 GB free"); null not busy; "busy" alone for anyone but its owner
-}
-```
+A machine runs harnesses ([ADR 0002](../adr/0002-machines-and-workers.md)). Machine 1 is the local machine, inside this server's process; its default label names where the server runs (the hostname, or the `STAGE_PUBLIC_URL` host in a container, else `Stage server`; [runtime.md](../runtime.md#machine-profile-and-hosted-harnesses)), set once and kept across renames. A remote machine runs `stage worker` and is added by pairing, or unattended with an [enrollment key](#enrollment-keys). A machine keeps its id across leave and join ([ADR 0032](../adr/0032-machine-identity.md), [ADR 0034](../adr/0034-unattended-workers.md)): a join from a removed machine's host, or a code that re-pairs it, brings that machine back. Hierarchy: user, machines, harness connections, sessions.
 
 Statuses are computed when read and when a worker becomes ready; nothing polls. Dev commits compare through GitHub's compare API (anonymous, cached per commit pair; `GH_TOKEN`/`GITHUB_TOKEN` when set). Under `auto`, a `behind`, updatable worker is sent its target when it becomes ready or its policy changes, never backward ([ADR 0015](../adr/0015-worker-updates.md)). A failure that may pass by itself is tried again with `retry`, a blocker is tried again once the worker reports it gone, and a version that did not start is not tried again. When only the user can help, the machine's owner gets one `update_blocked` notification per target ([ADR 0045](../adr/0045-worker-update-recovery.md)).
 
 Legacy workers with `build.mode` set to `desktop` or `headless` remain online but report `build.updatable: false` and `update.status: "unsupported"`. The reason explains how to [move the installation to Stage Worker](../install.md#move-an-existing-worker). Manual updates return 409 `update_unavailable`.
 
 ## Machine load
-Whether a machine has room for work ([ADR 0038](../adr/0038-machine-load.md)): sampled every 15 seconds and judged by this server.
-
-```jsonc
-// Machine.load
-{
-  "level": "overloaded",         // ok (room) | busy (full, keeping up) | overloaded | unknown (never treat as room)
-  "unknownReason": "offline",    // only with unknown: offline | collecting (under a minute of readings) | unsupported (an older worker, or not Linux or macOS)
-  "reasons": [                   // every resource above ok, worst first
-    { "resource": "memory", "level": "overloaded", "message": "memory low, 1.2 GB free", "since": "…" }  // cpu | memory | disk
-  ],
-  "sampledAt": "…",              // this and the readings are omitted without a current one
-  "cpu": { "usedPercent": 61, "cores": 14, "loadPerCore": 0.8, "stallPercent": 0 },
-  "memory": { "totalBytes": 0, "availableBytes": 0, "limited": true, "stallPercent": 0, "pressure": "normal" },
-  "disk": { "totalBytes": 0, "freeBytes": 0 },  // the fullest of the filesystems that hold its home and Stage's data
-  "activeRuns": 3                // runs that hold the machine; its owner's reads only
-}
-```
-
-`stallPercent` is the share of time all work waited (Linux), `limited` says a container limit sets the total, `pressure` is macOS's (`normal`, `warn`, `critical`); each is omitted where the system has none.
+The readings behind a machine's [load](../reference/machine.md#load), for its page.
 
 ## `GET /api/machines/{id}/load`
 200 `{ "points": [{ "at": "…", "cpuPercent": 61.2, "memoryPercent": 96.8, "cpuLevel": "ok", "memoryLevel": "overloaded" }] }`: the last hour, oldest first, a percent `null` when that sample lacked it. Kept in memory, so a server restart starts over. 403 `resource_forbidden` for someone who reaches the machine only through a connection. 404 unknown or removed.
@@ -125,44 +55,10 @@ Whether a machine has room for work ([ADR 0038](../adr/0038-machine-load.md)): s
 }
 ```
 
-Read from the harnesses on each request (`sessionList`, [capabilities](capabilities.md)) and never stored. A connection that fails or cannot list is a source with a `reason`; the others still answer. People only: 403 for agents. On a shared server only the machine's owner, else 403 `resource_forbidden`. 404 unknown or removed.
-
-## Capacity
-What each machine can take now ([ADR 0040](../adr/0040-auto-machine.md)), for planning work across machines. A machine is **busy** at its run limit or at load level `busy` or `overloaded`. Busy holds back only Stage's own starts of Auto tasks ([execution](../execution.md#auto-machine)); any other start goes ahead.
-
-## `GET /api/capacity`
-Query `projectId?`: only where that project can run. Allowed through a worker's agent gateway. 200:
-
-```jsonc
-{
-  "project": { "id": 7, "title": "stage" },  // with projectId
-  "waiting": 1,                  // Auto tasks waiting for a machine that is not busy; omitted on a shared server
-  "machines": [{
-    "id": 2, "label": "studio", "os": "linux", "distro": "arch",
-    "here": true,                // the machine the request came from
-    "online": true,
-    "usable": true,              // online, a harness set up and, with projectId, a workspace of it
-    "unusable": "",              // why not: "offline", "no workspace of stage", "no harness set up"; omitted when usable
-    "busy": true, "busyReason": "5 of 5 runs",
-    "load": "ok",
-    "runs": 5, "runLimit": 5,    // runLimit omitted without one; both omitted on someone else's machine
-    "harnesses": [{ "connectionId": 4, "harness": "t3", "name": "T3 Code",
-      "workspaces": [{ "workspaceId": "ws_…", "path": "/home/me/stage" }] }],  // with projectId: create_task destinations
-    "projects": [{ "id": 7, "title": "stage" }]  // without projectId: projects with a workspace there
-  }]
-}
-```
-
-Only machines and connections the caller can see. 400 a bad `projectId`. 404 unknown project.
-
-## `GET /api/machines`
-200 `{ "machines": [Machine] }`, machines not removed, by id (local first).
+Read from the harnesses on each request (`sessionList`, [capabilities](../reference/harness.md#models-and-launch-options)) and never stored. A connection that fails or cannot list is a source with a `reason`; the others still answer. People only: 403 for agents. On a shared server only the machine's owner, else 403 `resource_forbidden`. 404 unknown or removed.
 
 ## `GET /api/machines/removed`
 200 `{ "machines": [{ "id": 2, "label": "work laptop", "os": "macos", "lastSeenAt": "…", "removedAt": "…" }] }`: removed remote machines a pairing code can re-pair, most recently removed first (`os` `""` when unknown). Refused through a worker's agent gateway like other human routes.
-
-## `GET /api/machines/{id}`
-200 `Machine`. 404 unknown or removed.
 
 ## `PATCH /api/machines/{id}`
 Owner only. Send one of six strict request bodies.
@@ -186,7 +82,7 @@ A round trip through the machine's worker channel. 200 `{ "machineId": 2, "laten
 Body (strict) `{ "to"?: string, "check"?: bool }`. Asks a remote machine's worker to update itself (`worker.update`, [runtime.md](../runtime.md#worker-updates)), regardless of policy. `to` defaults to the machine's `update.target`; otherwise a stable worker takes a published stable release (`X.Y.Z`) and a dev worker a full commit of `main`, either possibly older than what it runs. `check` runs `mise run check` before a dev build. 202 `{ "target": string }` once the worker started the update; `update.last` reads `running` from then on, and its outcome arrives there. 400 a malformed target, a commit not on `main` or an unpublished release; 409 `local_machine`, `machine_offline`, `machine_setup_starting`, `update_unavailable` (the worker looked again and still cannot update itself, or does not report its build; the message says why), `update_running`, `update_target_unknown` (no target and none known), `github_unavailable`, `operation_unavailable`; 504 `lost_reply` (unknown outcome); 404 unknown or removed. Refused through a worker's agent gateway.
 
 ## `POST /api/machines/{id}/skill`
-Body (strict) `{ "action": "install"|"remove" }`. Installs the Stage skill for the machine's agents, or removes it and keeps it away ([ADR 0047](../adr/0047-agent-skill.md)). Both keep an edited copy beside it as `SKILL.md.edited`. 200 `{ "skill": … }`, the new `skill` (above), which says `failed` when a folder could not be written. On a remote machine the worker does it (`worker.skill`). Human route, the owner's only.
+Body (strict) `{ "action": "install"|"remove" }`. Installs the Stage skill for the machine's agents, or removes it and keeps it away ([ADR 0047](../adr/0047-agent-skill.md)). Both keep an edited copy beside it as `SKILL.md.edited`. 200 `{ "skill": … }`, the new [`skill`](../reference/machine.md#wire-shapes), which says `failed` when a folder could not be written. On a remote machine the worker does it (`worker.skill`). Human route, the owner's only.
 
 Errors: 400 another action; 404 unknown machine; 409 `skill_unmanaged` (that Stage was not installed by its installer), `machine_offline`, `machine_setup_starting`, `operation_unavailable` (an older worker: update it first); 504 `lost_reply`.
 

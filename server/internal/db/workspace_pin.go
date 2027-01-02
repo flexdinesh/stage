@@ -11,7 +11,7 @@ import (
 type WorkspacePin = store.WorkspacePin
 
 func DestinationRequired() error {
-	return &ConflictError{Code: "destination_required", Msg: "Choose a connection and workspace before launching. Agents can find both IDs in list_projects or GET /api/projects?view=destinations."}
+	return &ConflictError{Code: "destination_required", Msg: "Choose a connection and workspace before launching. Agents can find both IDs in project_list or GET /api/projects?view=destinations."}
 }
 
 func DestinationUnavailable() error {

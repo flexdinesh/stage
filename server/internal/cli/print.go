@@ -55,84 +55,11 @@ func printContext(w io.Writer, c agenttools.ContextOut) {
 	}
 }
 
-// printCapacity prints one line per machine, then where to create tasks for a
-// project, or each machine's projects.
-func printCapacity(w io.Writer, c contract.Capacity) {
-	table(w, "ID\tMACHINE\tOS\tSTATUS\tRUNS", func(tw io.Writer) {
-		for _, m := range c.Machines {
-			label := m.Label
-			if m.Here {
-				label += " (this one)"
-			}
-			status := "free"
-			switch {
-			case !m.Usable:
-				status = "can't take work: " + m.Unusable
-			case m.Busy:
-				status = "busy: " + m.BusyReason
-			}
-			runs := "-"
-			if m.Runs != nil {
-				runs = fmt.Sprint(*m.Runs)
-				if m.RunLimit != nil {
-					runs += fmt.Sprintf(" of %d", *m.RunLimit)
-				}
-			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", m.ID, label, orDash(m.OS), status, runs)
-		}
-	})
-	for _, m := range c.Machines {
-		if c.Project != nil && !m.Usable || len(m.Harnesses) == 0 {
-			continue
-		}
-		fmt.Fprintf(w, "\n%s\n", m.Label)
-		for _, h := range m.Harnesses {
-			if len(h.Workspaces) == 0 {
-				fmt.Fprintf(w, "  %s  --connection %d\n", h.Name, h.ConnectionID)
-			}
-			for _, ws := range h.Workspaces {
-				fmt.Fprintf(w, "  %s  --connection %d --workspace-id %s  (%s)\n", h.Name, h.ConnectionID, ws.WorkspaceID, ws.Path)
-			}
-		}
-		if len(m.Projects) > 0 {
-			names := make([]string, len(m.Projects))
-			for i, p := range m.Projects {
-				names[i] = fmt.Sprintf("%d %s", p.ID, p.Title)
-			}
-			fmt.Fprintf(w, "  projects: %s\n", strings.Join(names, ", "))
-		}
-	}
-	if c.Waiting != nil && *c.Waiting > 0 {
-		fmt.Fprintf(w, "\n%d Auto tasks wait for a machine\n", *c.Waiting)
-	}
-}
-
 func dash(s string) string {
 	if s == "" {
 		return "-"
 	}
 	return s
-}
-
-func printCapabilities(w io.Writer, c execution.Capabilities) {
-	for _, m := range c.Models {
-		fmt.Fprintf(w, "%s  %s  %s\n", m.ID, m.Label, m.Reason)
-	}
-	for _, v := range c.Modes {
-		fmt.Fprintf(w, "mode %s  %s\n", v.ID, v.Reason)
-	}
-	for _, o := range c.Options {
-		vals := "TEXT"
-		if o.EffectiveKind() != execution.OptionText {
-			vals = optionValues(o.Values, "|")
-		}
-		when := ""
-		if o.DependsOn != nil {
-			when = fmt.Sprintf(", with %s=%s", o.DependsOn.Option, optionValues([]execution.OptionValue{o.DependsOn.Value}, ""))
-		}
-		fmt.Fprintf(w, "option %s=%s  %s (any model%s)\n", o.ID, vals, o.Title(), when)
-	}
-	fmt.Fprintln(w, "Use --json for model options, permissions and operation availability.")
 }
 
 func printTaskRows(w io.Writer, res agenttools.TasksOut) {

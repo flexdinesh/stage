@@ -143,7 +143,7 @@ func TestSharedCLICredentialDelivery(t *testing.T) {
 	defer stdio.Close()
 	stdioProjects := func(wantError bool) {
 		t.Helper()
-		out, err := stdio.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_projects"})
+		out, err := stdio.CallTool(t.Context(), &mcp.CallToolParams{Name: "project_list"})
 		if err != nil || out.IsError != wantError {
 			t.Fatalf("stdio projects: want tool error %v, result %v, transport error %v", wantError, out, err)
 		}

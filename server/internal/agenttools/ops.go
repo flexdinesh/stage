@@ -71,7 +71,7 @@ type IDArgs struct {
 	ID int64 `json:"id" jsonschema:"task id"`
 }
 
-// ---- context, projects, models ----
+// ---- context ----
 
 // ContextOut is get_context.
 type ContextOut struct {
@@ -98,24 +98,6 @@ type ContextOut struct {
 	// Machines says that more than one machine can run Project, and how to
 	// see what each can take ("": at most one can).
 	Machines string `json:"machines,omitempty"`
-}
-
-// CapacityArgs is get_capacity.
-type CapacityArgs struct {
-	Project string `json:"project,omitempty" jsonschema:"project id or title: only machines that can run it are usable, with the connectionId and workspaceId to create tasks there; omitted = every machine with its projects"`
-}
-
-// Capacity is what each machine can take now.
-func (o *Ops) Capacity(ctx context.Context, a CapacityArgs) (contract.Capacity, error) {
-	var project int64
-	if strings.TrimSpace(a.Project) != "" {
-		p, _, err := agentctx.ResolveProject(ctx, o.Client, agentctx.Caller{}, a.Project)
-		if err != nil {
-			return contract.Capacity{}, err
-		}
-		project = p.ID
-	}
-	return o.Client.Capacity(ctx, project)
 }
 
 // Context resolves the caller's session, directory and project.
@@ -163,53 +145,6 @@ func (o *Ops) Context(ctx context.Context, a CallerArgs) (ContextOut, error) {
 		out.TreeTitle = d.Task.TreeTitle
 	}
 	return out, nil
-}
-
-// ProjectsOut is list_projects.
-type ProjectsOut struct {
-	Connections []contract.ConnectionSummary `json:"connections"`
-	client.ProjectSummaries
-}
-
-// ListProjectsArgs is list_projects.
-type ListProjectsArgs struct {
-	Archived string `json:"archived,omitempty" jsonschema:"false (default: active projects) | true (archived only) | all"`
-}
-
-func (o *Ops) ListProjects(ctx context.Context, a ListProjectsArgs) (ProjectsOut, error) {
-	ps, err := o.Client.ProjectSummariesArchived(ctx, a.Archived)
-	if err != nil {
-		return ProjectsOut{}, err
-	}
-	cs, err := o.Client.Connections(ctx)
-	if err != nil {
-		return ProjectsOut{}, err
-	}
-	connections := make([]contract.ConnectionSummary, 0, len(cs))
-	for _, c := range cs {
-		connections = append(connections, contract.SummarizeConnection(c, ""))
-	}
-	return ProjectsOut{ProjectSummaries: ps, Connections: connections}, nil
-}
-
-type ModelsArgs struct {
-	ConnectionID int64   `json:"connectionId" jsonschema:"harness connection from list_projects"`
-	WorkspaceID  *string `json:"workspaceId,omitempty" jsonschema:"exact workspace on the selected connection from list_projects"`
-}
-type ModelsOut struct {
-	Capabilities *execution.Capabilities `json:"capabilities,omitempty"`
-}
-
-func (o *Ops) ListModels(ctx context.Context, a ModelsArgs) (ModelsOut, error) {
-	if a.ConnectionID <= 0 {
-		return ModelsOut{}, errors.New("connectionId is required: choose a harness connection from list_projects")
-	}
-	if err := runconfig.ValidateWorkspace(a.WorkspaceID); err != nil {
-		return ModelsOut{}, err
-	}
-	c, err := runconfig.Capabilities(ctx, &o.API, a.ConnectionID, a.WorkspaceID)
-	c.Actions = slices.DeleteFunc(c.Actions, func(a execution.Action) bool { return !a.Allows(execution.CallerAgent) })
-	return ModelsOut{Capabilities: &c}, err
 }
 
 func strPtr(s string) *string {

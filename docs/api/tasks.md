@@ -134,7 +134,7 @@ send null. Without `connectionId` the task names no harness
 `executionConfig` or `start` with it is 409
 `destination_required` (`executionConfig` is 400). The caller's connection
 is never borrowed. Select an exact workspace before starting. `bindingId`
-returns 400 with replacement guidance. [Workspace selection](projects.md#task-and-schedule-workspace-selection)
+returns 400 with replacement guidance. [Workspace selection](../reference/project.md#task-and-schedule-workspace-selection)
 
 `claim: true` creates the task and opens the caller's claim in one
 transaction ([ADR 0022](../adr/0022-claim-replaces-adoption.md)), with or

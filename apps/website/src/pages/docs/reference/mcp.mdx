@@ -42,7 +42,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Close or reopen | `close_task`, `reopen_task` |
 | Hide or delete | `archive_task`, `delete_task` |
 
-`create_task` saves to backlog by default. Provide `project` to plan or select `connectionId` and `workspaceId` from `list_projects` to launch. Use `start` for an immediate launch or `claim` to take the work yourself.
+`create_task` saves to backlog by default. Provide `project` to plan or select `connectionId` and `workspaceId` from `project_list` to launch. Use `start` for an immediate launch or `claim` to take the work yourself.
 
 ### Agent work
 
@@ -98,7 +98,7 @@ A note is markdown for you, with an optional project and task. Agents write one 
 | Tick boxes by number | `note_tick` |
 | Put away, restore or remove | `note_archive`, `note_delete` |
 
-The former names, such as `create_note`, `list_trees` and `run_schedule`, still work for one minor release. `stage tools` lists only the new ones.
+The former names, such as `create_note`, `list_trees`, `run_schedule` and `list_projects`, still work for one minor release. `stage tools` lists only the new ones.
 
 Open boxes on a task’s note show on the task and the Dashboard. They never stop the task from completing.
 
@@ -110,16 +110,16 @@ From a task Stage started, `exec_run` asks you to [run one command](/docs/guides
 
 | Action | Tools |
 |---|---|
-| Resolve the caller, preferences or a link | `get_context`, `get_preferences`, `read_ref` |
-| Find projects and their history | `list_projects`, `get_project`, `get_project_events` |
-| Create or edit | `create_project`, `update_project` |
-| Inspect project groups | `list_project_groups`, `get_project_group` |
-| Check or change workspace grouping | `preview_membership`, `set_membership` |
-| Add a workspace | `list_workspace_sources`, `add_workspace` |
-| See what each machine can take now | `get_capacity` |
-| Inspect machines and destinations | `list_machines`, `get_machine`, `list_connections` |
-| Inspect harnesses and models | `list_harnesses`, `get_harness_status`, `list_models` |
-| Discover and run harness actions | `list_actions`, `run_action` |
+| Resolve the caller, preferences or a link | `get_context`, `harness_preferences`, `read_ref` |
+| Find projects and their history | `project_list`, `project_show`, `project_events` |
+| Create or edit | `project_create`, `project_edit` |
+| Inspect project groups | `project_group_list`, `project_group_show` |
+| Check or change workspace grouping | `project_membership_preview`, `project_membership_set` |
+| Add a workspace | `project_workspace_sources`, `project_workspace_add` |
+| See what each machine can take now | `machine_capacity` |
+| Inspect machines and destinations | `machine_list`, `machine_show`, `harness_connections` |
+| Inspect harnesses and models | `harness_list`, `harness_status`, `harness_models` |
+| Discover and run harness actions | `harness_action_list`, `harness_action_run` |
 | Read saved snippets | `snippet_list`, `snippet_show` |
 | Save, change or remove snippets | `snippet_create`, `snippet_edit`, `snippet_delete` |
 | Remove an image from a backlog task, a schedule or an upload | `delete_attachment` |

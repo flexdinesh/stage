@@ -13,7 +13,7 @@ func RequireAvailable(what string, a Availability) error {
 	}
 	reason := a.Reason
 	if strings.TrimSpace(reason) == "" {
-		reason = "choose an available value from list_models for this connection"
+		reason = "choose an available value from harness_models for this connection"
 	}
 	return fmt.Errorf("%s is unavailable: %s", what, reason)
 }
@@ -147,7 +147,7 @@ func (o Option) check(v OptionValue) error {
 		}
 	default:
 		if !slices.Contains(o.Values, v) {
-			return fmt.Errorf("option %s is unavailable for this model; choose a value from list_models", o.ID)
+			return fmt.Errorf("option %s is unavailable for this model; choose a value from harness_models", o.ID)
 		}
 		if reason, ok := o.UnavailableValues[v.Str]; ok && !v.IsBool {
 			return fmt.Errorf("option %s can't be %s now: %s", o.ID, v.Str, reason)
@@ -168,7 +168,7 @@ func validOptions(options []ModelOption, allowed []Option) error {
 		seen[v.ID] = true
 		i := slices.IndexFunc(allowed, func(o Option) bool { return o.ID == v.ID })
 		if i < 0 {
-			return fmt.Errorf("option %s is unavailable for this model; choose a value from list_models", v.ID)
+			return fmt.Errorf("option %s is unavailable for this model; choose a value from harness_models", v.ID)
 		}
 		if err := allowed[i].check(v.Value); err != nil {
 			return err

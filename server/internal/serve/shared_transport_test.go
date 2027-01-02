@@ -440,7 +440,7 @@ func assertLegacyClients(t *testing.T, socket string) {
 	}
 	session := connectStdio(t, socket)
 	defer session.Close()
-	out, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_projects"})
+	out, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "project_list"})
 	if err != nil || !out.IsError || !strings.Contains(mcpText(out), "Sign in to continue") {
 		t.Fatalf("legacy stdio MCP: %+v %v", out, err)
 	}

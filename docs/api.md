@@ -10,12 +10,11 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [access.md](api/access.md) | Users, attribution, `/api/me`, login and account routes, credentials, team selection per request |
 | [teams.md](api/teams.md) | Teams, members, team catalog, sharing a machine or connection, team-bound worker registrations |
 | [shared-work.md](api/shared-work.md) | Who sees, starts, automates and controls work on a Teams server: visibility, evidence, published results, starts, automation, live sessions, machine runs |
-| [machines.md](api/machines.md) | `/api/machines`: records, load, sessions started outside Stage, capacity (`/api/capacity`), updates, pairing, enrollment keys |
+| [machines.md](api/machines.md) | Machine administration: load history, sessions started outside Stage, updates, pairing, enrollment keys. Records, load and capacity: [machine](reference/machine.md) |
 | [worker.md](api/worker.md) | `/api/worker/*`: join, channel, observation, agent gateway |
-| [connections.md](api/connections.md) | Harness and connection records, generic harness routes, session identity, state mapping, session context lookup |
+| [connections.md](api/connections.md) | Connection settings and setup routes, session identity, state mapping, session context lookup. Kinds, status, connections, models, launch options and actions: [harness](reference/harness.md) |
 | [connection-setup.md](api/connection-setup.md) | Setup, status details and disconnect for T3, OpenCode, Claude Code and Codex; `POST /api/sync` |
-| [capabilities.md](api/capabilities.md) | What a connection offers a launch (models, options, workspace sources) and its declared actions and facts |
-| [projects.md](api/projects.md) | Projects, project groups, workspace discovery, adding and choosing a workspace, folder browsing, route authorization |
+| [projects.md](api/projects.md) | What the app reads of projects and groups, icons, workspace discovery, folder browsing, route authorization. Destinations, moving, adding and choosing a workspace: [project](reference/project.md) |
 | [tasks.md](api/tasks.md) | `Task`, list, create, read, update, start, launch links, pause, resume, stop, archive, duplicate, images (`/api/uploads`, `/api/attachments`) |
 | [secret.md](reference/secret.md) | One-time secrets: agent routes, states and errors, with their CLI and MCP tools |
 | [secret-requests.md](api/secret-requests.md) | One-time secrets, the owner's side: reviews, decisions, private saved entries |
@@ -91,7 +90,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 { "id": "baseRef", "value": "origin/main" }
 ```
 
-Where and how a session starts is a harness launch option in `executionConfig.options` (#420): the connection's capabilities declare them (see [capabilities](api/capabilities.md#get-apiconnectionsconnectionidcapabilities)) and its adapter translates them. T3: `worktree` (boolean), `baseRef` and `branch` (text, only with `worktree` `true`), sent as T3 `workspaceStrategy` (`root`, or `worktree` with `baseRef`, `branch` and `startFromOrigin` when `baseRef` starts with `origin/` or `upstream/`; T3 requires `baseRef` for a worktree, so a launch without one returns the task to backlog with the reason). Claude Code and OpenCode: `worktree` (the harness picks the base and branch). Codex: none. A dependent never starts from its predecessor's branch, and since API v10 the handoff no longer names it: it carries the predecessor's published result (PR, commit, links, summary). API v8 removed `workspace` (400, see [API v8 changes](api/changes-v8.md#api-v8-changes)).
+Where and how a session starts is a harness launch option in `executionConfig.options` (#420): the connection's capabilities declare them (see [capabilities](reference/harness.md#models-and-launch-options)) and its adapter translates them. T3: `worktree` (boolean), `baseRef` and `branch` (text, only with `worktree` `true`), sent as T3 `workspaceStrategy` (`root`, or `worktree` with `baseRef`, `branch` and `startFromOrigin` when `baseRef` starts with `origin/` or `upstream/`; T3 requires `baseRef` for a worktree, so a launch without one returns the task to backlog with the reason). Claude Code and OpenCode: `worktree` (the harness picks the base and branch). Codex: none. A dependent never starts from its predecessor's branch, and since API v10 the handoff no longer names it: it carries the predecessor's published result (PR, commit, links, summary). API v8 removed `workspace` (400, see [API v8 changes](api/changes-v8.md#api-v8-changes)).
 
 ## Section index
 
@@ -105,12 +104,12 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | Health | [health.md](api/health.md#health) |  |
 | Users | [access.md](api/access.md#users) | Work attribution |
 | Shared access transport | [access.md](api/access.md#shared-access-transport) | Team selection, [Visibility](api/shared-work.md#visibility), [Evidence and references](api/shared-work.md#evidence-and-references), [Published results](api/shared-work.md#published-results), [Team catalog](api/teams.md#team-catalog), [Starts](api/shared-work.md#starts), [Automation](api/shared-work.md#automation), [Live sessions](api/shared-work.md#live-sessions), [Machine runs](api/shared-work.md#machine-runs), [Teams](api/teams.md#teams), [Machine and connection sharing](api/teams.md#machine-and-connection-sharing), [Worker registrations](api/teams.md#worker-registrations) |
-| Machines | [machines.md](api/machines.md#machines) | Machine load, Sessions started outside Stage, Enrollment keys, [Worker routes (`/api/worker/*`)](api/worker.md#worker-routes-apiworker), [Worker observation](api/worker.md#worker-observation) |
-| Harness connections (API v6) | [connections.md](api/connections.md#harness-connections-api-v6) | Per machine (`/api/machines/{id}/harnesses...`) |
+| Machines | [machines.md](api/machines.md#machines) | [`Machine`](reference/machine.md#wire-shapes), [Load](reference/machine.md#load), [Capacity](reference/machine.md#capacity), Machine load, Sessions started outside Stage, Enrollment keys, [Worker routes (`/api/worker/*`)](api/worker.md#worker-routes-apiworker), [Worker observation](api/worker.md#worker-observation) |
+| Harness connections (API v6) | [connections.md](api/connections.md#harness-connections-api-v6) | Per machine (`/api/machines/{id}/harnesses...`), [Harness kinds](reference/harness.md#harness-kinds), [Connection status](reference/harness.md#connection-status), [Connections](reference/harness.md#connections) |
 | T3 connection, sync | [connection-setup.md](api/connection-setup.md#t3-connection-sync) | T3 details, Action `pair`, Action `auto-pair`, Disconnect (`DELETE /api/harnesses/t3/connection`), Settings (`PUT /api/harnesses/t3/settings`) |
 | Logical project groups | [projects.md](api/projects.md#logical-project-groups) |  |
-| Projects | [projects.md](api/projects.md#projects) | Workspace discovery and project identity, Add a workspace, Browse folders, Retired workspace routes, Workspace route authorization, [Harness and connection records](api/connections.md#harness-and-connection-records), [Identity contract (API 5)](api/connections.md#identity-contract-api-5), [OpenCode, Claude Code and Codex setup](api/connection-setup.md#opencode-claude-code-and-codex-setup) |
-| Tasks | [tasks.md](api/tasks.md#tasks) | [`GET /api/tasks/:id/sessions/:attempt`](api/sessions.md#get-apitasksidsessionsattempt), [`GET /api/connections/:connectionId/capabilities`](api/capabilities.md#get-apiconnectionsconnectionidcapabilities), [Declared actions and facts](api/capabilities.md#declared-actions-and-facts), [Session interaction (API v6)](api/sessions.md#session-interaction-api-v6) |
+| Projects | [projects.md](api/projects.md#projects) | Workspace discovery and project identity, [Add a workspace](reference/project.md#add-a-workspace), [Move a workspace](reference/project.md#move-a-workspace), Browse folders, Retired workspace routes, Workspace route authorization, [Harness and connection records](api/connections.md#harness-and-connection-records), [Identity contract (API 5)](api/connections.md#identity-contract-api-5), [OpenCode, Claude Code and Codex setup](api/connection-setup.md#opencode-claude-code-and-codex-setup) |
+| Tasks | [tasks.md](api/tasks.md#tasks) | [`GET /api/tasks/:id/sessions/:attempt`](api/sessions.md#get-apitasksidsessionsattempt), [`GET /api/connections/:connectionId/capabilities`](reference/harness.md#models-and-launch-options), [Declared actions and facts](reference/harness.md#declared-actions-and-facts), [Session interaction (API v6)](api/sessions.md#session-interaction-api-v6) |
 | One-time secret requests | [secret.md](reference/secret.md) | [Owner review and saved input](api/secret-requests.md) |
 | Elevated commands | [exec.md](reference/exec.md) | [Agent routes](reference/exec.md#agent-routes), [person routes](reference/exec.md#person-routes) |
 | Journals | [journal.md](reference/journal.md) |  |
@@ -128,7 +127,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | References | [agent-interface.md](api/agent-interface.md#references) |  |
 | Stage links | [desktop.md](api/desktop.md#stage-links) | [Open in the desktop app](api/desktop.md#open-in-the-desktop-app) |
 | Notes | [note.md](reference/note.md) |  |
-| Snippets | [snippet.md](reference/snippet.md) | [Task and schedule workspace selection](api/projects.md#task-and-schedule-workspace-selection) |
+| Snippets | [snippet.md](reference/snippet.md) | [Task and schedule workspace selection](reference/project.md#task-and-schedule-workspace-selection) |
 | Preferences | [notifications.md](api/notifications.md#preferences) |  |
 | Notifications (Web Push) | [notifications.md](api/notifications.md#notifications-web-push) | Push payload, Presence |
 | Notifications inbox | [notifications.md](api/notifications.md#notifications-inbox) | Team delivery (#903) |

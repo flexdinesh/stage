@@ -346,7 +346,7 @@ and help, your fields (`path` in monospace), and your confirmation as a
 checkbox the person must tick. One source shows no Source choice; two to
 four show joined buttons (a dropdown on phones); more show a dropdown.
 Write labels short enough to read in joined buttons.
-[Workspace add API](api/projects.md#add-a-workspace) ·
+[Workspace add API](reference/project.md#add-a-workspace) ·
 [Execution contract](execution.md#workspace-add)
 
 ### Browsing folders for path fields
@@ -413,7 +413,7 @@ A session action unavailable for one session (already archived, still
 running) is reported on that session's observation as `actions` states in
 the harness's own words, never by a Stage rule
 ([execution](execution.md#actions-and-facts)).
-See the [action and facts API](api/capabilities.md#declared-actions-and-facts).
+See the [action and facts API](reference/harness.md#declared-actions-and-facts).
 
 ### Connect local OpenCode
 
@@ -431,8 +431,8 @@ See the [action and facts API](api/capabilities.md#declared-actions-and-facts).
    `/api/machines/{id}/harnesses/` for a selected machine.
 4. The [OpenCode panel](../packages/app/src/harnesses/opencode/Setup.tsx) calls
    the route through its scoped client. `stage harness opencode run connect-local`
-   uses the same setup contract. With a connection ID, `stage action ls --connection ID`
-   lists actions and `stage action run --connection ID connect-local` dispatches it.
+   uses the same setup contract. With a connection ID, `stage harness action list --connection ID`
+   lists actions and `stage harness action run connect-local --connection ID` dispatches it.
 
 ## Optional UI and CLI slots
 

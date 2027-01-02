@@ -33,9 +33,9 @@ Usage:
 Cron: 5 fields (minute hour day-of-month month day-of-week) or @hourly, @daily,
 @weekly, @monthly. ZONE is an IANA name such as America/New_York.
 Config: [--prompt TEXT|- | --prompt-file PATH] [--image PATH]... [--project P]
-        [--connection ID --workspace-id ID] from projects ls: required unless run by agent
+        [--connection ID --workspace-id ID] from project list: required unless run by agent
         or paused. Edit: --no-connection removes the harness (pause the schedule first).
-        [--execution-config JSON] models ls shows the choices; null clears it on edit.
+        [--execution-config JSON] harness models shows the choices; null clears it on edit.
         edit also takes --title.
 --notes is the first journal note of each task it creates.
 --caller-connection ID --caller-session ID on create: the session that creates it.

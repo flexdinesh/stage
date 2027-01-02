@@ -220,7 +220,7 @@ func (s *server) addedRow(ctx context.Context, connection int64, info execution.
 	return &rows[i], nil
 }
 
-// joinProject applies the membership edit set_membership uses: preview,
+// joinProject applies the membership edit project_membership_set uses: preview,
 // then set with its token. A changed preview is previewed once more.
 func (s *server) joinProject(ctx context.Context, connection int64, workspaceID string, project int64) error {
 	in := db.GroupEditInput{ConnectionID: connection, WorkspaceID: workspaceID, TargetProjectID: &project}

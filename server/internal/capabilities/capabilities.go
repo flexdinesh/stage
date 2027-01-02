@@ -7,8 +7,11 @@ import (
 	"slices"
 
 	"github.com/flexdinesh/stage/server/internal/capabilities/exec"
+	"github.com/flexdinesh/stage/server/internal/capabilities/harness"
 	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
+	"github.com/flexdinesh/stage/server/internal/capabilities/machine"
 	"github.com/flexdinesh/stage/server/internal/capabilities/note"
+	"github.com/flexdinesh/stage/server/internal/capabilities/project"
 	"github.com/flexdinesh/stage/server/internal/capabilities/schedule"
 	"github.com/flexdinesh/stage/server/internal/capabilities/secret"
 	"github.com/flexdinesh/stage/server/internal/capabilities/snippet"
@@ -24,6 +27,9 @@ var all = []capability.Capability{
 	secret.Capability,
 	snippet.Capability,
 	tree.Capability,
+	project.Capability,
+	machine.Capability,
+	harness.Capability,
 }
 
 // All lists the capabilities.

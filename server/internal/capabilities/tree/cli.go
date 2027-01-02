@@ -333,7 +333,7 @@ func targetMachine(ctx context.Context, api *capability.API, v string) (int64, e
 	case 1:
 		return found[0], nil
 	case 0:
-		return 0, capability.Usagef("tree target: no machine %q (stage machine ls)", v)
+		return 0, capability.Usagef("tree target: no machine %q (stage machine list)", v)
 	}
 	return 0, capability.Usagef("tree target: %d machines are labeled %q: pass its id", len(found), v)
 }

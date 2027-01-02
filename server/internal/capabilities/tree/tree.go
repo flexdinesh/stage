@@ -372,11 +372,11 @@ func Resume(ctx context.Context, api *capability.API, a IDArgs) (client.TreePaus
 // TargetArgs is tree_target.
 type TargetArgs struct {
 	ID          int64   `json:"id" jsonschema:"tree id"`
-	MachineID   *int64  `json:"machineId,omitempty" jsonschema:"machine id from list_machines: each member keeps its harness there"`
+	MachineID   *int64  `json:"machineId,omitempty" jsonschema:"machine id from machine_list: each member keeps its harness there"`
 	AutoMachine *bool   `json:"autoMachine,omitempty" jsonschema:"true: Stage picks each member's machine when it starts, one that has the project and is not busy, keeping its harness and model; false pins each where it is planned. Set true only when the user asks for it; not with machineId"`
-	Harness     *string `json:"harness,omitempty" jsonschema:"harness kind from list_harnesses: each member keeps its machine"`
-	Model       *string `json:"model,omitempty" jsonschema:"model id from list_models; empty = the harness default"`
-	Effort      *string `json:"effort,omitempty" jsonschema:"a value of the model's effort option (its first choice option, as list_models declares it); empty = the harness default"`
+	Harness     *string `json:"harness,omitempty" jsonschema:"harness kind from harness_list: each member keeps its machine"`
+	Model       *string `json:"model,omitempty" jsonschema:"model id from harness_models; empty = the harness default"`
+	Effort      *string `json:"effort,omitempty" jsonschema:"a value of the model's effort option (its first choice option, as harness_models declares it); empty = the harness default"`
 }
 
 func Target(ctx context.Context, api *capability.API, a TargetArgs) (client.TreeTarget, error) {
