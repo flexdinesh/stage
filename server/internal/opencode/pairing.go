@@ -135,7 +135,7 @@ func ParsePairLink(raw string) (endpoint, code string, err error) {
 		return "", "", errors.New("Paste the link printed by opencode pair")
 	case e != nil || (u.Scheme != "https" && u.Scheme != "http"):
 		return "", "", fmt.Errorf("%s must be an http:// or https:// URL", field)
-	case u.Host == "":
+	case u.Hostname() == "":
 		return "", "", fmt.Errorf("%s needs a host", field)
 	case u.User != nil:
 		return "", "", fmt.Errorf("%s must not include credentials", field)
@@ -146,7 +146,7 @@ func ParsePairLink(raw string) (endpoint, code string, err error) {
 	if !ok || code == "" || strings.Contains(code, "/") {
 		return "", "", fmt.Errorf("%s must look like http://host:port/auth/connect/CODE", field)
 	}
-	return u.Scheme + "://" + u.Host, code, nil
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String(), code, nil
 }
 
 // ErrPairingExpired: OpenCode refused the code (expired or already used).

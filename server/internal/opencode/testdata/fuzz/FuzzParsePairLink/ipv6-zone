@@ -1,0 +1,2 @@
+go test fuzz v1
+string("http://[fe80::1%25en0]:49374/auth/connect/abc_-1-pair-code")
