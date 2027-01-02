@@ -38,17 +38,17 @@ func (s *server) forMachine(fn func(w http.ResponseWriter, r *http.Request, user
 	})
 }
 
-// instructionsView is a person's shared text. Machines are the ones a save
-// reached or missed.
+// instructionsView is a person's shared text. Machines are the ones that use
+// it, and after a save whether it reached them.
 type instructionsView struct {
 	Text      string                 `json:"text"`
 	Revision  int64                  `json:"revision"`
 	UpdatedAt *time.Time             `json:"updatedAt"`
-	Machines  []instructions.Machine `json:"machines,omitempty"`
+	Machines  []instructions.Machine `json:"machines"`
 }
 
-func viewInstructions(in db.Instructions) instructionsView {
-	return instructionsView{Text: in.Text, Revision: in.Revision, UpdatedAt: in.UpdatedAt}
+func viewInstructions(in db.Instructions, machines []instructions.Machine) instructionsView {
+	return instructionsView{Text: in.Text, Revision: in.Revision, UpdatedAt: in.UpdatedAt, Machines: machines}
 }
 
 // getInstructions is GET /api/instructions.
@@ -57,7 +57,11 @@ func (s *server) getInstructions(w http.ResponseWriter, r *http.Request, user in
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, viewInstructions(in))
+	machines, err := s.Instructions.Using(r.Context(), user)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, viewInstructions(in, machines))
 	return nil
 }
 
@@ -77,9 +81,7 @@ func (s *server) saveInstructions(w http.ResponseWriter, r *http.Request, user i
 	if err != nil {
 		return err
 	}
-	out := viewInstructions(in)
-	out.Machines = machines
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, viewInstructions(in, machines))
 	return nil
 }
 

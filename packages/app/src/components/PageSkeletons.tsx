@@ -1,5 +1,6 @@
 // Pages that load on first visit, drawn while their code loads: the parts that are already known (title, tabs, panel
 // names) in place, bars for the rest. A detail page shows the same skeleton while its record loads.
+import { AGENT_SETUP_META } from "../lib/instructions.ts";
 import { settingsTabLabel, settingsTabs, type SettingsTab } from "../lib/settings.ts";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { TreeCountStrip } from "./trees/TreeCounts.tsx";
@@ -106,6 +107,27 @@ export function MachineSkeleton() {
         <Panel title="Harnesses"><Lines widths={["w-1/2", "w-1/3"]} /></Panel>
       </div>
     </Skeleton>
+  );
+}
+
+export function SharedInstructionsSkeleton() {
+  return (
+    <>
+      <PageHeader title="Agent setup" meta={AGENT_SETUP_META} />
+      <div className="lg:max-w-[720px]"><InstructionsSkeleton /></div>
+    </>
+  );
+}
+
+/** The text's panel while it loads. */
+export function InstructionsSkeleton() {
+  return (
+    <Panel title="Shared instructions">
+      <div className="flex flex-col gap-3">
+        <SkeletonBar className="h-64 w-full" />
+        <SkeletonBar className="h-control w-20" />
+      </div>
+    </Panel>
   );
 }
 

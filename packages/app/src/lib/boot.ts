@@ -71,7 +71,7 @@ export function bootStrip(pathname: string): BootStrip {
 }
 
 /** What the sidebar keeps under More, in order. */
-export const MORE_PATHS = ["/machines", "/snippets", "/notes", "/stats"] as const;
+export const MORE_PATHS = ["/machines", "/agent-setup", "/snippets", "/notes", "/stats"] as const;
 
 /** Device preference: "open" while the sidebar's More is unfolded. */
 export const MORE_KEY = "stage-more";

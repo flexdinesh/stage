@@ -20,6 +20,7 @@ import { IconSearch } from "./icons.tsx";
 import { KindMark } from "./KindMark.tsx";
 import { ProjectIcon } from "./ProjectIcon.tsx";
 import { useActiveTeam, useSharedAccount } from "./access/SessionContext.ts";
+import { AGENT_SETUP_PATH } from "../lib/instructions.ts";
 import { canReadLive } from "../lib/liveAccess.ts";
 import { subjectLinks, type LinkSubject } from "./StageLinks.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
@@ -78,6 +79,7 @@ const PAGES: [string, string][] = [
   ["Trees", "/trees"],
   ["Schedules", "/schedules"],
   ["Machines", MACHINES_PATH],
+  ["Agent setup", AGENT_SETUP_PATH],
   ["Snippets", "/snippets"],
   ["Notes", "/notes"],
   ["Stats", "/stats"],

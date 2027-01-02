@@ -5,12 +5,12 @@ One text per person for all their coding agents, kept in the agents' files on th
 People only: an agent gets 403 `principal_forbidden` on every route, and there is no CLI command or MCP tool. Every answer is `Cache-Control: private, no-store`. The machine routes are its owner's: 403 `resource_forbidden` for anyone else who sees it, 404 for the rest.
 
 ## `GET /api/instructions`
-200 `{ "text": "…", "revision": 3, "updatedAt": "…" }`: the caller's own text. Before the first save `text` is `""`, `revision` 0 and `updatedAt` null. On a shared server this is per account, whatever team is selected.
+200 `{ "text": "…", "revision": 3, "updatedAt": "…", "machines": [] }`: the caller's own text, and a [`MachineInstructions`](#machineinstructions) for each of their machines that has it on. Before the first save `text` is `""`, `revision` 0 and `updatedAt` null. On a shared server this is per account, whatever team is selected.
 
 ## `PUT /api/instructions`
 Body (strict) `{ "text": string, "revision": number }`, both required. `revision` is the one you read (0: none yet). Line ends become `\n` and white space at the end goes. The same text counts no revision.
 
-200 the saved text as above, and `machines`: a [`MachineInstructions`](#machineinstructions) for each of the caller's machines that has it on (absent: none). The save stands whatever they answer, and a machine that missed it catches up. Each gets up to 15 s.
+200 as above, `machines` after they answered. The save stands whatever they answer, and a machine that missed it catches up. Each gets up to 15 s.
 
 Errors: 400 not UTF-8, or over 64 KiB; 409 `instructions_changed` (someone saved since; read again).
 
@@ -21,7 +21,7 @@ Errors: 400 not UTF-8, or over 64 KiB; 409 `instructions_changed` (someone saved
 Body (strict) `{ "on"?: boolean, "extra"?: string }`, at least one. `extra` is added at the end of the text on this machine, 64 KiB at most. Saved even when the machine is away. 200 `MachineInstructions` after the machine answered.
 
 ## `POST /api/machines/{id}/instructions/use`
-Body (strict) `{ "agent": string }`, a file's `agent`. Puts the shared text in that file, in place of the person's own, edited or deleted one, which moves to `<name>.before-stage` first. 200 `MachineInstructions`.
+Body (strict) `{ "agent": string }`, a file's `agent`. Puts the shared text in that file, in place of the person's own, edited or deleted one, which moves to its `aside` first. 200 `MachineInstructions`.
 
 Errors: 409 `instructions_off` (off, or no text yet), `agent_not_found`, `machine_offline`, `machine_setup_starting`, `operation_unavailable` (an older worker); 504 `lost_reply`.
 
@@ -42,6 +42,7 @@ Errors: 409 `instructions_off` (off, or no text yet), `agent_not_found`, `machin
     "path": "~/.claude/CLAUDE.md",
     "status": "current",
     "backup": "~/.claude/CLAUDE.md.before-stage", // the original, while it is aside
+    "aside": "~/.claude/CLAUDE.md.before-stage",  // own or edited: where `use` would move it
     "hiddenBy": "~/.codex/AGENTS.override.md",    // Codex reads this one instead
     "problem": { "summary": "…", "message": "…", "command": "…" } // failed; command when one fixes it
   }]
@@ -53,7 +54,7 @@ Errors: 409 `instructions_off` (off, or no text yet), `agent_not_found`, `machin
 | `updated` | the machine did what was asked; `files` says which ones it leaves alone |
 | `pending` | connected, has not answered yet |
 | `failed` | a file could not be written, or the machine did not answer |
-| `offline` | catches up when it is back; `files` is empty |
+| `offline` | catches up when it is back; `files` is what it last answered, empty if it has not since the server started |
 | `worker_outdated` | its Stage is older than this; update it first |
 
 | File `status` | Meaning |

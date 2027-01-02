@@ -172,7 +172,9 @@ func TestOwnFiles(t *testing.T) {
 	})
 	before := tree(t, home)
 	st := m.Apply(on("shared"))
-	wantStatus(t, st, "claude", StatusOwn)
+	if f := wantStatus(t, st, "claude", StatusOwn); f.Aside != "~/"+claudeFile+".before-stage-2" {
+		t.Fatalf("where it would move: %+v", f)
+	}
 	if f := wantStatus(t, st, "codex", StatusOwn); f.HiddenBy != "~/.codex/AGENTS.override.md" {
 		t.Fatalf("override not reported: %+v", f)
 	}

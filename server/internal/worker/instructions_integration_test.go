@@ -206,6 +206,9 @@ func TestSharedInstructions(t *testing.T) {
 	stop()
 	<-done
 	eventually(t, "the worker to be away", func() bool { return call("GET", box, "", 200).Status == instructions.StatusOffline })
+	if r := call("GET", box, "", 200); status(r, "claude") != agentfiles.StatusCurrent {
+		t.Fatalf("last known files: %s", r.Files)
+	}
 	if r := call("PUT", "/api/instructions", `{"text":"stale","revision":0}`, 409); r.Code != "instructions_changed" {
 		t.Fatalf("stale save: %+v", r)
 	}

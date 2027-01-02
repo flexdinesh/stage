@@ -1,5 +1,6 @@
 // A machine's Setup tab (DESIGN.md "Machines"): what a person may install on it from here, each part optional. Packages: a row
-// each with its one next action, and a drawer that runs its steps (PackageDrawer.tsx). For whoever may run commands there.
+// each with its one next action, and a drawer that runs its steps (PackageDrawer.tsx), for whoever may run commands there.
+// Instructions (MachineInstructions.tsx): the owner's.
 import { useState } from "react";
 import { useHarnesses, useMachineCommands, useMachinePackages } from "../api/queries.ts";
 import { ApiError } from "../api/client.ts";
@@ -13,6 +14,7 @@ import { ownsMachine } from "../lib/sharing.ts";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { IconMore } from "./icons.tsx";
 import { commandsProblem } from "./MachineCommands.tsx";
+import { MachineInstructionsPanel } from "./MachineInstructions.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { PackageDrawer, PackageMark } from "./PackageDrawer.tsx";
 import { Button, ErrorText, IconButton, Menu, MenuItem, Panel, QueryState, Row, RowList, SkeletonRows, StateText, TextLink, errorText, useMenu } from "./ui.tsx";
@@ -27,6 +29,7 @@ export function MachineSetupTab({ machine: m }: { machine: Machine }) {
       {data === undefined ? (
         <QueryState isPending={isPending} error={error} hasData={false} skeleton={<Panel title="Packages" flush><SkeletonRows /></Panel>}>{null}</QueryState>
       ) : <Packages machine={m} data={data} />}
+      {ownsMachine(m) ? <MachineInstructionsPanel machine={m} /> : null}
     </div>
   );
 }

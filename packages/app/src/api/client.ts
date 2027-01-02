@@ -28,7 +28,7 @@ import type {
   TreeTargetRequest,
   TreeTargetResponse,
   Attachment,
-  ElevatedCommand, ElevatedCommands, ElevatedPolicy, HostReview, MachineCommands, MachinePackage, SecretStatus, SessionRef, VaultApproval, VaultChange, VaultList,
+  ElevatedCommand, ElevatedCommands, ElevatedPolicy, HostReview, MachineCommands, MachineInstructions, MachinePackage, SecretStatus, SharedInstructions, ExistingInstructions, SessionRef, VaultApproval, VaultChange, VaultList,
   Badge,
   CreateProjectRequest,
   CreateTaskRequest,
@@ -370,6 +370,17 @@ export function createApi(transport: Transport) {
     machineCommands: (id: number) => apiFetch<MachineCommands>(`/machines/${id}/elevated`),
     /** What a person can install there and its state now. The machine checks when asked: seconds, at most about 45. */
     machinePackages: (id: number) => apiFetch<{ packages: MachinePackage[] }>(`/machines/${id}/packages`),
+    /** The caller's shared instructions and the machines that use them (docs/api/instructions.md). */
+    instructions: () => apiFetch<SharedInstructions>("/instructions"),
+    /** 409 `instructions_changed`: someone saved since `revision`. Answers once every machine did, or after at most 30 s. */
+    saveInstructions: (body: { text: string; revision: number }) => apiFetch<SharedInstructions>("/instructions", put(body)),
+    /** The machine's owner only, like the three below. */
+    machineInstructions: (id: number) => apiFetch<MachineInstructions>(`/machines/${id}/instructions`),
+    setMachineInstructions: (id: number, body: { on?: boolean; extra?: string }) => apiFetch<MachineInstructions>(`/machines/${id}/instructions`, patch(body)),
+    /** Put the shared text in this agent's file; what is there moves aside. */
+    putSharedInstructions: (id: number, agent: Harness) => apiFetch<MachineInstructions>(`/machines/${id}/instructions/use`, post({ agent })),
+    /** The instructions files there are on the machine now. */
+    instructionsFiles: (id: number) => apiFetch<{ files: ExistingInstructions[] }>(`/machines/${id}/instructions/files`),
     /** `password` is for root. Never through a mutation: its variables would keep it. */
     runMachineCommand: (id: number, body: { command: string; root: boolean; dir: string; password?: string }) =>
       apiFetch<ElevatedCommand>(`/machines/${id}/elevated`, post(body)),
