@@ -110,6 +110,28 @@ acceptance. External bridges use
 `POST /api/connections/{id}/observations` to reach the same observation
 service. See [worker setup and offline behavior](execution.md#remote-machines).
 
+### Package
+
+`Module.Package` lets a person install the harness from a machine's page
+([ADR 0051](adr/0051-machine-packages.md)). It is optional. Declare a
+[`packages.Package`](../server/internal/packages/packages.go) in the setup
+package and add it to `harnesses.Packages`, which sets the order.
+
+| Field | Declares |
+| --- | --- |
+| `ID`, `Name`, `Maker`, `Kind`, `Note` | What people see, and the descriptor's kind. |
+| `Bin`, `Find` | The binary's name, and where else to look. An installer that uses its own folder adds it to `toolpath.Dirs`. |
+| `Install` | The vendor's installer as one shell line, without root. |
+| `Update` | Only when installing again is not the way to update. |
+| `Start` | The line that starts its service, and `Running`. |
+| `SignIn` | The line that signs in, `How` (`device` or `paste`), the site's `Host`, a pattern for the `Code` it prints, and `SignedIn`. |
+
+`{bin}` in a line becomes the quoted path of the binary found. Leave out a step
+the harness does not have. Adding one later means filling in its field and
+nothing else. `Running` and `SignedIn` only read: they must not change the
+machine, start a service, open a browser, or return or log a credential. Try
+each command in an empty home first and look at what it wrote.
+
 ## Adapter roles and traits
 
 [`execution.Adapter`](../server/internal/execution/types.go) embeds four roles.

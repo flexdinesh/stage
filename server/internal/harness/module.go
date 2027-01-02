@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/packages"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
@@ -18,6 +19,9 @@ type Module struct {
 	LegacySecrets    []LegacySecret
 	Env              EnvOptions
 	Owners           []string
+	// Package is how a person installs the harness from a machine's page
+	// (nil: they can't). harnesses.Packages orders them.
+	Package *packages.Package
 }
 
 type Composition struct {

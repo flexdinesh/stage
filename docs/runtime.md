@@ -1030,6 +1030,17 @@ when its binary is not the installed one). A change sends a new `ready`.
 
 The main server writes its own machine's skill at start and every minute.
 
+### Worker packages
+
+[ADR 0051](adr/0051-machine-packages.md), route in
+[api/machines.md](api/machines.md#get-apimachinesidpackages).
+`internal/packages` checks the machine it runs on, the same on the main one and
+on a worker.
+
+- **`worker.packages`** (no body) answers `{packages}`: each package's state and
+  the commands of its steps on this machine. Each part of a check has 10s, the
+  whole answer 35s.
+
 ### Elevated commands
 
 [ADR 0048](adr/0048-elevated-commands.md), routes in

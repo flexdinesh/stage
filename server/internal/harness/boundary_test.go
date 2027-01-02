@@ -112,6 +112,9 @@ func scansHarnessNames(rel string) bool {
 	case "internal/agentskill/manager.go":
 		// The folders coding agents read skills from, harness or not (ADR 0047).
 		return false
+	case "internal/toolpath/toolpath.go":
+		// The folders installers put CLIs in, one named after its harness.
+		return false
 	default:
 		return true
 	}

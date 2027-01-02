@@ -27,6 +27,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/machineload"
 	"github.com/flexdinesh/stage/server/internal/notify"
+	"github.com/flexdinesh/stage/server/internal/packages"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
 	"github.com/flexdinesh/stage/server/internal/updates"
@@ -83,6 +84,8 @@ type Deps struct {
 	// Skill manages the Stage skill of the local machine's agents (nil: not
 	// managed here).
 	Skill *agentskill.Manager
+	// Packages lists the packages of the main server's own machine (ADR 0051).
+	Packages func(context.Context) []packages.Status
 }
 
 // MachineHosts follows the remote machines the server hosts
@@ -180,6 +183,7 @@ var convertedRoutes = map[string]bool{
 	"GET /api/tasks/{id}/elevated":     true,
 	"GET /api/machines/{id}/elevated":  true,
 	"POST /api/machines/{id}/elevated": true,
+	"GET /api/machines/{id}/packages":  true,
 
 	"GET /api/tasks":                         true,
 	"POST /api/tasks":                        true,
@@ -485,6 +489,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	passive("GET /api/tasks/{id}/elevated", s.taskElevated)
 	passive("GET /api/machines/{id}/elevated", s.machineElevated)
 	h("POST /api/machines/{id}/elevated", s.runElevated)
+	passive("GET /api/machines/{id}/packages", s.machinePackages)
 
 	s.registerGrants(mux)
 	mux.HandleFunc("GET /api/health", s.accessHealth)

@@ -2,7 +2,8 @@
 
 Status: stage 1 accepted (2027-01-02), stages 2 and 3 proposed. Extends
 [ADR 0048](0048-elevated-commands.md); the capability is `exec`
-([ADR 0049](0049-capability-modules.md)).
+([ADR 0049](0049-capability-modules.md)). The people stage 1 lets run commands
+on a machine also see its packages ([ADR 0051](0051-machine-packages.md)).
 
 ## Context
 

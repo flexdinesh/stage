@@ -19,10 +19,16 @@ import (
 
 // elevatedPerson refuses agents and their transports.
 func (s *server) elevatedPerson(w http.ResponseWriter, r *http.Request) bool {
+	return personOnly(w, r, "Only the user answers commands, in Stage.")
+}
+
+// personOnly refuses agents and their transports with msg. What people get is
+// not stored.
+func personOnly(w http.ResponseWriter, r *http.Request, msg string) bool {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if !humanCaller(r) || len(r.Header.Values(agentctx.CallerHeader)) != 0 || len(r.Header.Values(principal.ToolTransportHeader)) != 0 ||
 		len(r.Header.Values(principal.AgentCredentialHeader)) != 0 || len(r.Header.Values("Authorization")) != 0 || gatewayCheck(r.Context()) != nil {
-		accessError(w, http.StatusForbidden, "principal_forbidden", "Only the user answers commands, in Stage.")
+		accessError(w, http.StatusForbidden, "principal_forbidden", msg)
 		return false
 	}
 	return true

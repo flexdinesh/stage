@@ -2,7 +2,8 @@
 
 Status: accepted (2027-01-02), Stage task #1399. Relates to
 [ADR 0002](0002-machines-and-workers.md) (workers) and
-[ADR 0046](0046-one-time-secrets.md) (one-time secrets).
+[ADR 0046](0046-one-time-secrets.md) (one-time secrets). A machine's packages
+([ADR 0051](0051-machine-packages.md)) run as such commands, never as root.
 
 ## Context
 

@@ -150,6 +150,9 @@ connection owns its catalog and supplies exact workspace destinations.
     serves the harness's own clients (Codex Desktop, `codex resume`) and
     outlives Stage. Codex is offered on workers where the machine profile
     allows local harnesses, like Claude Code.
+    [ADR 0051](0051-machine-packages.md) lets a person install, start and
+    sign in to one from a machine's page, with the commands its setup module
+    declares.
 
 ## Superseded
 

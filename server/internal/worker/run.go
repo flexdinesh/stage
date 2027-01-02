@@ -32,6 +32,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/machine/program"
 	"github.com/flexdinesh/stage/server/internal/machineload"
+	"github.com/flexdinesh/stage/server/internal/packages"
 	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -81,6 +82,9 @@ type RunOptions struct {
 	// Skill keeps the Stage skill of this machine's agents current, reported
 	// in ready and changed by workerchan.KindWorkerSkill (nil: neither).
 	Skill *agentskill.Manager
+	// Packages lists this machine's packages for workerchan.KindWorkerPackages
+	// (nil: not served).
+	Packages func(context.Context) []packages.Status
 	// Busy reports work an update would end (nil: never). An update waits.
 	Busy func() bool
 	// CLIName is the Stage CLI's name on this machine's PATH
@@ -175,6 +179,11 @@ func Run(ctx context.Context, o RunOptions) error {
 	if o.Skill != nil {
 		w.handlers[workerchan.KindWorkerSkill] = skillHandler(o.Skill)
 	}
+	if o.Packages != nil {
+		w.handlers[workerchan.KindWorkerPackages] = func(ctx context.Context, _ workerchan.Envelope, _ workerchan.Upcall) (any, error) {
+			return workerchan.PackagesReply{Packages: o.Packages(ctx)}, nil
+		}
+	}
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var restore func(context.Context) (bool, error)
@@ -186,7 +195,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 	if w.host != nil {
 		for kind, h := range w.host.Handlers() {
-			if kind != workerchan.KindPing && kind != sampling.KindWatch && kind != workerchan.KindWorkerUpdate && kind != workerchan.KindWorkerSkill {
+			if kind != workerchan.KindPing && kind != sampling.KindWatch && kind != workerchan.KindWorkerUpdate && kind != workerchan.KindWorkerSkill && kind != workerchan.KindWorkerPackages {
 				w.handlers[kind] = h
 			}
 		}

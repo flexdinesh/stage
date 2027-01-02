@@ -22,6 +22,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/logfile"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/packages"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
@@ -366,6 +367,7 @@ func runWorkerRun(ctx context.Context, env cli.Env, cfgFlag string, managed, loc
 			_, err := tools.LookPath(command)
 			return err == nil
 		})
+		opts.Packages = (&packages.Machine{Packages: harnesses.Packages(), Tools: tools}).List
 		opts.CLIName = env.CLIName()
 		err = worker.Run(ctx, opts)
 	}

@@ -86,6 +86,44 @@ Body (strict) `{ "action": "install"|"remove" }`. Installs the Stage skill for t
 
 Errors: 400 another action; 404 unknown machine; 409 `skill_unmanaged` (that Stage was not installed by its installer), `machine_offline`, `machine_setup_starting`, `operation_unavailable` (an older worker: update it first); 504 `lost_reply`.
 
+## `GET /api/machines/{id}/packages`
+What a person can install on the machine, and the state of each package there now ([ADR 0051](../adr/0051-machine-packages.md)): the harness CLIs and the GitHub CLI, always in the same order. The machine checks when asked, which takes a second or two and at most about 35. On a remote machine the worker does it (`worker.packages`).
+
+Human route, for whoever may use the machine: its owner and people with a grant on it, as for [commands](../reference/exec.md). Agents get 403 `principal_forbidden`. `Cache-Control: private, no-store`.
+
+```jsonc
+// 200
+{ "packages": [
+  {
+    "id": "codex",
+    "name": "Codex",
+    "maker": "OpenAI",
+    "kind": "codex",             // the harness it brings; "": none
+    "note": "Installs for this user only, no root. …",
+    "state": "signed_out",       // missing | stopped | signed_out | ready | unknown
+    "problem": "",               // why the state is unknown: found, but the check failed
+    "path": "/home/user/.local/bin/codex",  // "" while missing
+    "version": "0.180.0",        // "" while missing or not read
+    "steps": {
+      "install": { "command": "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh" },
+      "update": { "command": "curl -fsSL …" },  // null while missing, or when Stage knows no way
+      "start": null,             // { "command": … } when it has a service
+      "signIn": {                // null: not from Stage
+        "command": "/home/user/.local/bin/codex login --device-auth",
+        "how": "device",         // device: enter the printed code on host | paste: paste a code from host into the command
+        "host": "auth.openai.com",
+        "code": "\\b[A-Z0-9]{4}-[A-Z0-9]{5}\\b"  // matches the code in the output; "" for paste
+      }
+    }
+  }
+] }
+```
+- `state` names the next step: `missing` install, `stopped` start, `signed_out` sign in, `ready` none. A package with both a service and a sign-in reads `stopped` first.
+- `start` and `signIn` are there while the package is `missing`, with `command` `""`: they name the binary by its full path.
+- To run a step, send its `command` to [`POST /api/machines/{id}/elevated`](../reference/exec.md#wire-shapes) with `root` false, then read the packages again. The state says whether it worked; the command's exit code does not.
+
+Errors: 404 unknown machine, or one you may not use; 409 `machine_offline`, `machine_setup_starting`, `operation_unavailable` (an older worker: update it first); 504 `lost_reply`.
+
 ## `POST /api/machines/pairings`
 Create a one-time pairing code that adds a machine, or re-pairs a removed one. Body (strict, may be empty) `{ "label"?: string, "machineId"?: number }` (`label`: the new machine's name, default the name the worker suggests, else `Machine <id>`; for a re-pair it renames the machine, default its label). `machineId` names a removed machine (`GET /api/machines/removed`): the join restores it with its id, tasks, schedules and retired connections, whatever host joins. 201, `Cache-Control: no-store`:
 ```json
