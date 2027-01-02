@@ -14,6 +14,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
+	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -182,6 +184,40 @@ func TestTeamsGatewayAgentCredential(t *testing.T) {
 	}
 	if c, e := gw(principal.AgentTokenPrefix+"forged", nil); c != 401 {
 		t.Fatalf("forged credential = %d %+v", c, e)
+	}
+	// Membership edits reach what the same principal reaches directly: the
+	// machine its own workspaces, a credential its account's in the team.
+	_, bobCode := re.pair(t, re.bob, re.red, "")
+	_, blueCode := re.pair(t, re.bob, re.blue, "")
+	edits := map[string]db.GroupEditInput{}
+	for owner, machine := range map[string]int64{"alice": j.MachineID, "bob": re.join(t, bobCode, "", 201).MachineID, "blue": re.join(t, blueCode, "", 201).MachineID} {
+		sw, err := re.store.SwitchInstance(ctx, machine, harness.Descriptor{Kind: "codex", Name: "Codex"}, "codex-home", "Codex", 0)
+		conn, root := mustValue(t, sw, err).New, "/private/"+owner
+		if _, err := re.store.RefreshWorkspaces(ctx, conn, []execution.WorkspaceInfo{{ID: owner, Title: owner, WorkspaceRoot: root}}); err != nil {
+			t.Fatal(err)
+		}
+		edits[owner] = db.GroupEditInput{ConnectionID: conn, WorkspaceID: db.WorkspaceID(conn, owner, root), TargetProjectID: &p.ID}
+	}
+	const membership = "/api/project-groups/membership"
+	for _, c := range []struct {
+		name, cred string
+		want       map[string]int
+	}{
+		{"machine", "", map[string]int{"alice": 200, "bob": 404, "blue": 404}},
+		{"alice's agent", aliceRed, map[string]int{"alice": 200, "bob": 404, "blue": 404}},
+		{"bob's agent", bobRed, map[string]int{"alice": 404, "bob": 200, "blue": 404}},
+	} {
+		for owner, want := range c.want {
+			h := map[string]string{}
+			if c.cred != "" {
+				h[principal.AgentCredentialHeader] = c.cred
+				body, err := json.Marshal(edits[owner])
+				re.do(t, call{method: "POST", path: membership, body: string(mustValue(t, body, err)), bearer: c.cred}, want, nil)
+			}
+			if got := re.gw(t, j.Token, "POST", membership, edits[owner], h, nil); got != want {
+				t.Errorf("%s moving %s's workspace = %d, want %d", c.name, owner, got, want)
+			}
+		}
 	}
 	// Without the private proof nothing is admitted, the credential included.
 	h := workerHeaders(j.Token)

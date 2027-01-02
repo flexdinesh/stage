@@ -112,6 +112,49 @@ func TestWorkerGatewayRecordsForwardingMachine(t *testing.T) {
 	}
 }
 
+// An agent on a worker moves a workspace between groups as a direct agent
+// does (ADR 0011); a group the edit creates records the machine.
+func TestWorkerGatewayEditsMembership(t *testing.T) {
+	e := gatewayEnv(t)
+	j := e.join("laptop")
+	conn := e.workerConnection(j.MachineID)
+	root := "/w/laptop-app"
+	if _, err := e.store.RefreshWorkspaces(t.Context(), conn, []execution.WorkspaceInfo{{ID: "app", Title: "App", WorkspaceRoot: root}}); err != nil {
+		t.Fatal(err)
+	}
+	var target db.Project
+	e.must("POST", "/api/projects", map[string]string{"title": "Target"}, 201, &target)
+	move := func(to *int64) db.GroupEdit {
+		t.Helper()
+		in := db.GroupEditInput{ConnectionID: conn, WorkspaceID: db.WorkspaceID(conn, "app", root), TargetProjectID: to}
+		var preview, applied db.GroupEdit
+		rec := e.gw(j.Token, "POST", "/api/project-groups/membership", in, &preview)
+		if rec.Code != 200 || preview.Applied || preview.PreviewToken == "" || strings.Contains(rec.Body.String(), root) {
+			t.Fatalf("preview: %d %s", rec.Code, rec.Body)
+		}
+		in.PreviewToken = preview.PreviewToken
+		rec = e.gw(j.Token, "POST", "/api/project-groups/membership", in, &applied)
+		if rec.Code != 200 || !applied.Applied || applied.Target == nil || applied.Source.ID != preview.Source.ID {
+			t.Fatalf("apply: %d %s", rec.Code, rec.Body)
+		}
+		var group db.ProjectGroup
+		e.must("GET", fmt.Sprintf("/api/project-groups/%d", applied.Target.ID), nil, 200, &group)
+		if len(group.Members) != 1 || group.Members[0].WorkspaceID != in.WorkspaceID {
+			t.Fatalf("group after the move: %+v", group)
+		}
+		return applied
+	}
+	if got := move(&target.ID); got.Target.ID != target.ID {
+		t.Fatalf("moved to %+v, want %d", got.Target, target.ID)
+	}
+	separated := move(nil)
+	var created sourced
+	e.must("GET", fmt.Sprintf("/api/projects/%d", separated.Target.ID), nil, 200, &created)
+	if separated.Source.ID != target.ID || !machineIs(created.SourceMachineID, j.MachineID) {
+		t.Fatalf("separated %+v into %+v, want source machine %d", separated, created, j.MachineID)
+	}
+}
+
 func TestWorkerGatewayScope(t *testing.T) {
 	e := gatewayEnv(t)
 	j := e.join("laptop")
@@ -203,7 +246,7 @@ func TestWorkerGatewayAdmitsOnlyAgentRoutes(t *testing.T) {
 			continue // the /api/ fallback, below
 		}
 		path = param.ReplaceAllString(values.Replace(path), "1")
-		want := strings.HasPrefix(class, "agent/") && pattern != "POST /api/project-groups/membership"
+		want := strings.HasPrefix(class, "agent/")
 		var out errOut
 		// A stream that got through ends at the deadline.
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

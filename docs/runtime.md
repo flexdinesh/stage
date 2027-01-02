@@ -1168,8 +1168,7 @@ so `stage`, `stage mcp` and HTTP MCP clients there can report work. Code:
   unclassified routes are 403 `gateway_forbidden`, so a new route is refused
   until it is registered as an agent route. Exceptions (`gatewayAdmits`):
   `GET /api/health` and `GET /api/auth/status` pass, because the CLI reads
-  them, and `POST /api/project-groups/membership` is refused although it is
-  an agent route.
+  them.
   The gateway also forbids pushing observations
   (`POST /api/connections/{id}/observations`) for another machine's
   connection; `/api/worker/*`
