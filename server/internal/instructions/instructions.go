@@ -46,7 +46,8 @@ type Machine struct {
 	Status    string `json:"status"`
 	// Reason says why Status is failed, unless a file says it.
 	Reason string `json:"reason,omitempty"`
-	// Files is empty while the machine is offline.
+	// Files is what the machine last answered while it is offline, and empty
+	// when it has not since this server started.
 	Files []agentfiles.File `json:"files"`
 }
 
@@ -71,12 +72,14 @@ type Service struct {
 	// machines has one delivery per machine at a time, so an older text never
 	// lands after a newer one.
 	machines map[int64]*sync.Mutex
+	// files is what each machine last answered, to show while it is away.
+	files map[int64][]agentfiles.File
 }
 
 // New is the service. local is the main server's own machine (nil: it keeps no
 // files). A worker catches up as it becomes ready.
 func New(store *db.Store, hub Hub, local *agentfiles.Manager, log *slog.Logger) *Service {
-	s := &Service{store: store, hub: hub, local: local, log: log, machines: map[int64]*sync.Mutex{}}
+	s := &Service{store: store, hub: hub, local: local, log: log, machines: map[int64]*sync.Mutex{}, files: map[int64][]agentfiles.File{}}
 	hub.OnReady(func(id int64) { go s.reconcile(context.Background(), id) })
 	return s
 }
@@ -87,11 +90,10 @@ func (s *Service) Save(ctx context.Context, user int64, text string, revision in
 	if err != nil {
 		return in, nil, err
 	}
-	all, err := s.store.ListMachineInstructions(ctx)
+	mine, err := s.using(ctx, user)
 	if err != nil {
 		return in, nil, err
 	}
-	mine := slices.DeleteFunc(all, func(m db.MachineInstructions) bool { return m.OwnerUserID != user || !m.On })
 	out := make([]Machine, len(mine))
 	var wg sync.WaitGroup
 	for i, m := range mine {
@@ -105,6 +107,25 @@ func (s *Service) Save(ctx context.Context, user int64, text string, revision in
 	}
 	wg.Wait()
 	return in, out, nil
+}
+
+// Using is how each machine that uses user's text stands.
+func (s *Service) Using(ctx context.Context, user int64) ([]Machine, error) {
+	mine, err := s.using(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Machine, len(mine))
+	for i, m := range mine {
+		out[i], _ = s.known(m)
+	}
+	return out, nil
+}
+
+// using lists the machines that use user's text.
+func (s *Service) using(ctx context.Context, user int64) ([]db.MachineInstructions, error) {
+	all, err := s.store.ListMachineInstructions(ctx)
+	return slices.DeleteFunc(all, func(m db.MachineInstructions) bool { return m.OwnerUserID != user || !m.On }), err
 }
 
 // Machine is how machine uses its owner's text. Only its owner sees it.
@@ -141,7 +162,7 @@ func (s *Service) Use(ctx context.Context, user, machine int64, agent string) (M
 	if err != nil {
 		return Machine{}, err
 	}
-	return answered(m, st), nil
+	return s.answered(m, st), nil
 }
 
 // Files are the instructions files machine has now, to start a text from.
@@ -214,15 +235,13 @@ func (s *Service) deliver(ctx context.Context, machine int64) (Machine, error) {
 	var re *workerchan.RemoteError
 	switch {
 	case err == nil:
-		return answered(m, st), nil
+		return s.answered(m, st), nil
 	case errors.Is(err, workerchan.ErrReplyTimeout), errors.Is(err, context.DeadlineExceeded), errors.Is(err, errNoFiles), errors.As(err, &re):
 		out := view(m)
 		out.Status, out.Reason = StatusFailed, err.Error()
 		return out, nil
 	case errors.Is(err, workerchan.ErrOffline), errors.Is(err, workerchan.ErrNegotiating), errors.Is(err, workerchan.ErrLostReply):
-		out := view(m)
-		out.Status = StatusOffline
-		return out, nil
+		return s.away(m), nil
 	}
 	return Machine{}, err
 }
@@ -271,8 +290,7 @@ func (s *Service) known(m db.MachineInstructions) (out Machine, settled bool) {
 		out = view(m)
 		switch {
 		case ready == nil:
-			out.Status = StatusOffline
-			return out, true
+			return s.away(m), true
 		case !slices.Contains(ready.ChannelKinds, workerchan.KindWorkerAgentFiles):
 			out.Status = StatusWorkerOutdated
 			return out, true
@@ -285,7 +303,7 @@ func (s *Service) known(m db.MachineInstructions) (out Machine, settled bool) {
 		out.Status = StatusPending
 		return out, false
 	}
-	return answered(m, st), true
+	return s.answered(m, st), true
 }
 
 func (s *Service) owned(ctx context.Context, user, machine int64) (db.MachineInstructions, error) {
@@ -319,7 +337,21 @@ func view(m db.MachineInstructions) Machine {
 	return Machine{MachineID: m.MachineID, Label: m.Label, On: m.On, Extra: m.Extra, Files: []agentfiles.File{}}
 }
 
-func answered(m db.MachineInstructions, st *agentfiles.State) Machine {
+func (s *Service) away(m db.MachineInstructions) Machine {
+	out := view(m)
+	out.Status = StatusOffline
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if files := s.files[m.MachineID]; files != nil {
+		out.Files = files
+	}
+	return out
+}
+
+func (s *Service) answered(m db.MachineInstructions, st *agentfiles.State) Machine {
+	s.mu.Lock()
+	s.files[m.MachineID] = st.Files
+	s.mu.Unlock()
 	out := view(m)
 	out.Status, out.Files = StatusUpdated, st.Files
 	if st.Failed() {

@@ -4,6 +4,7 @@ import {
   AppWindowIcon,
   ArrowUpRightIcon,
   BellIcon,
+  BotIcon,
   CalendarClockIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -101,6 +102,7 @@ export const IconSchedules = sharp(CalendarClockIcon);
 export const IconNotes = sharp(FileTextIcon);
 export const IconStats = sharp(ChartNoAxesColumnIcon);
 export const IconMachines = sharp(ServerIcon);
+export const IconAgentSetup = sharp(BotIcon);
 export const IconSnippets = sharp(FileCodeIcon);
 export const IconSettings = sharp(SlidersHorizontalIcon);
 /** The phone More tab. */

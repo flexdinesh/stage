@@ -2,7 +2,7 @@ import { useEffect, type ComponentType, type ReactElement } from "react";
 import { Navigate, createBrowserRouter, useLocation, useParams, type RouteObject } from "react-router";
 import { machinePath, oldConnectionsPath } from "./lib/machinePages.ts";
 import { SETTINGS_PATH } from "./lib/settings.ts";
-import { MachineSkeleton, MachinesSkeleton, ScheduleSkeleton, SettingsSkeleton, SnippetsSkeleton, TabbedSkeleton, TreeSkeleton } from "./components/PageSkeletons.tsx";
+import { MachineSkeleton, MachinesSkeleton, ScheduleSkeleton, SettingsSkeleton, SharedInstructionsSkeleton, SnippetsSkeleton, TabbedSkeleton, TreeSkeleton } from "./components/PageSkeletons.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { AccessGate, GateError } from "./components/access/AccessGate.tsx";
 import { RouteError } from "./components/ErrorBoundary.tsx";
@@ -31,6 +31,7 @@ const PAGES = {
   sessionRef: lazyPage(async () => (await import("./pages/SessionRefPage.tsx")).SessionRefPage),
   machines: lazyPage(async () => (await import("./pages/MachinesPage.tsx")).MachinesPage),
   machine: lazyPage(async () => (await import("./pages/MachinePage.tsx")).MachinePage),
+  agentSetup: lazyPage(async () => (await import("./pages/AgentSetupPage.tsx")).AgentSetupPage),
   snippets: lazyPage(async () => (await import("./pages/SnippetsPage.tsx")).SnippetsPage),
   settings: lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsGeneralPage),
   notifications: lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsNotificationsPage),
@@ -129,6 +130,7 @@ export function workRoutes({ boot = false }: { boot?: boolean } = {}): RouteObje
             { path: "more", element: <Navigate to={SETTINGS_PATH.general} replace /> },
             { path: "machines", ...page(PAGES.machines, <MachinesSkeleton />) },
             { path: "machines/:id/:tab?", ...page(PAGES.machine, <MachineSkeleton />) },
+            { path: "agent-setup", ...page(PAGES.agentSetup, <SharedInstructionsSkeleton />) },
             { path: "snippets", ...page(PAGES.snippets, <SnippetsSkeleton />) },
             { path: "settings", ...page(PAGES.settings, <SettingsSkeleton tab="general" />) },
             // Machines and their harnesses were a tab of Settings.

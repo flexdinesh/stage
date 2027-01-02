@@ -47,6 +47,11 @@ func TestInstructionsOwnership(t *testing.T) {
 	if re.do(t, call{method: "PUT", path: "/api/instructions", body: `{"text":"alice's, again","revision":1}`, cookie: re.alice}, 200, &got); len(got.Machines) != 1 || got.Machines[0].MachineID != machine {
 		t.Fatalf("alice's save reached %+v", got.Machines)
 	}
+	for cookie, want := range map[string]int{re.alice: 1, re.bob: 0} {
+		if re.do(t, call{method: "GET", path: "/api/instructions", cookie: cookie}, 200, &got); len(got.Machines) != want {
+			t.Fatalf("used by %+v, want %d", got.Machines, want)
+		}
+	}
 	bearer := re.agentCredential(t, re.alice, re.red)
 	for _, r := range [][3]string{{"GET", "/api/instructions", ""}, {"PUT", "/api/instructions", `{"text":"x","revision":2}`}, {"GET", own, ""}, {"PATCH", own, `{"on":false}`}} {
 		re.do(t, call{method: r[0], path: r[1], body: r[2], bearer: bearer}, 403, nil)

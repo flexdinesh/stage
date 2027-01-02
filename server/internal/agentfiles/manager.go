@@ -419,6 +419,9 @@ func (p *pass) on(t target) (File, bool) {
 		if e, ok := p.rec.Files[t.path]; ok && e.Backup != "" && status != StatusOwn {
 			f.Backup = agenthome.Tilde(p.m.Home, e.Backup)
 		}
+		if status == StatusOwn || status == StatusEdited {
+			f.Aside = agenthome.Tilde(p.m.Home, nextBackup(t.path))
+		}
 		return f, true
 	}
 	// keep records e when it changed.

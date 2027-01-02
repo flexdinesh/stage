@@ -12,7 +12,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ElevatedCommand, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineSkillAction, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, Note, NoteList, NoteListQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ElevatedCommand, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineInstructions, MachineSkillAction, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, Note, NoteList, NoteListQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -32,6 +32,8 @@ export const keys = {
   commands: ["commands"],
   /** `[...machinePackages, machineId, the command that ended last]`. */
   machinePackages: ["machine-packages"],
+  /** `[...instructions, "shared"]`, `[...instructions, "machine", id]` and `[...instructions, "files", id]`. */
+  instructions: ["instructions"],
   harnesses: ["harnesses"],
   projects: ["projects"],
   workspaces: ["workspaces"],
@@ -356,6 +358,53 @@ export function useMachinePackages(machineId: number, last: ElevatedCommand | nu
     retry: false,
     placeholderData: keepPreviousData,
     refetchInterval: (query) => (query.state.data?.packages.some((p) => serviceStarting(p, last, Date.now())) ? 2000 : false),
+  });
+}
+
+/** Soon again while a machine has not answered yet. */
+const instructionsPoll = (machines: readonly MachineInstructions[] = []) => (machines.some((m) => m.status === "pending") ? 2000 : POLL.slow);
+
+/** The person's shared instructions, and how the machines that use them stand. */
+export function useSharedInstructions() {
+  const api = useApi();
+  return useQuery({ queryKey: [...keys.instructions, "shared"], queryFn: api.instructions, refetchInterval: (query) => instructionsPoll(query.state.data?.machines) });
+}
+
+/** How a machine uses its owner's instructions (owner only). */
+export function useMachineInstructions(machineId: number) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.instructions, "machine", machineId],
+    queryFn: () => api.machineInstructions(machineId),
+    refetchInterval: (query) => instructionsPoll(query.state.data === undefined ? [] : [query.state.data]),
+  });
+}
+
+/** Turn a machine's shared instructions on or off, set its extra text, or `use` them in one agent's file. */
+export function useChangeMachineInstructions(machineId: number) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const queryKey = [...keys.instructions, "machine", machineId];
+  return useMutation({
+    mutationFn: (change: { on?: boolean; extra?: string } | { use: Harness }) => ("use" in change ? api.putSharedInstructions(machineId, change.use) : api.setMachineInstructions(machineId, change)),
+    onSuccess: async (now) => {
+      // A read from before the change must not replace its answer.
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData(queryKey, now);
+      void qc.invalidateQueries({ queryKey: [...keys.instructions, "shared"] });
+    },
+  });
+}
+
+/** The instructions files a machine has now, read each time it is picked. */
+export function useInstructionsFiles(machineId: number | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.instructions, "files", machineId],
+    queryFn: () => (machineId === null ? { files: [] } : api.instructionsFiles(machineId)),
+    enabled: machineId !== null,
+    retry: false,
+    gcTime: 0,
   });
 }
 

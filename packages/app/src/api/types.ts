@@ -802,6 +802,50 @@ export interface PackageSignIn extends PackageStep {
   /** A regular expression for the printed code; "" for paste. */
   code: string;
 }
+/** A person's instructions for all their agents (docs/api/instructions.md, docs/adr/0052-shared-instructions.md). */
+export interface SharedInstructions {
+  text: string;
+  /** 0: never saved. */
+  revision: number;
+  updatedAt: string | null;
+  /** Theirs that use the text. */
+  machines: MachineInstructions[];
+}
+export interface MachineInstructions {
+  machineId: number;
+  label: string;
+  on: boolean;
+  /** Added after the shared text on this machine. */
+  extra: string;
+  /** pending: connected, has not answered yet. offline: it catches up, and `files` is what it last answered. */
+  status: "updated" | "pending" | "failed" | "offline" | "worker_outdated";
+  /** Why it failed, when no file says it. */
+  reason?: string;
+  /** On: one per agent found there. Off: those that stayed. */
+  files: InstructionsFile[];
+}
+export interface InstructionsFile {
+  /** The agent that reads it. */
+  agent: Harness;
+  /** This and the paths below start at `~`. */
+  path: string;
+  /** own, edited, removed: the person's doing, left alone. empty: there is no text yet. left: off, but the file had changed. */
+  status: "current" | "own" | "edited" | "removed" | "empty" | "failed" | "left";
+  /** The original, while the shared text is in its place. */
+  backup?: string;
+  /** Where an own or edited file moves to make way. */
+  aside?: string;
+  /** The agent reads this file instead. */
+  hiddenBy?: string;
+  problem?: { summary: string; message: string; command?: string };
+}
+/** An instructions file as it is on a machine now; `text` is "" when it is too large to share. */
+export interface ExistingInstructions {
+  agent: Harness;
+  path: string;
+  text: string;
+  tooLarge: boolean;
+}
 export interface MachineSkill {
   /** The worst of `places`. none: no agents there; removed: by the user; worker_outdated: its worker is too old. */
   status: "current" | "edited" | "failed" | "removed" | "none" | "worker_outdated";

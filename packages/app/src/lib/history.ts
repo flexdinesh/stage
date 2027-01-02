@@ -149,6 +149,7 @@ const PAGES: Record<string, string> = {
   "/schedules": "Schedules",
   "/stats": "Stats",
   "/machines": "Machines",
+  "/agent-setup": "Agent setup",
   "/snippets": "Snippets",
   "/settings": "Settings",
   "/settings/notifications": "Notifications",

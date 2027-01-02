@@ -77,12 +77,15 @@ type State struct {
 type File struct {
 	// Agent is the harness kind of the agent that reads it.
 	Agent string `json:"agent"`
-	// Path, Backup and HiddenBy have the home directory as ~.
+	// Path, Backup, Aside and HiddenBy have the home directory as ~.
 	Path   string `json:"path"`
 	Status string `json:"status"`
 	// Backup is where the person's original is while Stage's file is in its
 	// place.
 	Backup string `json:"backup,omitempty"`
+	// Aside is where an own or edited file would move to make way for the
+	// shared instructions.
+	Aside string `json:"aside,omitempty"`
 	// HiddenBy is a file the agent reads instead of this one.
 	HiddenBy string             `json:"hiddenBy,omitempty"`
 	Problem  *agenthome.Problem `json:"problem,omitempty"`
