@@ -99,7 +99,7 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 	chosen := agents(true)
 	if !check {
 		skill := env.Skill().Sync()
-		if !c.json {
+		if !c.JSON {
 			printAgentSetup(env.Output(), env.CLIName(), skill)
 		}
 		if mcp && len(chosen) == 0 {
@@ -412,7 +412,7 @@ func printAgentSetup(w io.Writer, cli string, skill *agentskill.State) {
 	} else {
 		printSkill(w, skill, cli)
 	}
-	fmt.Fprintf(w, "\n%s\n", boldStyle.Render("Optional"))
+	fmt.Fprintf(w, "\n%s\n", CmdText("Optional"))
 	fmt.Fprintf(w, "  Stdio MCP, for agents without a shell: %s %s\n", CmdText(s.MCPCommand), Dim("(Claude Code, Codex)"))
 	fmt.Fprintf(w, "  %s\n", Dim("OpenCode: "+s.OpenCodeMCPCommand))
 	fmt.Fprintf(w, "  A note for %s:\n\n", strings.Join(s.InstructionFiles, " or "))

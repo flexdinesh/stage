@@ -6,7 +6,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +17,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	"github.com/flexdinesh/stage/server/internal/capabilities"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/install"
@@ -80,23 +81,6 @@ func OSEnv() Env {
 		LookPath: func(name string) error { _, err := exec.LookPath(name); return err },
 		Which:    exec.LookPath,
 	}
-}
-
-// UsageError prints usage and exits 2. missing: the command, verb, flag or
-// tool is unknown to this CLI, which a newer server may have (ADR 0028).
-type UsageError struct {
-	msg     string
-	missing bool
-}
-
-func (e UsageError) Error() string { return e.msg }
-
-// Usagef reports an invalid command or flag and requests product-specific help.
-func Usagef(format string, a ...any) error { return UsageError{msg: fmt.Sprintf(format, a...)} }
-
-// missingf is usagef for a command, verb, flag or tool this CLI lacks.
-func missingf(format string, a ...any) error {
-	return UsageError{msg: fmt.Sprintf(format, a...), missing: true}
 }
 
 // errTimeout: task wait timed out (exit 3).
@@ -168,8 +152,8 @@ func execute(ctx context.Context, args []string, env Env) int {
 	case errors.Is(err, flag.ErrHelp):
 		return 0
 	case errors.As(err, &u):
-		fail(env.stderr(), "%s", u.msg)
-		if u.missing && checksNewerServer(args) {
+		fail(env.stderr(), "%s", u.Msg)
+		if u.Missing && checksNewerServer(args) {
 			c := newCmd(env, "check")
 			c.url = urlFlag(args)
 			ops := c.ops()
@@ -178,7 +162,7 @@ func execute(ctx context.Context, args []string, env Env) int {
 				return 2
 			}
 		}
-		fmt.Fprintf(env.Stderr, "\n%s", env.Usage())
+		fmt.Fprintf(env.Stderr, "\n%s", env.helpFor(args[0]))
 		return 2
 	case errors.Is(err, errTimeout):
 		return 3
@@ -198,7 +182,19 @@ func execute(ctx context.Context, args []string, env Env) int {
 }
 
 func (e Env) Usage() string {
-	return e.product.usage + agentUsage
+	var moved strings.Builder
+	for _, c := range capabilities.All() {
+		fmt.Fprintf(&moved, "  stage %-29s %s (stage %s --help)\n", c.Name+" VERB", c.Summary, c.Name)
+	}
+	return e.product.usage + commandUsage + moved.String() + agentUsage
+}
+
+// helpFor is a command's help: a capability's own, else the whole usage.
+func (e Env) helpFor(command string) string {
+	if c, ok := capabilities.Command(command); ok {
+		return c.Help
+	}
+	return e.Usage()
 }
 
 const serverUsage = `stage: stage server and agent CLI
@@ -318,7 +314,7 @@ Usage:
   stage uninstall                     remove the worker, keeping data and configuration
 `
 
-const agentUsage = `  stage status [--wait DUR]          the server this CLI reaches: version, readiness, harness states
+const commandUsage = `  stage status [--wait DUR]          the server this CLI reaches: version, readiness, harness states
                                       (exit 1 unreachable or API mismatch, 3 --wait timeout)
   stage auth login --email EMAIL     sign in to the selected shared Stage server
   stage auth whoami | logout         show or revoke the saved CLI session for this address
@@ -445,21 +441,9 @@ const agentUsage = `  stage status [--wait DUR]          the server this CLI rea
   stage schedule edit ID [config] [--cron CRON] [--tz ZONE] [--run-by stage|agent]
   stage schedule rm|run|pause|resume ID
   stage schedule preview --cron CRON --tz ZONE
-  stage note ls [--status open|archived|all] [--project P] [--task ID] [--q TEXT] [--unticked]
-  stage note show ID [--raw]          a note's text and numbered checklist; --raw: the markdown only
-  stage note add --title T [--body TEXT|-] [--body-file F|-] [--project ID] [--task ID] [--pin]
-                 [--visibility team|private]
-                                      a note is markdown for the user ("- [ ] step" lines are ticked
-                                      in Stage); nothing runs it and it never holds a task back
-  stage note append ID TEXT|- | --body-file F
-  stage note edit ID [--title T] [--replace OLD --with NEW]... [--project ID | --no-project]
-                 [--task ID | --no-task]
-                                      each OLD must be in the note exactly once
-  stage note edit ID --body TEXT|- | --body-file F --revision N
-                                      replace the whole text you read at revision N (note show)
-  stage note tick|untick ID ITEM...   by item number from note show
-  stage note pin|unpin|archive|restore|rm ID
-  stage tools [NAME] [--profile runner]
+`
+
+const agentUsage = `  stage tools [NAME] [--profile runner]
                                       the agent tools (MCP tools); NAME: its description and input schema
   stage call TOOL [JSON|-]            run one agent tool with JSON arguments (- reads stdin); prints
                                       its result as JSON, exactly as over MCP (exit 1 tool error); a tool
@@ -505,12 +489,13 @@ References: --target-connection ID --target-session ID names a scoped session.
 Creator filter: task ls --origin-connection ID --origin-session ID.
 `
 
-// cmd holds a command's parsed global flags.
+// cmd is a command that has not moved to a capability: capability.Command
+// with its parsed global flags and args.
 type cmd struct {
+	*capability.Command
 	env   Env
 	fs    *flag.FlagSet
 	url   string
-	json  bool
 	human bool
 	pos   []string
 	// teamFlag is --team on commands that select a team; teamID is the
@@ -520,11 +505,16 @@ type cmd struct {
 }
 
 func newCmd(env Env, name string) *cmd {
+	group, _, _ := strings.Cut(name, " ")
 	c := &cmd{env: env, fs: flag.NewFlagSet(name, flag.ContinueOnError)}
 	c.fs.SetOutput(io.Discard)
+	c.Command = &capability.Command{
+		Flags: c.fs, Help: env.helpFor(group),
+		Stdin: env.Stdin, Stdout: env.Stdout, Styled: env.Output(),
+		Parsed: c.parseTeam, API: func() *capability.API { return &c.ops().API },
+	}
 	c.fs.StringVar(&c.url, "url", "", "server URL")
-	c.fs.BoolVar(&c.json, "json", false, "JSON output")
-	group, _, _ := strings.Cut(name, " ")
+	c.fs.BoolVar(&c.JSON, "json", false, "JSON output")
 	switch group {
 	case "auth", "setup", "mcp", "call", "tools", "context":
 	default:
@@ -554,59 +544,18 @@ func (c *cmd) sessionFlags(prefix string) func() (*contract.SessionRef, error) {
 	}
 }
 
-// parse parses flags interspersed with positional args. A markdown list line
-// ("- [ ] step") is text: no flag starts with a space.
-func (c *cmd) parse(args []string) error {
-	for {
-		if err := c.fs.Parse(args); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				fmt.Fprint(c.env.Stdout, c.env.Usage())
-				return err
-			}
-			rest := c.fs.Args()
-			if at := len(args) - len(rest) - 1; at >= 0 && strings.HasPrefix(args[at], "- ") {
-				c.pos = append(c.pos, args[at])
-				args = rest
-				continue
-			}
-			if strings.HasPrefix(err.Error(), "flag provided but not defined") {
-				return missingf("%s: %v", c.fs.Name(), err)
-			}
-			return Usagef("%s: %v", c.fs.Name(), err)
-		}
-		rest := c.fs.Args()
-		if len(rest) == 0 {
-			return c.parseTeam()
-		}
-		c.pos = append(c.pos, rest[0])
-		args = rest[1:]
-	}
+func (c *cmd) parse(args []string) (err error) {
+	c.pos, err = c.Parse(args)
+	return err
 }
 
-func (c *cmd) set(name string) bool {
-	found := false
-	c.fs.Visit(func(f *flag.Flag) {
-		if f.Name == name {
-			found = true
-		}
-	})
-	return found
-}
+func (c *cmd) set(name string) bool { return c.Given(name) }
 
 func (c *cmd) ops() *agenttools.Ops {
 	return &agenttools.Ops{Client: c.apiClient(), Caller: c.env.Caller, HarnessEnv: c.env.Getenv, LocalFiles: true, CLI: c.env.CLIName()}
 }
 
-// out prints v as JSON (--json) or with human.
-func (c *cmd) out(v any, human func(io.Writer)) error {
-	if c.json {
-		enc := json.NewEncoder(c.env.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(v)
-	}
-	human(c.env.Output())
-	return nil
-}
+func (c *cmd) out(v any, human func(io.Writer)) error { return c.Out(v, human) }
 
 func run(ctx context.Context, args []string, env Env) error {
 	if len(args) == 0 {
@@ -658,8 +607,6 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runSchedule(ctx, env, sub)
 	case "tree", "trees":
 		return runTree(ctx, env, sub)
-	case "note", "notes":
-		return runNote(ctx, env, sub)
 	case "sudo":
 		return runSudo(ctx, env, sub)
 	case "next":
@@ -673,14 +620,10 @@ func run(ctx context.Context, args []string, env Env) error {
 	case "setup":
 		return runSetup(ctx, env, sub)
 	}
-	return missingf("unknown command %q", args[0])
-}
-
-func verb(args []string, def string) (string, []string) {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return def, args
+	if c, ok := capabilities.Command(args[0]); ok {
+		return c.Run(ctx, func(name string) *capability.Command { return newCmd(env, name).Command }, sub)
 	}
-	return args[0], args[1:]
+	return missingf("unknown command %q", args[0])
 }
 
 func runContext(ctx context.Context, env Env, args []string) error {

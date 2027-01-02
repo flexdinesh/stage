@@ -54,3 +54,4 @@ A bare `#NNN` in the docs, code comments and these records is a maintainer's Sta
 - [0046](0046-one-time-secrets.md): One-time secret use and isolation proof
 - [0047](0047-agent-skill.md): Stage installs and updates its agent skill
 - [0048](0048-elevated-commands.md): Elevated commands
+- [0049](0049-capability-modules.md): Capability modules

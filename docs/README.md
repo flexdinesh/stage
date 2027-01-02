@@ -12,6 +12,7 @@ How Stage works inside: contracts, development and decisions. To install and use
 
 - [runtime.md](runtime.md): listeners, paths, health, request origin policy, workers
 - [storage.md](storage.md): SQLite and Postgres, migrations, backups
+- [reference/](reference/README.md): what agents and the CLI can do, one page per capability
 - [api.md](api.md): REST conventions and an index of [api/](api/), one file per resource, with the MCP tools and CLI
 
 ## Harnesses

@@ -11,6 +11,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
@@ -193,5 +194,30 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	mustCall(t, cs, "get_context", nil, &contextOut)
 	if contextOut.CallerTaskID == nil || *contextOut.CallerTaskID != mine.Task.ID || contextOut.TreeID != nil || contextOut.TreeTitle != nil {
 		t.Fatalf("detached context %+v", contextOut)
+	}
+}
+
+// Agents that learned append_note before it became append_journal keep
+// writing; only the new name is listed.
+func TestAppendNoteAlias(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/notes")
+	cs := connect(t, &agenttools.Ops{Client: e.client, Profile: agenttools.ProfileRunner})
+	task, err := e.client.CreateTask(t.Context(), client.CreateTask{Title: "Ship", Prompt: "p", ProjectID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry contract.JournalEntry
+	mustCall(t, cs, "append_note", map[string]any{"taskId": task.ID, "text": "progress", "requestId": "a"}, &entry)
+	if entry.Text != "progress" {
+		t.Fatalf("entry %+v", entry)
+	}
+	for tool, err := range cs.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "append_note" {
+			t.Fatal("append_note is listed")
+		}
 	}
 }

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
@@ -148,12 +148,7 @@ func (f *configFlags) create(c *cmd) (agenttools.ConfigArgs, error) {
 	}, nil
 }
 
-func strFlag(c *cmd, name, v string) *string {
-	if !c.set(name) {
-		return nil
-	}
-	return &v
-}
+func strFlag(c *cmd, name, v string) *string { return capability.IfGiven(c.Command, name, v) }
 
 func (f *configFlags) update(c *cmd, id int64) (agenttools.UpdateArgs, error) {
 	prompt, promptSet, err := f.readPrompt(c)
@@ -187,21 +182,8 @@ func (f *configFlags) update(c *cmd, id int64) (agenttools.UpdateArgs, error) {
 	return a, nil
 }
 
-func parseID(s string) (int64, error) {
-	id, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || id <= 0 {
-		return 0, Usagef("invalid id %q", s)
-	}
-	return id, nil
-}
-
 // oneID parses exactly one positional id.
-func (c *cmd) oneID() (int64, error) {
-	if len(c.pos) != 1 {
-		return 0, Usagef("%s: want one id", c.fs.Name())
-	}
-	return parseID(c.pos[0])
-}
+func (c *cmd) oneID() (int64, error) { return c.OneID(c.pos) }
 
 // waitFlags are the tree, needs and start flags of task add.
 type waitFlags struct {
@@ -235,12 +217,7 @@ func parseIDs(ss []string) ([]int64, error) {
 }
 
 // int64Flag is v when flag name was given, else nil.
-func int64Flag(c *cmd, name string, v int64) *int64 {
-	if !c.set(name) {
-		return nil
-	}
-	return &v
-}
+func int64Flag(c *cmd, name string, v int64) *int64 { return capability.IfGiven(c.Command, name, v) }
 
 func runTask(ctx context.Context, env Env, args []string) error {
 	v, rest := verb(args, "ls")

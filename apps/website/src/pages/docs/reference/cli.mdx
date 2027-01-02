@@ -107,16 +107,16 @@ A note is markdown for you: ideas for later, or the steps only you can do. A lin
 
 | Command | Purpose |
 |---|---|
-| `stage note ls` | List open notes. Filter with `--status`, `--project`, `--task`, `--q` or `--unticked`. |
+| `stage note list` | List open notes. Filter with `--status`, `--project`, `--task`, `--q` or `--unticked`. |
 | `stage note show ID` | Read a note with its boxes numbered. `--raw` prints only the markdown. |
-| `stage note add --title T` | Save a note. Add its text with `--body` or `--body-file`, and `--project`, `--task` or `--pin`. |
+| `stage note create --title T` | Save a note. Add its text with `--body` or `--body-file`, and `--project`, `--task` or `--pin`. |
 | `stage note append ID TEXT` | Add markdown at the end. |
 | `stage note edit ID` | Change `--title`, `--project`, `--task` or a passage with `--replace OLD --with NEW`. |
 | `stage note tick ID ITEM...` / `untick` | Tick boxes by number. |
 | `stage note pin ID` / `archive ID` | Keep a note on top or put it away. Reverse with `unpin` and `restore`. |
-| `stage note rm ID` | Delete a note. |
+| `stage note delete ID` | Delete a note. |
 
-Pass `-` as the text to read it from stdin.
+Pass `-` as the text to read it from stdin. `stage note --help` lists every option.
 
 ## Agent setup and tools
 

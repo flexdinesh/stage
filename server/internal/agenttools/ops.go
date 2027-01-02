@@ -14,30 +14,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
-	"github.com/flexdinesh/stage/server/internal/harness"
 )
 
-// Ops runs agent operations against the REST API.
+// Ops runs the agent operations that have not moved to a capability yet
+// (ADR 0049).
 type Ops struct {
-	Client *client.Client
-	// Caller is the process's own caller context: the CLI's
-	// STAGE_CALLER_SESSION and working directory. Empty for MCP servers.
-	Caller agentctx.Caller
-	// HarnessEnv reads this process's environment for the harness session
-	// variable (harness.Attribution.Env, e.g. T3CODE_THREAD_ID): the
-	// weakest caller source, for the CLI and stdio MCP (an agent's own
-	// child process). Nil disables it (HTTP /mcp).
-	HarnessEnv func(string) string
-
-	harnessMu     sync.Mutex
-	harnessCaller *harnessCaller
+	capability.API
 	// LocalFiles allows imagePaths (reads files on this host). False for
 	// HTTP /mcp: the server cannot read the agent's files.
 	LocalFiles bool
@@ -57,50 +46,11 @@ func (o *Ops) cli() string {
 }
 
 // CallerArgs override the environment's caller.
-type CallerArgs struct {
-	CallerSession *contract.SessionRef `json:"callerSession,omitempty" jsonschema:"your session: the Stage connectionId of your harness and your externalSessionId there (your launch instructions say where to find them)"`
-	Cwd           string               `json:"cwd,omitempty" jsonschema:"your working directory for context only; never used to infer a project"`
-}
-
-// claimKey holds the per-call transport claim (harness request metadata or
-// the Stage-Caller-Session header).
-type claimKey struct{}
-
-// CallerSession is the caller session this process resolves with no
-// per-call arguments (STAGE_CALLER_SESSION, then the harness variable), or
-// nil: the CLI names it to the server's own MCP endpoint.
-func (o *Ops) CallerSession(ctx context.Context) (*contract.SessionRef, error) {
-	c, err := o.caller(ctx, CallerArgs{})
-	return c.Session, err
-}
+type CallerArgs = capability.CallerArgs
 
 func (o *Ops) caller(ctx context.Context, a CallerArgs) (agentctx.Caller, error) {
-	c, _, err := o.detectCaller(ctx, a)
+	c, _, err := o.ResolveCaller(ctx, a)
 	return c, err
-}
-
-// detectCaller reports harness context even if it cannot resolve a session.
-func (o *Ops) detectCaller(ctx context.Context, a CallerArgs) (agentctx.Caller, bool, error) {
-	c, h, err := o.resolveCaller(ctx, a)
-	return c, c.Session != nil || h.detected, err
-}
-
-// resolveCaller is the caller and, when the harness session variable
-// decided it (or failed to), what that variable told.
-func (o *Ops) resolveCaller(ctx context.Context, a CallerArgs) (agentctx.Caller, harnessCaller, error) {
-	claim, _ := ctx.Value(claimKey{}).(*contract.SessionRef)
-	c, err := o.Caller.Resolve(a.CallerSession, a.Cwd, claim)
-	if err != nil || c.Session != nil {
-		return c, harnessCaller{}, err
-	}
-	h, err := o.fromHarnessEnv(ctx)
-	if err != nil {
-		return c, h, err
-	}
-	if h.session != nil {
-		c.Session, c.Source = h.session, h.source
-	}
-	return c, h, nil
 }
 
 // reportingCaller is the caller and the reporter to send: the one given,
@@ -108,7 +58,7 @@ func (o *Ops) resolveCaller(ctx context.Context, a CallerArgs) (agentctx.Caller,
 // Stage connection here, that harness's name and the session id (ADR 0016
 // "Reporters, sessions and evidence").
 func (o *Ops) reportingCaller(ctx context.Context, a CallerArgs, given *ReporterArg) (agentctx.Caller, *contract.Reporter, error) {
-	c, h, err := o.resolveCaller(ctx, a)
+	c, h, err := o.ResolveCaller(ctx, a)
 	if err != nil {
 		return c, nil, err
 	}
@@ -117,138 +67,9 @@ func (o *Ops) reportingCaller(ctx context.Context, a CallerArgs, given *Reporter
 		return c, &r, nil
 	}
 	if c.Session == nil {
-		return c, h.unconnected, nil
+		return c, h.Unconnected, nil
 	}
 	return c, nil, nil
-}
-
-// harnessCaller is the caller derived from a harness's session variable,
-// or why none was (warning).
-type harnessCaller struct {
-	session  *contract.SessionRef
-	source   string
-	warning  string
-	detected bool
-	// unconnected: the winning variable's harness has no connection on
-	// this machine, or one to another instance that lacks the session; its
-	// name and the session id stand in as the reporter.
-	unconnected *contract.Reporter
-}
-
-// fromHarnessEnv derives the caller from the harness session variable set
-// in this process's environment (harness.Attribution.Env), on that
-// harness's active connection on this machine (resolved by the server).
-// Several set: a candidate whose Attribution.Precedence.Owns matches wins
-// (several owning: ambiguous); otherwise candidates whose Yields match drop
-// out, and so does a wrapped candidate (Attribution.Origin) when a
-// wrapper's variable is set or its origin variable names a wrapper
-// (harness.Wraps); the one left wins. A derived session is cached for the
-// process; several left, no connection or a connection whose harness does
-// not have the session leave the caller unknown with a warning; none set or all yielded leave it unknown without one.
-func (o *Ops) fromHarnessEnv(ctx context.Context) (harnessCaller, error) {
-	if o.HarnessEnv == nil {
-		return harnessCaller{}, nil
-	}
-	o.harnessMu.Lock()
-	defer o.harnessMu.Unlock()
-	if o.harnessCaller != nil {
-		return *o.harnessCaller, nil
-	}
-	hs, err := o.Client.Harnesses(ctx)
-	if client.IsStatus(err, http.StatusNotFound) || client.IsStatus(err, http.StatusForbidden) {
-		// Shared server (#902): the server's machine is not this caller's
-		// to manage (a member's agent without access to it, or a bare
-		// socket's machine agent). Nothing on it can name the caller;
-		// callerSession, STAGE_CALLER_SESSION and reporters still work.
-		h := harnessCaller{}
-		o.harnessCaller = &h
-		return h, nil
-	}
-	if err != nil {
-		return harnessCaller{}, err
-	}
-	var cands []envCandidate
-	var wrapped []string
-	for _, d := range hs.Harnesses {
-		if d.Wraps != nil {
-			wrapped = append(wrapped, d.Wraps.Origins...)
-		}
-		if d.Attribution.Env == "" {
-			continue
-		}
-		if id := strings.TrimSpace(o.HarnessEnv(d.Attribution.Env)); id != "" {
-			cands = append(cands, envCandidate{kind: d.Kind, name: d.Name, env: d.Attribution.Env, id: id, precedence: d.Attribution.Precedence, origin: d.Attribution.Origin, wraps: d.Wraps != nil})
-		}
-	}
-	detected := len(cands) > 0
-	cands = rankCandidates(cands, wrapped, o.HarnessEnv)
-	switch len(cands) {
-	case 0:
-		return harnessCaller{detected: detected}, nil
-	case 1:
-	default:
-		names := make([]string, len(cands))
-		for i, c := range cands {
-			names[i] = c.env
-		}
-		return harnessCaller{detected: true, warning: fmt.Sprintf("several harness session variables are set (%s); pass the caller explicitly", strings.Join(names, ", "))}, nil
-	}
-	w := cands[0]
-	c, err := o.Client.ResolveConnection(ctx, w.kind, w.id)
-	var apiErr *client.Error
-	if errors.As(err, &apiErr) && apiErr.Status == 404 {
-		return harnessCaller{detected: true, warning: fmt.Sprintf("%s is set but there is %s", w.env, apiErr.Msg),
-			unconnected: &contract.Reporter{Label: w.id, Harness: w.name}}, nil
-	}
-	if err != nil {
-		return harnessCaller{}, err
-	}
-	h := harnessCaller{session: &contract.SessionRef{ConnectionID: c.ID, ExternalSessionID: w.id}, source: w.env, detected: true}
-	o.harnessCaller = &h
-	return h, nil
-}
-
-// envCandidate is a harness whose session variable is set.
-type envCandidate struct {
-	kind, name, env, id string
-	precedence          *harness.Precedence
-	// origin: the harness may be wrapped (harness.Attribution.Origin).
-	origin *harness.Origin
-	// wraps: the harness runs others' sessions (harness.Wraps).
-	wraps bool
-}
-
-// rankCandidates applies harness.Precedence and harness.Wraps to several
-// set variables: the owning candidates if any, else those that neither
-// yield nor are wrapped. A wrapped candidate drops out when a wrapper's
-// variable is set or its origin variable holds an origin a wrapper leaves
-// (wrapped).
-func rankCandidates(cands []envCandidate, wrapped []string, getenv func(string) string) []envCandidate {
-	if len(cands) < 2 {
-		return cands
-	}
-	wrapperSet := slices.ContainsFunc(cands, func(c envCandidate) bool { return c.wraps })
-	inWrapper := func(c envCandidate) bool {
-		if c.origin == nil {
-			return false
-		}
-		return wrapperSet || (c.origin.Env != "" && slices.Contains(wrapped, strings.TrimSpace(getenv(c.origin.Env))))
-	}
-	var owns, kept []envCandidate
-	for _, c := range cands {
-		switch {
-		case c.precedence != nil && harness.AnyMatches(c.precedence.Owns, getenv):
-			owns = append(owns, c)
-		case c.precedence != nil && harness.AnyMatches(c.precedence.Yields, getenv):
-		case inWrapper(c):
-		default:
-			kept = append(kept, c)
-		}
-	}
-	if len(owns) > 0 {
-		return owns
-	}
-	return kept
 }
 
 // IDArgs names one task or schedule.
@@ -305,17 +126,13 @@ func (o *Ops) Capacity(ctx context.Context, a CapacityArgs) (contract.Capacity, 
 
 // Context resolves the caller's session, directory and project.
 func (o *Ops) Context(ctx context.Context, a CallerArgs) (ContextOut, error) {
-	c, err := o.caller(ctx, a)
+	c, h, err := o.ResolveCaller(ctx, a)
 	if err != nil {
 		return ContextOut{}, err
 	}
 	out := ContextOut{Session: c.Session, Cwd: c.Cwd, APIURL: o.Client.BaseURL, SessionSource: c.Source}
 	if c.Session == nil {
-		h, err := o.fromHarnessEnv(ctx)
-		if err != nil {
-			return out, err
-		}
-		out.CallerWarning = h.warning
+		out.CallerWarning = h.Warning
 		out.ProjectError = "No caller session. Pass callerSession or specify a project on creation."
 		return out, nil
 	}
@@ -1056,10 +873,7 @@ func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, er
 }
 
 // DeletedOut confirms a delete.
-type DeletedOut struct {
-	Deleted bool  `json:"deleted"`
-	ID      int64 `json:"id"`
-}
+type DeletedOut = capability.Deleted
 
 func (o *Ops) DeleteTask(ctx context.Context, a IDArgs) (DeletedOut, error) {
 	err := o.Client.DeleteTask(ctx, a.ID)
