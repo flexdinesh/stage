@@ -134,9 +134,14 @@ func (s *screen) write(p []byte) {
 		case b == '\b':
 			s.col = max(0, s.col-1)
 		case b == '\t':
-			for first := true; first || s.col%8 != 0; first = false {
-				s.put(' ')
+			// One character, so that a secret with a tab is found. Redrawn, it
+			// takes the place of the tab that is there and the text before it.
+			if s.col < len(s.line) {
+				if i := slices.Index(s.line[s.col:min(s.col+8, len(s.line))], '\t'); i > 0 {
+					s.line = slices.Delete(s.line, s.col, s.col+i)
+				}
 			}
+			s.put('\t')
 		case b < 0x20 || b == 0x7f:
 		default:
 			if !utf8.FullRune(p) {

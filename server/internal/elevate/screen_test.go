@@ -7,14 +7,15 @@ import (
 
 func TestScreen(t *testing.T) {
 	for name, c := range map[string]struct{ in, want string }{
-		"progress line":      {"get  10%\rget  90%\rget 100%\ndone", "get 100%\ndone"},
-		"colors and titles":  {"\x1b]0;title\x07\x1b[1;32mok\x1b[0m\n", "ok\n"},
-		"erase line":         {"downloading\r\x1b[Kdone\n", "done\n"},
-		"backspace":          {"ab\bc\n", "ac\n"},
-		"multibyte":          {"é→\n", "é→\n"},
-		"secret":             {"token is hunter22 ok\nhunter22", "token is •••••• ok\n••••••"},
-		"secret half shown":  {"hunter2", "••••••"},
-		"secret beside text": {"xhunter22x\n", "x••••••x\n"},
+		"progress line":       {"get  10%\rget  90%\rget 100%\ndone", "get 100%\ndone"},
+		"colors and titles":   {"\x1b]0;title\x07\x1b[1;32mok\x1b[0m\n", "ok\n"},
+		"redrawn after a tab": {"10 B\tleft\r9 B\tleft\n", "9 B\tleft\n"},
+		"erase line":          {"downloading\r\x1b[Kdone\n", "done\n"},
+		"backspace":           {"ab\bc\n", "ac\n"},
+		"multibyte":           {"é→\n", "é→\n"},
+		"secret":              {"token is hunter22 ok\nhunter22", "token is •••••• ok\n••••••"},
+		"secret half shown":   {"hunter2", "••••••"},
+		"secret beside text":  {"xhunter22x\n", "x••••••x\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// One byte at a time: sequences, characters and secrets split anywhere.
