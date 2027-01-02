@@ -26,7 +26,7 @@ func TestContextContract(t *testing.T) {
 	}
 	project := projects.Groups[0]
 	type args = map[string]any
-	task := captest.Tool[client.Task](e, "create_task", args{"title": "Fix login", "prompt": "fix it", "project": project.Title, "connectionId": dbtest.T3Connection, "workspaceId": workspace})
+	task := captest.Tool[client.Task](e, "task_create", args{"title": "Fix login", "prompt": "fix it", "project": project.Title, "connectionId": dbtest.T3Connection, "workspaceId": workspace})
 	tree := captest.Tool[client.TreeDetail](e, "tree_create", args{"title": "Ship", "tasks": []args{{"id": task.ID}}})
 	schedule := captest.Tool[client.ScheduleDetail](e, "schedule_create", args{"title": "Nightly", "prompt": "bump", "project": project.Title, "connectionId": dbtest.T3Connection, "workspaceId": workspace, "cron": "0 2 * * *", "tz": "UTC"})
 	note := captest.Tool[contract.Note](e, "note_create", args{"title": "Release", "body": "- [ ] Add the DNS record"})

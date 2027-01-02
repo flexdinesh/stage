@@ -96,7 +96,7 @@ var Capability = capability.Capability{
 		{
 			Verb: "target", Effect: capability.Write,
 			Route: "POST /api/trees/{id}/target", Formerly: []string{"set_tree_target"}, Handler: capability.Handle(Target),
-			Description: "Change where a tree's unstarted (backlog) members run, one dimension at a time: machineId (or autoMachine), harness, model or effort (\"\" = the harness default). Each member keeps the other dimensions while the new target takes them (other options, permission and mode too). A new connection pins the project's one eligible workspace there. Returns updated, unchanged and skipped [{taskId, field (machine | harness | workspace | model | effort | state), reason, draft}]: a skipped member is left as it was, draft is the partial target to finish with update_task.",
+			Description: "Change where a tree's unstarted (backlog) members run, one dimension at a time: machineId (or autoMachine), harness, model or effort (\"\" = the harness default). Each member keeps the other dimensions while the new target takes them (other options, permission and mode too). A new connection pins the project's one eligible workspace there. Returns updated, unchanged and skipped [{taskId, field (machine | harness | workspace | model | effort | state), reason, draft}]: a skipped member is left as it was, draft is the partial target to finish with task_edit.",
 		},
 	},
 }

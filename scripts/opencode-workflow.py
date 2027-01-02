@@ -68,7 +68,7 @@ class Model(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         names = [v["function"]["name"] for v in data.get("tools", [])]
         called = any(m["role"] == "tool" for m in data["messages"])
-        tool = next((n for n in names if n.endswith("create_task")), None)
+        tool = next((n for n in names if n.endswith("task_create")), None)
         call = tool and not called and "exercise native context" in str(data["messages"])
         delta = {"role": "assistant", "content": "Verified local fixture reply"}
         if call:

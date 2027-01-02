@@ -15,6 +15,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [connections.md](api/connections.md) | Connection settings and setup routes, session identity, state mapping, session context lookup. Kinds, status, connections, models, launch options and actions: [harness](reference/harness.md) |
 | [connection-setup.md](api/connection-setup.md) | Setup, status details and disconnect for T3, OpenCode, Claude Code and Codex; `POST /api/sync` |
 | [projects.md](api/projects.md) | What the app reads of projects and groups, icons, workspace discovery, folder browsing, route authorization. Destinations, moving, adding and choosing a workspace: [project](reference/project.md) |
+| [task.md](reference/task.md) | The task's CLI and MCP tools, and which of the next files has each route |
 | [tasks.md](api/tasks.md) | `Task`, list, create, read, update, start, launch links, pause, resume, stop, archive, duplicate, images (`/api/uploads`, `/api/attachments`) |
 | [secret.md](reference/secret.md) | One-time secrets: agent routes, states and errors, with their CLI and MCP tools |
 | [secret-requests.md](api/secret-requests.md) | One-time secrets, the owner's side: reviews, decisions, private saved entries |
@@ -112,7 +113,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | T3 connection, sync | [connection-setup.md](api/connection-setup.md#t3-connection-sync) | T3 details, Action `pair`, Action `auto-pair`, Disconnect (`DELETE /api/harnesses/t3/connection`), Settings (`PUT /api/harnesses/t3/settings`) |
 | Logical project groups | [projects.md](api/projects.md#logical-project-groups) |  |
 | Projects | [projects.md](api/projects.md#projects) | Workspace discovery and project identity, [Add a workspace](reference/project.md#add-a-workspace), [Move a workspace](reference/project.md#move-a-workspace), Browse folders, Retired workspace routes, Workspace route authorization, [Harness and connection records](api/connections.md#harness-and-connection-records), [Identity contract (API 5)](api/connections.md#identity-contract-api-5), [OpenCode, Claude Code and Codex setup](api/connection-setup.md#opencode-claude-code-and-codex-setup) |
-| Tasks | [tasks.md](api/tasks.md#tasks) | [`GET /api/tasks/:id/sessions/:attempt`](api/sessions.md#get-apitasksidsessionsattempt), [`GET /api/connections/:connectionId/capabilities`](reference/harness.md#models-and-launch-options), [Declared actions and facts](reference/harness.md#declared-actions-and-facts), [Session interaction (API v6)](api/sessions.md#session-interaction-api-v6) |
+| Tasks | [tasks.md](api/tasks.md#tasks) | [Operations](reference/task.md#operations), [`GET /api/tasks/:id/sessions/:attempt`](api/sessions.md#get-apitasksidsessionsattempt), [`GET /api/connections/:connectionId/capabilities`](reference/harness.md#models-and-launch-options), [Declared actions and facts](reference/harness.md#declared-actions-and-facts), [Session interaction (API v6)](api/sessions.md#session-interaction-api-v6) |
 | One-time secret requests | [secret.md](reference/secret.md) | [Owner review and saved input](api/secret-requests.md) |
 | Elevated commands | [exec.md](reference/exec.md) | [Agent routes](reference/exec.md#agent-routes), [person routes](reference/exec.md#person-routes) |
 | Journals | [journal.md](reference/journal.md) |  |

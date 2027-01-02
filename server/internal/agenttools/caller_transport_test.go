@@ -18,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
+	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -169,7 +170,7 @@ func TestScopedCallerTransports(t *testing.T) {
 						args[k] = v
 					}
 					var got client.TaskClaim
-					if msg := callMeta(t, cs, "create_task", args, tc.meta, &got); msg != "" || got.Task.AgentRun == nil || got.Task.AgentRun.Session == nil ||
+					if msg := callMeta(t, cs, "task_create", args, tc.meta, &got); msg != "" || got.Task.AgentRun == nil || got.Task.AgentRun.Session == nil ||
 						got.Task.AgentRun.Session.ConnectionID != tc.connection || got.Task.ProjectID != tc.project {
 						t.Errorf("create and claim %d: %+v %s", i, got, msg)
 						return
@@ -186,14 +187,14 @@ func TestScopedCallerTransports(t *testing.T) {
 			}
 			var task client.Task
 			args := map[string]any{"title": "mixed tree", "prompt": "report", "connectionId": 1, "needs": []int64{owners[1], owners[0]}, "initialNote": "initial"}
-			if msg := callMeta(t, cs, "create_task", args, meta, &task); msg != "" {
+			if msg := callMeta(t, cs, "task_create", args, meta, &task); msg != "" {
 				t.Fatal(msg)
 			}
 			if task.Connection() != 1 || task.ProjectID != other.ID || task.OriginSession == nil || *task.OriginSession != ref || len(task.Needs) != 2 || task.Readiness == nil || *task.Readiness != "blocked" {
 				t.Fatalf("mixed task %+v", task)
 			}
-			var rows agenttools.TasksOut
-			mustCall(t, cs, "list_tasks", map[string]any{"originSession": ref}, &rows)
+			var rows taskcap.ListOut
+			mustCall(t, cs, "task_list", map[string]any{"originSession": ref}, &rows)
 			if rows.Total != 2 || rows.Tasks[0].ID != task.ID || rows.Tasks[1].ID != owners[1] {
 				t.Fatal(rows)
 			}
@@ -217,7 +218,7 @@ func TestScopedCallerTransports(t *testing.T) {
 			if msg := callMeta(t, cs, "journal_add", note, meta, &entry); msg != "" || entry.SourceSession == nil || *entry.SourceSession != ref {
 				t.Fatal(entry, msg)
 			}
-			mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &task)
+			mustCall(t, cs, "task_show", map[string]any{"id": task.ID}, &task)
 			if task.AcceptanceID != nil || task.Readiness == nil || *task.Readiness != "blocked" {
 				t.Fatal("report released dependent", task)
 			}
@@ -284,7 +285,7 @@ func TestStdioHarnessEnvCaller(t *testing.T) {
 	}
 	var entry db.JournalEntry
 	var task client.Task
-	mustCall(t, cs, "create_task", map[string]any{"title": "child", "prompt": "work"}, &task)
+	mustCall(t, cs, "task_create", map[string]any{"title": "child", "prompt": "work"}, &task)
 	mustCall(t, cs, "journal_add", map[string]any{"taskId": task.ID, "requestId": "env", "text": "x"}, &entry)
 	if task.OriginSession == nil || task.OriginSession.ExternalSessionID != id || entry.SourceSession == nil || entry.SourceSession.ExternalSessionID != id {
 		t.Fatal("harness env caller not recorded", task.OriginSession, entry.SourceSession)
@@ -326,14 +327,14 @@ func TestDestinationAndScheduleProvenance(t *testing.T) {
 	ref := db.SessionRef{ConnectionID: 7, ExternalSessionID: "remote-caller"}
 	args := map[string]any{"project": fmt.Sprint(p.ID), "title": "nightly", "prompt": "test", "callerSession": ref}
 	var backlog client.Task
-	mustCall(t, cs, "create_task", args, &backlog)
+	mustCall(t, cs, "task_create", args, &backlog)
 	if backlog.ProjectID != p.ID || backlog.ConnectionID != nil || backlog.WorkspaceID != "" ||
 		backlog.OriginSession == nil || *backlog.OriginSession != ref {
 		t.Fatalf("backlog lost caller planning context: %+v", backlog)
 	}
 	args["connectionId"] = 7
 	args["executionConfig"] = map[string]any{"model": "blocked"}
-	if msg := call(t, cs, "create_task", args, nil); !strings.Contains(msg, "read-only subscription") {
+	if msg := call(t, cs, "task_create", args, nil); !strings.Contains(msg, "read-only subscription") {
 		t.Fatal(msg)
 	}
 	args["executionConfig"] = map[string]any{"model": "remote-model", "options": []map[string]any{{"id": "cache", "value": true}}}
@@ -396,16 +397,16 @@ func TestAtomicScopedCreateClaim(t *testing.T) {
 	}
 	cs := connect(t, &agenttools.Ops{Client: e.client})
 	ref := db.SessionRef{ConnectionID: 7, ExternalSessionID: "opaque/id"}
-	if msg := call(t, cs, "create_task", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "claim": true, "needs": []int{9999}, "title": "invalid dependency", "prompt": "work"}, nil); msg == "" {
+	if msg := call(t, cs, "task_create", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "claim": true, "needs": []int{9999}, "title": "invalid dependency", "prompt": "work"}, nil); msg == "" {
 		t.Fatal("accepted invalid need")
 	}
-	var tasks agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", nil, &tasks)
+	var tasks taskcap.ListOut
+	mustCall(t, cs, "task_list", nil, &tasks)
 	if tasks.Total != 0 {
 		t.Fatal("rolled back create and claim left tasks", tasks)
 	}
 	var claimed client.TaskClaim
-	mustCall(t, cs, "create_task", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "claim": true, "title": "mine", "prompt": "work", "initialNote": "my note"}, &claimed)
+	mustCall(t, cs, "task_create", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "claim": true, "title": "mine", "prompt": "work", "initialNote": "my note"}, &claimed)
 	if claimed.Task.AgentRun == nil || claimed.Task.AgentRun.Session == nil || *claimed.Task.AgentRun.Session != ref {
 		t.Fatal(claimed)
 	}

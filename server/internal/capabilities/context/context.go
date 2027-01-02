@@ -186,7 +186,7 @@ func Read(ctx context.Context, api *capability.API, a ReadArgs) (ReadOut, error)
 			return out, err
 		}
 		out.Tree = &t
-		out.Next = fmt.Sprintf("Edit tree %d with create_task or tree_add (treeId %d), tree_edit or tree_start (id %d), set_needs or tree_remove.", t.ID, t.ID, t.ID)
+		out.Next = fmt.Sprintf("Edit tree %d with task_create or tree_add (treeId %d), tree_edit or tree_start (id %d), task_needs or tree_remove.", t.ID, t.ID, t.ID)
 		return out, nil
 	}
 	if r.TaskID != nil {

@@ -314,7 +314,7 @@ type Edit struct {
 	Prompt          *string                   `json:"prompt,omitempty"`
 	// Images: the result is attachmentIds (else the current images) then
 	// imagePaths then images, sent as the exact set (PATCH attachmentIds).
-	AttachmentIDs *[]int64 `json:"attachmentIds,omitempty" jsonschema:"the exact images to keep: ids from the current attachments (get_task or schedule_show) or staged uploads; current images not listed are deleted; [] removes all. Omitted keeps the current images"`
+	AttachmentIDs *[]int64 `json:"attachmentIds,omitempty" jsonschema:"the exact images to keep: ids from the current attachments (task_show or schedule_show) or staged uploads; current images not listed are deleted; [] removes all. Omitted keeps the current images"`
 	ImagePaths    []string `json:"imagePaths,omitempty" jsonschema:"local image files added after the kept images; stdio/CLI only"`
 	Images        []Image  `json:"images,omitempty" jsonschema:"inline images added after the kept images (any transport). At most 8 images in all"`
 }

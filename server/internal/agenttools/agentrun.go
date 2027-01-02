@@ -90,7 +90,7 @@ type ListReadyArgs struct {
 	Briefs bool `json:"briefs,omitempty" jsonschema:"add each task's brief: prompt, accepted results of its needs and how to claim it"`
 }
 
-// ReadyRow is a ready task: the list_tasks row, when it became ready and,
+// ReadyRow is a ready task: the task_list row, when it became ready and,
 // with briefs, its brief.
 type ReadyRow struct {
 	TaskRow

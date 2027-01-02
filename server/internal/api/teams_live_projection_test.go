@@ -194,21 +194,21 @@ func TestTeamsLiveProjectionInitiatorOnly(t *testing.T) {
 		}
 		return toolText(res)
 	}
-	if text := tool(credential(se.bob), "get_task", map[string]any{"id": id}); !strings.Contains(text, thread) {
-		t.Fatalf("initiator's agent get_task misses its session: %s", text)
+	if text := tool(credential(se.bob), "task_show", map[string]any{"id": id}); !strings.Contains(text, thread) {
+		t.Fatalf("initiator's agent task_show misses its session: %s", text)
 	}
 	for _, who := range []struct{ name, cookie string }{{"alice", se.alice}, {"carol", se.carol}} {
 		token := credential(who.cookie)
-		got := tool(token, "get_task", map[string]any{"id": id})
+		got := tool(token, "task_show", map[string]any{"id": id})
 		if !strings.Contains(got, status) {
-			t.Fatalf("%s agent get_task misses progress: %s", who.name, got)
+			t.Fatalf("%s agent task_show misses progress: %s", who.name, got)
 		}
-		noLive(t, who.name+" agent get_task", got, thread)
-		listed := tool(token, "list_tasks", map[string]any{"finished": "all"})
+		noLive(t, who.name+" agent task_show", got, thread)
+		listed := tool(token, "task_list", map[string]any{"finished": "all"})
 		if !strings.Contains(listed, fmt.Sprintf(`"id":%d`, id)) {
-			t.Fatalf("%s agent list_tasks misses the task: %s", who.name, listed)
+			t.Fatalf("%s agent task_list misses the task: %s", who.name, listed)
 		}
-		noLive(t, who.name+" agent list_tasks", listed, thread)
+		noLive(t, who.name+" agent task_list", listed, thread)
 	}
 }
 

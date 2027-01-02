@@ -72,7 +72,7 @@ It calls the route above, then the capacity and secret support routes for the la
 
 `GET /api/connections/:connectionId/sessions/:id/context` returns the session, task, current project, title and links. Task and claim come from Stage's storage. For a session no task owns or claims, the route previews it in its harness and finds the project by its verified workspace: the workspace's current group, else its active legacy binding (for people also its historical project). See [explicit session lookup](../api/connections.md#explicit-session-lookup).
 
-`context_read` returns `kind` and what the reference names: `task` (as `get_task`), `tree` (as `tree_show`), `schedule` (as `schedule_show`), `note` (as `note_show`), `project` (as `GET /api/projects/:id`), or `entry` (as `journal_show`) for kind `journal`. A task comes with its `sessionRef` once launched, a session with its task, and both with the task's `links`; `attempt` marks a session of a past attempt, which has none. `next` says how to go on. The CLI prints each kind as its own `show` does, except a project: `project ID  TITLE`.
+`context_read` returns `kind` and what the reference names: `task` (as `task_show`), `tree` (as `tree_show`), `schedule` (as `schedule_show`), `note` (as `note_show`), `project` (as `GET /api/projects/:id`), or `entry` (as `journal_show`) for kind `journal`. A task comes with its `sessionRef` once launched, a session with its task, and both with the task's `links`; `attempt` marks a session of a past attempt, which has none. `next` says how to go on. The CLI prints each kind as its own `show` does, except a project: `project ID  TITLE`.
 
 ## References
 

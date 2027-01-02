@@ -11,6 +11,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -103,7 +104,7 @@ func TestSessionSurfaceTools(t *testing.T) {
 	defer srv.Close()
 	cs := connect(t, &agenttools.Ops{Client: client.New(srv.URL)})
 	var task client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": 7}, &task)
+	mustCall(t, cs, "task_show", map[string]any{"id": 7}, &task)
 	if len(task.Sessions) != 2 || task.Sessions[0].Session != current || !task.Sessions[0].Current ||
 		task.Sessions[1].Session != past || task.Sessions[1].Attempt != 1 || task.Sessions[1].Current {
 		t.Fatalf("unexpected task history %+v", task.Sessions)
@@ -200,14 +201,14 @@ func TestAskTools(t *testing.T) {
 		t.Fatalf("wait_task question %+v", waited)
 	}
 	var detail client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &detail)
+	mustCall(t, cs, "task_show", map[string]any{"id": task.ID}, &detail)
 	if detail.AgentInbox == nil || len(detail.AgentInbox.Questions) != 1 || len(detail.AgentInbox.Messages) != 1 {
-		t.Fatalf("get_task agentInbox %+v", detail.AgentInbox)
+		t.Fatalf("task_show agentInbox %+v", detail.AgentInbox)
 	}
 }
 
-// get_task with brief returns the pickup brief; list_tasks rows and
-// get_task carry an agent-run task's latest note.
+// task_show with brief returns the pickup brief; task_list rows and
+// task_show carry an agent-run task's latest note.
 func TestPickupBriefAndLastNoteTools(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
@@ -219,25 +220,25 @@ func TestPickupBriefAndLastNoteTools(t *testing.T) {
 	self := &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "pickup-agent"}
 	cs := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Session: self}})
 	var plain client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &plain)
+	mustCall(t, cs, "task_show", map[string]any{"id": task.ID}, &plain)
 	if plain.Brief != "" {
-		t.Fatalf("get_task without brief carries one: %q", plain.Brief)
+		t.Fatalf("task_show without brief carries one: %q", plain.Brief)
 	}
 	var briefed client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": task.ID, "brief": true}, &briefed)
+	mustCall(t, cs, "task_show", map[string]any{"id": task.ID, "brief": true}, &briefed)
 	if !strings.Contains(briefed.Brief, "Port the parser.") || !strings.Contains(briefed.Brief, fmt.Sprintf(`<stage-pickup task="%d">`, task.ID)) {
-		t.Fatalf("get_task brief %q", briefed.Brief)
+		t.Fatalf("task_show brief %q", briefed.Brief)
 	}
 	mustCall(t, cs, "claim_task", map[string]any{"taskId": task.ID}, nil)
 	mustCall(t, cs, "journal_add", map[string]any{"taskId": task.ID, "text": "Parser ported, tests next", "requestId": "n1"}, nil)
-	var rows agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", map[string]any{"project": fmt.Sprint(p.ID)}, &rows)
+	var rows taskcap.ListOut
+	mustCall(t, cs, "task_list", map[string]any{"project": fmt.Sprint(p.ID)}, &rows)
 	if len(rows.Tasks) != 1 || rows.Tasks[0].LastNote == nil || *rows.Tasks[0].LastNote != "Parser ported, tests next" {
-		t.Fatalf("list_tasks lastNote %+v", rows.Tasks)
+		t.Fatalf("task_list lastNote %+v", rows.Tasks)
 	}
 	var detail client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &detail)
+	mustCall(t, cs, "task_show", map[string]any{"id": task.ID}, &detail)
 	if detail.AgentRun == nil || detail.AgentRun.LastNote == nil || detail.AgentRun.LastNote.Preview != "Parser ported, tests next" {
-		t.Fatalf("get_task lastNote %+v", detail.AgentRun)
+		t.Fatalf("task_show lastNote %+v", detail.AgentRun)
 	}
 }

@@ -26,7 +26,7 @@ type ReopenTaskArgs struct {
 	CallerArgs
 	TaskID int64 `json:"taskId" jsonschema:"task to reopen"`
 	// Revision guards a reopen; omitted, Stage reopens the current result.
-	Revision  int64  `json:"revision,omitempty" jsonschema:"acceptanceRevision from get_task to refuse the reopen if the task's acceptance changed since; omit to reopen the current result"`
+	Revision  int64  `json:"revision,omitempty" jsonschema:"acceptanceRevision from task_show to refuse the reopen if the task's acceptance changed since; omit to reopen the current result"`
 	RequestID string `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
 }
 
@@ -51,7 +51,7 @@ func (o *Ops) ListRequests(ctx context.Context, a TaskIDArgs) (RequestsOut, erro
 // SessionActivityArgs is get_session_activity.
 type SessionActivityArgs struct {
 	TaskID  int64 `json:"taskId" jsonschema:"task whose session to read"`
-	Attempt *int  `json:"attempt,omitempty" jsonschema:"attempt number from get_task (omit for the current session)"`
+	Attempt *int  `json:"attempt,omitempty" jsonschema:"attempt number from task_show (omit for the current session)"`
 	Limit   int   `json:"limit,omitempty" jsonschema:"number of recent items (default 30, capped at 100)"`
 }
 

@@ -10,8 +10,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
-// Review over MCP (ADR 0026): tree_create, tree_edit, create_task and
-// update_task set it; report_task on a task whose review is required leaves
+// Review over MCP (ADR 0026): tree_create, tree_edit, task_create and
+// task_edit set it; report_task on a task whose review is required leaves
 // it done and says so.
 func TestReviewTools(t *testing.T) {
 	e := newEnv(t)
@@ -19,7 +19,7 @@ func TestReviewTools(t *testing.T) {
 	cs := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Cwd: "/w/review"}})
 
 	var root client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "root", "prompt": "root"}, &root)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "root", "prompt": "root"}, &root)
 	if root.Review != nil || root.EffectiveReview != db.ReviewOptional {
 		t.Fatalf("default review: %+v", root)
 	}
@@ -33,15 +33,15 @@ func TestReviewTools(t *testing.T) {
 	}
 
 	var member client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "member", "prompt": "m", "treeId": tree.ID, "review": "optional"}, &member)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "member", "prompt": "m", "treeId": tree.ID, "review": "optional"}, &member)
 	if member.Review == nil || *member.Review != db.ReviewOptional || member.EffectiveReview != db.ReviewOptional {
 		t.Fatalf("member own review: %+v", member)
 	}
-	mustCall(t, cs, "update_task", map[string]any{"id": member.ID, "review": "inherit"}, &member)
+	mustCall(t, cs, "task_edit", map[string]any{"id": member.ID, "review": "inherit"}, &member)
 	if member.Review != nil || member.EffectiveReview != db.ReviewRequired {
 		t.Fatalf("member back to inherit: %+v", member)
 	}
-	if msg := call(t, cs, "update_task", map[string]any{"id": member.ID, "review": "sometimes"}, nil); !strings.Contains(msg, "invalid review") {
+	if msg := call(t, cs, "task_edit", map[string]any{"id": member.ID, "review": "sometimes"}, nil); !strings.Contains(msg, "invalid review") {
 		t.Fatalf("bad review: %q", msg)
 	}
 

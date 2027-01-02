@@ -10,6 +10,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	capharness "github.com/flexdinesh/stage/server/internal/capabilities/harness"
 	"github.com/flexdinesh/stage/server/internal/capabilities/project"
+	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -71,7 +72,7 @@ func TestMCPExactDestinations(t *testing.T) {
 	}
 
 	var root client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": fmt.Sprint(p.ID), "connectionId": 1, "title": "Root", "prompt": "plan"}, &root)
+	mustCall(t, cs, "task_create", map[string]any{"project": fmt.Sprint(p.ID), "connectionId": 1, "title": "Root", "prompt": "plan"}, &root)
 	if root.ProjectID != p.ID || root.Connection() != 1 || root.WorkspaceID != "" || root.State != db.StateBacklog {
 		t.Fatalf("unresolved backlog: %+v", root)
 	}
@@ -83,29 +84,29 @@ func TestMCPExactDestinations(t *testing.T) {
 	args := map[string]any{
 		"workspaceId": "", "callerSession": caller, "title": "Exact member", "prompt": "work", "treeId": tree.ID,
 	}
-	if msg := call(t, cs, "create_task", args, nil); !strings.Contains(msg, "workspaceId is empty") {
+	if msg := call(t, cs, "task_create", args, nil); !strings.Contains(msg, "workspaceId is empty") {
 		t.Fatalf("an empty selector fell back to caller context: %s", msg)
 	}
 	args["workspaceId"] = one
-	if msg := call(t, cs, "create_task", args, nil); !strings.Contains(msg, "connectionId is required") {
+	if msg := call(t, cs, "task_create", args, nil); !strings.Contains(msg, "connectionId is required") {
 		t.Fatalf("a workspace selector used the caller's connection: %s", msg)
 	}
 	args["connectionId"] = 1
-	if msg := call(t, cs, "create_task", args, nil); !strings.Contains(msg, "workspace is unavailable") {
+	if msg := call(t, cs, "task_create", args, nil); !strings.Contains(msg, "workspace is unavailable") {
 		t.Fatalf("the caller connection admitted another connection's workspace: %s", msg)
 	}
 	args["connectionId"] = 7
 	args["executionConfig"] = map[string]any{"model": "one"}
 	var task client.Task
-	mustCall(t, cs, "create_task", args, &task)
+	mustCall(t, cs, "task_create", args, &task)
 	if task.Connection() != 7 || task.WorkspaceID != one || task.ProjectID == 0 || task.ProjectID == p.ID ||
 		task.TreeID == nil || *task.TreeID != tree.ID || task.OriginSession == nil || *task.OriginSession != *caller {
 		t.Fatalf("exact member: %+v", task)
 	}
-	var listed agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", nil, &listed)
-	if !slices.ContainsFunc(listed.Tasks, func(row agenttools.TaskRow) bool { return row.ID == task.ID && row.WorkspaceID == one }) {
-		t.Fatalf("list_tasks lost the exact destination: %+v", listed.Tasks)
+	var listed taskcap.ListOut
+	mustCall(t, cs, "task_list", nil, &listed)
+	if !slices.ContainsFunc(listed.Tasks, func(row taskcap.Row) bool { return row.ID == task.ID && row.WorkspaceID == one }) {
+		t.Fatalf("task_list lost the exact destination: %+v", listed.Tasks)
 	}
 	var schedule db.Schedule
 	mustCall(t, cs, "schedule_create", map[string]any{
@@ -115,7 +116,7 @@ func TestMCPExactDestinations(t *testing.T) {
 		t.Fatalf("exact schedule: %+v", schedule)
 	}
 
-	for tool, id := range map[string]int64{"update_task": task.ID, "schedule_edit": schedule.ID} {
+	for tool, id := range map[string]int64{"task_edit": task.ID, "schedule_edit": schedule.ID} {
 		var updated struct {
 			WorkspaceID string `json:"workspaceId"`
 			ProjectID   int64  `json:"projectId"`
@@ -146,7 +147,7 @@ func TestMCPExactDestinations(t *testing.T) {
 	}
 }
 
-// create_task leaves out a default model the chosen workspace does not offer.
+// task_create leaves out a default model the chosen workspace does not offer.
 func TestCreateTaskSkipsUnavailableDefault(t *testing.T) {
 	e := harnessEnv(t, &exactWorkspaceHarness{})
 	p := e.project("/w/origin")
@@ -160,12 +161,12 @@ func TestCreateTaskSkipsUnavailableDefault(t *testing.T) {
 	for root, want := range map[string]string{"volume://remote/one": "one", "volume://remote/two": ""} {
 		args := map[string]any{"project": fmt.Sprint(p.ID), "connectionId": 7, "workspaceId": db.WorkspaceID(7, "external", root), "title": root, "prompt": "p"}
 		var task client.Task
-		mustCall(t, cs, "create_task", args, &task)
+		mustCall(t, cs, "task_create", args, &task)
 		if task.ExecutionConfig == nil || task.ExecutionConfig.Model != want {
 			t.Fatalf("%s: %+v, want model %q", root, task.ExecutionConfig, want)
 		}
 		args["executionConfig"] = map[string]any{"model": "one"}
-		if msg := call(t, cs, "create_task", args, nil); want == "" && !strings.Contains(msg, "model one") {
+		if msg := call(t, cs, "task_create", args, nil); want == "" && !strings.Contains(msg, "model one") {
 			t.Fatalf("explicit unavailable model accepted: %q", msg)
 		}
 	}

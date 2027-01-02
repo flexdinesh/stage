@@ -1,8 +1,6 @@
 package agenttools_test
 
 import (
-	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -13,44 +11,13 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
-func TestTaskNotesSchemas(t *testing.T) {
-	cs := connect(t, &agenttools.Ops{Client: client.New("http://127.0.0.1:1")})
-	list, err := cs.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range list.Tools {
-		switch tool.Name {
-		case "create_task", "update_task", "schedule_create", "schedule_edit":
-		default:
-			continue
-		}
-		data, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var schema struct {
-			Properties map[string]json.RawMessage `json:"properties"`
-		}
-		if err := json.Unmarshal(data, &schema); err != nil {
-			t.Fatal(err)
-		}
-		_, notes := schema.Properties["notes"]
-		_, initial := schema.Properties["initialNote"]
-		schedule := strings.HasPrefix(tool.Name, "schedule_")
-		if notes != schedule || initial != (tool.Name == "create_task") {
-			t.Fatalf("%s schema %s", tool.Name, data)
-		}
-	}
-}
-
 func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/context-journal")
 	sessionID := e.session(p, "Contributor")
 	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: &db.SessionRef{ConnectionID: e.store.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: sessionID}}})
 	var mine client.TaskClaim
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "Contributor", "prompt": "contribute", "claim": true}, &mine)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "Contributor", "prompt": "contribute", "claim": true}, &mine)
 	var first client.TreeDetail
 	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "First", "runBy": "agent", "tasks": []map[string]any{{"id": mine.Task.ID}},

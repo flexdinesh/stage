@@ -88,7 +88,7 @@ func runTaskDetails(ctx context.Context, c *cmd, rest []string, callerArgs func(
 		if replace {
 			return Usagef("task details: --replace needs --pr or --link")
 		}
-		t, err := c.ops().GetTask(ctx, agenttools.GetTaskArgs{ID: id})
+		t, err := c.ops().Client.Task(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -502,7 +502,7 @@ func runTaskClose(ctx context.Context, c *cmd, rest []string, callerArgs func() 
 		sum := sha256.Sum256([]byte(reason))
 		requestID = fmt.Sprintf("close-%d-%x", id, sum[:8])
 	}
-	t, err := c.ops().GetTask(ctx, agenttools.GetTaskArgs{ID: id})
+	t, err := c.ops().Client.Task(ctx, id)
 	if err != nil {
 		return err
 	}

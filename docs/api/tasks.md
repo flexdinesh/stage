@@ -163,7 +163,7 @@ from the task title and is omitted when missing or private.
 pending restart may have no current session. `observedAt` is the time
 Stage captured the stored observation. Without one it is null and the
 state and reason are empty. A session a former adoption recorded before
-it ever ran keeps attempt 0. MCP `get_task` includes the same list and `stage task show`
+it ever ran keeps attempt 0. MCP `task_show` includes the same list and `stage task show`
 prints one line per session.
 
 ## `PATCH /api/tasks/:id`
@@ -285,4 +285,4 @@ Multipart form, field `file` (one image). 201 `Attachment` (staged). 400 not an 
 200 raw image bytes (`Content-Type` = `mimeType`, `nosniff`; cached as immutable, on a shared server `no-store`). 404.
 
 ### `DELETE /api/attachments/:id`
-Deletes a staged upload, an image of a schedule, or an image of a `backlog` task. 204. 404. 409 when the task has left backlog (images are read-only after launch). MCP `delete_attachment {id}` returns `{deleted, id}`.
+Deletes a staged upload, an image of a schedule, or an image of a `backlog` task. 204. 404. 409 when the task has left backlog (images are read-only after launch). MCP `task_attachment_delete {id}` returns `{deleted, id}`.
