@@ -658,7 +658,12 @@ func (h *Hub) CallWithTrait(ctx context.Context, machineID int64, kind string, c
 // CallRequiringKind requires a capability added alongside the call's request semantics.
 // Both kinds are checked on the same session so a reconnect cannot select an older peer.
 func (h *Hub) CallRequiringKind(ctx context.Context, machineID int64, kind, requiredKind string, body any, timeout time.Duration) (json.RawMessage, error) {
-	return h.call(ctx, machineID, kind, 0, body, timeout, nil, "", requiredKind, "", nil)
+	return h.CallRequiringKindWith(ctx, machineID, kind, requiredKind, body, timeout, nil)
+}
+
+// CallRequiringKindWith is CallRequiringKind with CallWith's callback.
+func (h *Hub) CallRequiringKindWith(ctx context.Context, machineID int64, kind, requiredKind string, body any, timeout time.Duration, callback Callback) (json.RawMessage, error) {
+	return h.call(ctx, machineID, kind, 0, body, timeout, callback, "", requiredKind, "", nil)
 }
 
 func (h *Hub) call(ctx context.Context, machineID int64, kind string, connectionID int64, body any, timeout time.Duration, callback Callback, trait, requiredKind, attachment string, private PrivateReply) (json.RawMessage, error) {

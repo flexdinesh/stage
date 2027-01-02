@@ -31,6 +31,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/packages"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
+	"github.com/flexdinesh/stage/server/internal/skills"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -90,6 +91,9 @@ type Deps struct {
 	// Instructions brings people's shared instructions to their machines
 	// (nil: one on Channels that leaves the local machine alone).
 	Instructions *instructions.Service
+	// Skills keeps people's shared skills and brings them to their machines
+	// (nil: as Instructions).
+	Skills *skills.Service
 }
 
 // MachineHosts follows the remote machines the server hosts
@@ -142,6 +146,14 @@ var accountRoutes = map[string]bool{
 	// The caller's own shared instructions (ADR 0052).
 	"GET /api/instructions": true,
 	"PUT /api/instructions": true,
+	// The caller's own shared skills (ADR 0052).
+	"GET /api/skills":              true,
+	"POST /api/skills":             true,
+	"POST /api/skills/find":        true,
+	"POST /api/skills/check":       true,
+	"GET /api/skills/{id}/changes": true,
+	"POST /api/skills/{id}/apply":  true,
+	"DELETE /api/skills/{id}":      true,
 	// The caller's own desktop app (docs/api/desktop.md).
 	"GET /api/desktop":               true,
 	"POST /api/desktop/opens":        true,
@@ -333,6 +345,10 @@ var convertedRoutes = map[string]bool{
 	"PATCH /api/machines/{id}/instructions":                     true,
 	"POST /api/machines/{id}/instructions/use":                  true,
 	"GET /api/machines/{id}/instructions/files":                 true,
+	"GET /api/machines/{id}/skills":                             true,
+	"PUT /api/machines/{id}/skills/{skill}":                     true,
+	"DELETE /api/machines/{id}/skills/{skill}":                  true,
+	"POST /api/machines/{id}/skills/{skill}/use":                true,
 	"GET /api/machines/{id}/load":                               true,
 	"GET /api/machines/{id}/load/history":                       true,
 	"GET /api/machines/{id}/runs":                               true,
@@ -445,6 +461,9 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	}
 	if s.Instructions == nil {
 		s.Instructions = instructions.New(s.Store, s.Channels, nil, s.log)
+	}
+	if s.Skills == nil {
+		s.Skills = skills.New(s.Store, s.Channels, nil, nil, s.log)
 	}
 	if s.Engine != nil {
 		s.Engine.Coordinator.SetFleet(fleet{s})
@@ -577,6 +596,17 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("PATCH /api/machines/{id}/instructions", s.guardMachine(needOwner, s.forMachine(s.setMachineInstructions)))
 	h("POST /api/machines/{id}/instructions/use", s.guardMachine(needOwner, s.forMachine(s.useInstructions)))
 	h("GET /api/machines/{id}/instructions/files", s.guardMachine(needOwner, s.forMachine(s.instructionsFiles)))
+	h("GET /api/skills", s.forPerson(s.listSkills))
+	h("POST /api/skills", s.forPerson(s.addSkills))
+	h("POST /api/skills/find", s.forPerson(s.findSkills))
+	h("POST /api/skills/check", s.forPerson(s.checkSkills))
+	h("GET /api/skills/{id}/changes", s.forPerson(s.reviewSkill))
+	h("POST /api/skills/{id}/apply", s.forPerson(s.applySkill))
+	h("DELETE /api/skills/{id}", s.forPerson(s.deleteSkill))
+	h("GET /api/machines/{id}/skills", s.guardMachine(needOwner, s.forMachine(s.machineSkills)))
+	h("PUT /api/machines/{id}/skills/{skill}", s.guardMachine(needOwner, s.forMachine(s.setMachineSkill(true))))
+	h("DELETE /api/machines/{id}/skills/{skill}", s.guardMachine(needOwner, s.forMachine(s.setMachineSkill(false))))
+	h("POST /api/machines/{id}/skills/{skill}/use", s.guardMachine(needOwner, s.forMachine(s.useSkill)))
 	agent("GET /api/machines/{id}/load", s.guardMachine(needUse, s.machineLoad))
 	agent("GET /api/machines/{id}/load/history", s.guardMachine(needUse, s.machineLoadHistory))
 	h("GET /api/machines/{id}/sessions", s.guardMachine(needOwner, s.outsideSessions))

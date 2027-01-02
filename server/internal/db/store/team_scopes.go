@@ -227,7 +227,8 @@ type TeamScopes interface {
 	// SetRegistration makes the machine a registered registration of
 	// teamID owned by owner (a member) and removes its legacy team-wide
 	// grant; legacy_access_at stays, so reconciliation never reissues it.
-	// Another owner turns the machine's shared instructions off.
+	// Another owner turns the machine's shared instructions off and removes
+	// its shared skills.
 	// Moving to another team while connections are scoped to the
 	// registration is ErrRegistrationInUse; ErrNotFound when unmapped.
 	SetRegistration(ctx context.Context, machineID, teamID, owner int64) error

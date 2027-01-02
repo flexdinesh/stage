@@ -258,7 +258,7 @@ func NewHosts(set *machine.Set, hub *workerchan.Hub, conns Connections, changed 
 		changed = func() {}
 	}
 	h := &Hosts{set: set, hub: hub, conns: conns, log: log, changed: changed}
-	hub.SetCallbackKinds([]string{KindCheckpointSave, KindLaunchImage, KindObservation})
+	hub.SetCallbackKinds([]string{KindCheckpointSave, KindLaunchImage, KindObservation, workerchan.KindAgentSkill})
 	hub.OnReady(func(id int64) {
 		if _, ok := h.Machine(id); ok {
 			h.changed()

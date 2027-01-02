@@ -1,7 +1,7 @@
 # ADR 0052: Shared instructions and skills
 
-Status: accepted (2027-01-02). Shared instructions are built, Stage task #1415.
-The rules for skills are agreed and come with a later task. Amends
+Status: accepted (2027-01-02). Shared instructions are built, Stage task #1415,
+and the server side of shared skills, Stage task #1417. Amends
 [ADR 0047](0047-agent-skill.md) decision 8: Stage writes an agent's
 instructions file, but only on a machine where its owner turned that on.
 
@@ -65,14 +65,40 @@ turning it on can never lose one.
 12. **The main server's own machine runs the same code.**
 13. **Skills are one more field** in that message and its answer.
 
-## Decision: skills (later)
+## Decision: skills
 
-14. Skills come from public GitHub repositories only, pinned to a commit.
-15. Stage keeps the bytes and sends them to each machine. A machine never
-    downloads a skill itself.
-16. An update is applied only after the person reviewed the difference.
-17. A skill goes on a machine only when its owner chose it there.
-18. A folder Stage did not write is never overwritten silently.
+14. **Skills come from public GitHub repositories only**, pinned to a commit. Stage
+    asks three GitHub hosts, also after a redirect, and sends no credentials. Each
+    person has one library, and a name is in it once. `stage` and `stage-dev` stay
+    the names of Stage's own skill ([ADR 0047](0047-agent-skill.md)), which this
+    does not change.
+15. **Stage keeps the bytes** and sends them to each machine. A machine never
+    downloads a skill itself. It gets names and hashes, and asks for the files of
+    a hash it does not have.
+16. **An update is applied only after the person reviewed the difference.** Stage
+    looks for updates only when asked. Applying names both commits that were
+    compared: the new one is applied even if the branch moved on, and refused if
+    the library did.
+17. **A skill goes on a machine only when its owner chose it there.**
+18. **A folder Stage did not write is never overwritten silently.** It reads `own`,
+    also when it holds the same files. Using the shared skill there is an action
+    per folder.
+19. **A download is untrusted.** It is read as a stream and never unpacked on the
+    server. Size, number of files, path length and time are bounded. Paths that
+    leave the folder, links, devices and names that clash on a disk that ignores
+    case are refused. Only the executable bit is kept. Stage never runs anything
+    of a skill.
+20. **Only the files Stage wrote count.** A folder is as Stage wrote it while each
+    of them is unchanged, whatever else is in it. Agents and systems leave caches
+    and the like, and a list of their names would never be complete. Added files
+    move along with an update and are never deleted. When an update has a file of
+    that name, the folder reads `edited`.
+21. **The person's own folder moves into Stage's data folder** (`own-skills/`), not
+    beside its old place, where agents would read it as another skill. It comes
+    back when the shared skill goes.
+22. **A folder deleted on the machine stays away** until the skill is added to the
+    machine again. Each time it is added counts up, so a machine that was away can
+    tell.
 
 ## Consequences
 
@@ -83,6 +109,12 @@ turning it on can never lose one.
   the shared text.
 - The text leaves the main server for every machine that uses it. It is no place
   for passwords or tokens.
+- An agent follows a skill and may run its scripts. Stage shows where it is from
+  and what changes, and the person decides to trust it.
+- A skill that is renamed or moved in its repository has no updates. The person
+  adds the new one.
+- A skills folder on another disk than Stage's data folder can't make way for a
+  shared skill. Stage says so and leaves it.
 
 ## Considered and dropped
 
@@ -94,3 +126,5 @@ turning it on can never lose one.
   agent could change the instructions of every other one.
 - **Turning it on for new machines.** Nothing but the Stage skill happens on a
   new machine by itself.
+- **Updating skills by themselves.** Whoever can push to the branch would then
+  steer every agent of the person.

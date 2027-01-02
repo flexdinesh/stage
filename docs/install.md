@@ -123,6 +123,33 @@ worker runs with them.
 - `agent-files.json` in the data dir (a worker's: `worker/`) records what Stage
   wrote.
 
+## Shared skills
+
+Skills from public GitHub repositories, only on the machines their owner puts
+them on ([ADR 0052](adr/0052-shared-instructions.md)). The
+[Stage skill](#agent-skill) is separate.
+
+| Folder | Read by | Written once |
+| --- | --- | --- |
+| `~/.claude/skills/<name>` | Claude Code | `claude` is on `PATH` or `~/.claude` exists |
+| `~/.agents/skills/<name>` | Codex, OpenCode | `codex` or `opencode` is on `PATH`, or its folder exists |
+
+`CLAUDE_CONFIG_DIR` moves the first one, as above. A skills folder that is a link
+is followed.
+
+- Your own folder or link of that name stays until you choose to use the shared
+  one there. It then moves to `own-skills/` in the data dir, where no agent reads
+  it, and comes back when the shared skill goes.
+- A folder is edited when a file Stage wrote changed or is gone. Stage leaves it
+  until you ask for the shared one. Files that you or an agent add (caches,
+  `.DS_Store`) never count: they stay through an update and are never deleted.
+- A folder you delete stays away until you add the skill to the machine again.
+- Removing the skill, `stage uninstall`, `stage worker leave` and removing the
+  machine take Stage's files away and put yours back. An edited folder stays, and
+  Stage names it.
+- `agent-skills.json` in the data dir (a worker's: `worker/`) records what Stage
+  wrote.
+
 ## Join a worker
 
 On the main server, set [`STAGE_PUBLIC_URL`](runtime.md#remote-main-server-and-workers)
@@ -270,7 +297,7 @@ stage uninstall
 
 Removes the installed product's service, the app and the previous version, the CLI link and desktop
 entry (only if unchanged), MyGo's URL-handler and login entries that point
-into the app, the [Stage skill](#agent-skill) where you did not edit it, [shared instructions](#shared-instructions) (your own files come back), and the install root. It keeps and lists the data dir (with a worker's
+into the app, the [Stage skill](#agent-skill) where you did not edit it, [shared instructions](#shared-instructions) and [skills](#shared-skills) (your own files come back), and the install root. It keeps and lists the data dir (with a worker's
 config, `worker/`), config (`service.env`, `worker.env`), logs, database backups and desktop preferences; delete
 them yourself to remove everything. On macOS 13+, remove a leftover login
 item in System Settings > General > Login Items.

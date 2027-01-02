@@ -13,10 +13,10 @@ import (
 // docs/api/instructions.md): a person's own text, and the machines they own
 // that use it. Agents neither read nor change any of it.
 
-// forPerson wraps a route of the signed-in person's instructions.
+// forPerson wraps a route of the signed-in person's instructions or skills.
 func (s *server) forPerson(fn func(w http.ResponseWriter, r *http.Request, user int64) error) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		if !personOnly(w, r, "Only the user reads and changes their shared instructions, in Stage.") {
+		if !personOnly(w, r, "Only the user reads and changes their shared instructions and skills, in Stage.") {
 			return nil
 		}
 		user := db.ActingUser(r.Context())

@@ -675,6 +675,15 @@ func TestUninstallDev(t *testing.T) {
 		t.Fatalf("not installed: exit %d:\n%s", r.code, r.out)
 	}
 	mustContain(t, r, "not installed")
+
+	// The person's own skill folders are not Stage's to delete.
+	own := filepath.Join(devDirs[0], "own-skills", "claude", "review")
+	f.dirs(t, devDirs[0], own)
+	r = f.run("uninstall-dev.sh", nil, "--purge", "--yes")
+	if r.code != 0 || !f.exists(filepath.Join(own, "keep")) || f.exists(filepath.Join(devDirs[0], "keep")) {
+		t.Fatalf("own skills: exit %d:\n%s", r.code, r.out)
+	}
+	mustContain(t, r, "own-skills")
 }
 
 func TestUninstallDevPurgeMacPaths(t *testing.T) {

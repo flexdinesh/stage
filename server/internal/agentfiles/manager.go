@@ -1,8 +1,6 @@
 package agentfiles
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,11 +12,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 	"unicode/utf8"
 
 	"github.com/flexdinesh/stage/server/internal/agenthome"
-	"github.com/flexdinesh/stage/server/internal/filelock"
 )
 
 // RecordFile is the record's name in Stage's data folder on the machine.
@@ -45,6 +41,8 @@ type Manager struct {
 	Has func(command string) bool
 	// Getenv is the environment the agents run with (nil: default folders).
 	Getenv func(string) string
+	// Skills are the shared skills on this machine (nil: none are kept).
+	Skills *Skills
 
 	mu     sync.Mutex
 	wanted *Wanted
@@ -55,7 +53,8 @@ type Manager struct {
 
 // New keeps the record in dataDir, Stage's data folder on this machine.
 func New(home, dataDir string, getenv func(string) string, has func(command string) bool) *Manager {
-	return &Manager{Home: home, Record: filepath.Join(dataDir, RecordFile), Getenv: getenv, Has: has}
+	return &Manager{Home: home, Record: filepath.Join(dataDir, RecordFile), Getenv: getenv, Has: has,
+		Skills: &Skills{Home: home, Record: filepath.Join(dataDir, SkillsRecordFile), Aside: filepath.Join(dataDir, OwnSkillsDir), Getenv: getenv, Has: has}}
 }
 
 // record is Manager.Record: the files Stage wrote, by path.
@@ -120,9 +119,9 @@ func (m *Manager) State() *State {
 	return m.last.Load()
 }
 
-// Off turns the instructions off for good: this machine leaves Stage, or Stage
-// leaves it. It returns what stayed because someone changed it or Stage could
-// not move it.
+// Off turns the instructions and skills off for good: this machine leaves
+// Stage, or Stage leaves it. It returns what stayed because someone changed it
+// or Stage could not move it.
 func (m *Manager) Off() []string {
 	if m == nil {
 		return nil
@@ -134,7 +133,7 @@ func (m *Manager) Off() []string {
 			kept = append(kept, f.Backup)
 		}
 	}
-	return kept
+	return append(kept, m.Skills.off()...)
 }
 
 // Existing reads the instructions files there are now, through links.
@@ -162,10 +161,6 @@ func (m *Manager) Existing() []Existing {
 	}
 	return out
 }
-
-// lockWait bounds the wait for another process that changes the same files:
-// a worker and its `leave` or `uninstall`.
-const lockWait = 5 * time.Second
 
 // run brings the files to w (nil: what was wanted last), using agent use's
 // file whatever is in it.
@@ -270,49 +265,16 @@ func (p *pass) targets() []target {
 	return out
 }
 
-// open locks and reads the record. A record that is not JSON counts as lost.
-func (p *pass) open() (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(p.m.Record), 0o700); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
-	defer cancel()
-	lock, err := filelock.AcquireContext(ctx, p.m.Record+".lock", 0o600)
-	if err != nil {
-		return nil, err
-	}
-	b, err := os.ReadFile(p.m.Record)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		lock.Release()
-		return nil, err
-	}
-	if json.Unmarshal(b, &p.rec) != nil || p.rec.Files == nil {
+// open locks and reads the record.
+func (p *pass) open() (unlock func(), err error) {
+	p.rec, unlock, err = openRecord[record](p.m.Record)
+	if p.rec.Files == nil {
 		p.rec.Files = map[string]entry{}
 	}
-	return lock.Release, nil
+	return unlock, err
 }
 
-// recordError is a record Stage could not write, not the agent's file.
-type recordError struct{ error }
-
-func (e recordError) Unwrap() error { return e.error }
-
-func (p *pass) save() error {
-	if len(p.rec.Files) == 0 {
-		if err := os.Remove(p.m.Record); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return recordError{err}
-		}
-		return nil
-	}
-	b, err := json.Marshal(p.rec)
-	if err == nil {
-		err = agenthome.WriteFile(p.m.Record, string(b)+"\n", 0o600)
-	}
-	if err != nil {
-		return recordError{err}
-	}
-	return nil
-}
+func (p *pass) save() error { return saveRecord(p.m.Record, len(p.rec.Files) == 0, p.rec) }
 
 // set records e for path (nil: nothing) and saves it.
 func (p *pass) set(path string, e *entry) error {

@@ -93,7 +93,11 @@ if [ "$PURGE" = 1 ]; then
       "$ID" | "$APPID") ;;
       *) fail "refusing to delete $p" ;;
     esac
-    if [ -e "$p" ]; then
+    if [ -n "$(ls -A "$p/own-skills" 2>/dev/null)" ]; then
+      # Skill folders of the person's that a shared skill took the place of.
+      find "$p" -mindepth 1 -maxdepth 1 ! -name own-skills -exec rm -rf {} +
+      say "deleted $p, except your own skills in $p/own-skills"
+    elif [ -e "$p" ]; then
       rm -rf "$p"
       say "deleted $p"
     fi

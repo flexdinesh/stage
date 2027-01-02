@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"runtime"
 	"slices"
@@ -36,6 +37,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/schedule"
 	"github.com/flexdinesh/stage/server/internal/secretuse"
+	"github.com/flexdinesh/stage/server/internal/skills"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -52,10 +54,11 @@ type workRuntime struct {
 	registry *harness.Registry
 	skill    *agentskill.Manager // the Stage skill of this machine's agents
 	packages *packages.Machine   // what this machine offers to install
-	// agentFiles has this machine's shared instructions, and instructions
-	// brings them to every machine.
+	// agentFiles has this machine's shared instructions and skills, which
+	// instructions and skills bring to every machine.
 	agentFiles   *agentfiles.Manager
 	instructions *instructions.Service
+	skills       *skills.Service
 
 	local    *localMachine
 	machines *machine.Set // local, plus one per joined worker
@@ -129,7 +132,7 @@ func startRuntime(ctx context.Context, stop context.CancelFunc, o Options, h *ho
 	if err := rt.local.compose(ctx, store, h.cfg, rt.registry, rt.moved.heldElsewhere, o.HarnessOverrides, rt.eng.Kick, rt.cliName, h.logger); err != nil {
 		return nil, err
 	}
-	rt.serveWorkers(ctx, a.api)
+	rt.serveWorkers(ctx, a.api, o.SkillSource)
 	if raw := h.cfg.Getenv(config.WorkerConsumerEnv); raw != "" {
 		if a.api == nil || secrets.EnableWorker(rt.channels, a.publicURL, raw) != nil {
 			h.logger.Warn("worker input disabled: check shared HTTPS and worker consumer policy")
@@ -282,7 +285,7 @@ func (rt *workRuntime) connectors() harness.Connectors {
 }
 
 // serveWorkers opens the worker channels and hosts remote machines over them.
-func (rt *workRuntime) serveWorkers(ctx context.Context, access *api.Access) {
+func (rt *workRuntime) serveWorkers(ctx context.Context, access *api.Access, github http.RoundTripper) {
 	store, logger := rt.store, rt.logger
 	// Worker channels end with ctx, so Shutdown does not wait on their
 	// streams (docs/runtime.md "Worker channel").
@@ -308,6 +311,7 @@ func (rt *workRuntime) serveWorkers(ctx context.Context, access *api.Access) {
 	})
 	rt.channels = channels
 	rt.instructions = instructions.New(store, channels, rt.agentFiles, logger)
+	rt.skills = skills.New(store, channels, rt.agentFiles.Skills, github, logger)
 	api.RecordMachineHost(channels, store, func(err error) {
 		logger.Warn("machine os and form factor", "err", err)
 	})
@@ -398,6 +402,7 @@ func (rt *workRuntime) startWork(ctx context.Context, a *accessMode) {
 		rt.loops.Go(func() { agentSchedules.Run(systemCtx) })
 		rt.loops.Go(func() { rt.moved.Run(systemCtx) })
 		rt.loops.Go(func() { rt.instructions.Watch(systemCtx, time.Minute) })
+		rt.loops.Go(func() { rt.skills.Watch(systemCtx, time.Minute) })
 		rt.loops.Go(func() { sweepStagedAttachments(systemCtx, rt.store, rt.logger) })
 	})
 }
