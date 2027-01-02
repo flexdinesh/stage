@@ -182,6 +182,11 @@ function NotificationWhere({ where, taskId, separated }: { where: Where; taskId:
   );
 }
 
+/** What an agent told the user: its plain text, never markdown or a link. */
+function MessageText({ text, className }: { text: string | null | undefined; className?: string }) {
+  return text == null ? null : <p className={cx("text-small break-words text-fg", className)}>{text}</p>;
+}
+
 /** A task notification's number before its title: unlinked mono Slate `#850`, as on task rows. */
 function TaskNumber({ taskId }: { taskId: number | null }) {
   return taskId === null ? null : <span className="shrink-0 font-mono text-meta text-muted tabular">#{taskId}</span>;
@@ -481,6 +486,7 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
           </span>
           <IconButton variant="ghost" small onClick={onDismiss} label="Dismiss notification" icon={IconClose} className="-my-1 -mr-1.5" />
         </div>
+        <MessageText text={n.text} className="line-clamp-4" />
         <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
           <div className="flex min-w-0 items-center gap-2">
             {sticky ? null : <NotificationEventBadge event={n.event} subject={notificationSubject(n)} />}
@@ -804,7 +810,12 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
           {title}
         </TextLink>
       )}
-      note={<RowRequestLine action={answer.action} className={cx(rowTipClass, "text-meta-sm! leading-4 [word-spacing:-2px]")} />}
+      note={(
+        <>
+          <RowRequestLine action={answer.action} className={cx(rowTipClass, "text-meta-sm! leading-4 [word-spacing:-2px]")} />
+          <MessageText text={n.text} />
+        </>
+      )}
       status={waiting ? (
         <WaitingState connectionId={n.connectionId} elsewhere={!n.reviewPending && action === null && answer.action === null && checked && !n.agentRun} />
       ) : (
@@ -881,11 +892,14 @@ function NotificationHistory({ groupKey }: { groupKey: string }) {
             {unique.map((event) => (
               <li
                 key={event.id}
-                className={cx(toneClass(notificationEventTone(event.event)), "relative flex items-baseline justify-between gap-3 py-1")}
+                className={cx(toneClass(notificationEventTone(event.event)), "relative py-1")}
               >
                 <Marker tone={notificationEventTone(event.event)} className="absolute top-2.5 -left-[19.5px] outline-3 outline-surface" />
-                <NotificationEventLabel event={event.event} subject={notificationSubject(event)} />
-                <RelTime at={event.createdAt} className="shrink-0 font-mono text-meta-sm tabular text-muted" />
+                <div className="flex items-baseline justify-between gap-3">
+                  <NotificationEventLabel event={event.event} subject={notificationSubject(event)} />
+                  <RelTime at={event.createdAt} className="shrink-0 font-mono text-meta-sm tabular text-muted" />
+                </div>
+                <MessageText text={event.text} />
               </li>
             ))}
           </ol>

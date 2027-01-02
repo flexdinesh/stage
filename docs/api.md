@@ -23,6 +23,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [completion.md](api/completion.md) | Accepting, completing, closing and reopening work; what a dependent task receives |
 | [tree.md](reference/tree.md) | Tree routes, targets, needs, `runBy` and readiness rules, with the CLI and MCP tools |
 | [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, review policy, discarding a run |
+| [notify.md](reference/notify.md) | What an agent tells the user without waiting, with the CLI and MCP tools |
 | [ask.md](reference/ask.md) | Questions an agent asks the user, their answers and `agentInbox`, with the CLI and MCP tools |
 | [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles, `GET /api/refs/resolve` |
 | [schedule.md](reference/schedule.md) | Schedule routes, preview, fire rules, with the CLI and MCP tools |
@@ -76,7 +77,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | RunBy | `stage` (Stage launches a tree member once its needs are completed in Stage; roots wait for a start) `agent` (Stage launches none on its own; a member whose needs are completed reads `ready` and notifies, for an agent to claim or a person to start). New tree and task default `stage`; a tree member follows its tree, a standalone task has its own ([ADR 0023](adr/0023-run-by.md)). Schedules have it too: `stage` launches each run, `agent` spawns each run as a task run by agent and launches nothing ([ADR 0024](adr/0024-schedule-run-by.md)) |
 | Review | `optional` (an agent's done report, or an inferred completion, completes the task) `required` (it stays `done` for a person to complete; [ADR 0026](adr/0026-review-policy.md)). New tree default `optional`; a task's own `review` null inherits the tree's, `optional` outside a tree |
 | Readiness | `blocked` (a need lacks user acceptance) `ready` (every need has user acceptance, and the tree is run by agent or the task has no needs or no harness connection; or a standalone task run by agent, not archived, [ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)); backlog tasks only, else null |
-| NotificationEvent | `needs_input` `failed` `ready` `completed` `tree_completed` `schedule_started` `schedule_skipped` `done` `update_blocked` (display order; `done` is an untracked session's finished run, `update_blocked` a worker's update that needs its owner) |
+| NotificationEvent | `needs_input` `failed` `ready` `completed` `agent_message` `tree_completed` `schedule_started` `schedule_skipped` `done` `update_blocked` (display order; `done` is an untracked session's finished run, `agent_message` what an [agent told the user](reference/notify.md), `update_blocked` a worker's update that needs its owner) |
 | ProjectSource | `app` (created via stage) `t3` (imported from T3) |
 | T3State | `unreachable` `unpaired` `expired` `rejected` `connected` (see [T3 details](api/connection-setup.md#t3-details)) |
 

@@ -38,7 +38,7 @@ const notificationProjectSQL = `CASE
   WHEN n.session_id IS NOT NULL THEN (SELECT min(b.project_id) FROM project_bindings b JOIN session_identities si ON si.connection_id = b.connection_id
     WHERE b.active=1 AND si.id = n.session_id AND b.external_project_id = json_extract(o.observation,'$.project') HAVING count(*) = 1) END`
 
-const notificationColumns = `COALESCE((SELECT connection_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)),0), n.id, n.event, n.task_id, n.tree_id, n.schedule_id, (SELECT external_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)), n.title, n.project_title, ` + notificationProjectSQL + ` AS project_id,
+const notificationColumns = `COALESCE((SELECT connection_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)),0), n.id, n.event, n.task_id, n.tree_id, n.schedule_id, (SELECT external_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)), n.title, n.text, n.project_title, ` + notificationProjectSQL + ` AS project_id,
   n.url, n.created_at, CASE WHEN r.notification_id IS NULL THEN n.created_at ELSE r.read_at END AS read_at,
   CASE WHEN n.task_id IS NOT NULL THEN tk.state
        WHEN o.session_id IS NOT NULL THEN json_extract(o.observation,'$.state') END AS current_state,
@@ -78,9 +78,24 @@ func viewerArgs(v *store.InboxViewer) (team, account *int64) {
 
 func (r notifications) Insert(ctx context.Context, n store.NewNotification, sid *int64) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO notifications(event,task_id,title,project_title,url,session_id,created_at,tree_id,schedule_id) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,strftime('%Y-%m-%dT%H:%M:%f000Z','now')),$8,$9) RETURNING id`,
-		string(n.Event), n.TaskID, n.Title, n.ProjectTitle, n.URL, sid, n.ObservedAt, n.TreeID, n.ScheduleID).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO notifications(event,task_id,title,project_title,url,session_id,created_at,tree_id,schedule_id,text,request_id) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,strftime('%Y-%m-%dT%H:%M:%f000Z','now')),$8,$9,$10,$11) RETURNING id`,
+		string(n.Event), n.TaskID, n.Title, n.ProjectTitle, n.URL, sid, n.ObservedAt, n.TreeID, n.ScheduleID, n.Text, n.RequestID).Scan(&id)
 	return id, err
+}
+
+func (r notifications) AgentMessage(ctx context.Context, taskID int64, requestID string) (string, error) {
+	text, err := rowTo[string](r.QueryRow(ctx, `SELECT text FROM notifications WHERE task_id = $1 AND request_id = $2 AND event = 'agent_message'`,
+		taskID, requestID))
+	return text, notFound(err)
+}
+
+func (r notifications) AgentMessageTimes(ctx context.Context, taskID int64, since time.Time) ([]time.Time, error) {
+	rows, err := r.Query(ctx, `SELECT created_at FROM notifications
+WHERE task_id = $1 AND request_id IS NOT NULL AND event = 'agent_message' AND created_at > $2 ORDER BY created_at, id`, taskID, since)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, rowTo[time.Time])
 }
 
 func (r notifications) InsertRecipients(ctx context.Context, id, ownerID int64, only *int64) error {
@@ -141,7 +156,7 @@ LIMIT $1`, limit, beforeID, key, userID, team, account)
 
 func scanNotification(row rowScanner) (store.Notification, error) {
 	var n store.Notification
-	err := row.Scan(&n.ConnectionID, &n.ID, &n.Event, &n.TaskID, &n.TreeID, &n.ScheduleID, &n.ExternalSessionID, &n.Title, &n.ProjectTitle, &n.ProjectID,
+	err := row.Scan(&n.ConnectionID, &n.ID, &n.Event, &n.TaskID, &n.TreeID, &n.ScheduleID, &n.ExternalSessionID, &n.Title, &n.Text, &n.ProjectTitle, &n.ProjectID,
 		&n.URL, &n.CreatedAt, &n.ReadAt, &n.CurrentState, &n.AgentRun)
 	return n, err
 }
@@ -216,7 +231,7 @@ LIMIT $1`, limit, waiting, beforeID, upToID, userID, unreadOnly, team, account)
 	out := []store.NotificationGroup{}
 	for rows.Next() {
 		var g store.NotificationGroup
-		if err := rows.Scan(&g.ConnectionID, &g.ID, &g.Event, &g.TaskID, &g.TreeID, &g.ScheduleID, &g.ExternalSessionID, &g.Title, &g.ProjectTitle, &g.ProjectID,
+		if err := rows.Scan(&g.ConnectionID, &g.ID, &g.Event, &g.TaskID, &g.TreeID, &g.ScheduleID, &g.ExternalSessionID, &g.Title, &g.Text, &g.ProjectTitle, &g.ProjectID,
 			&g.URL, &g.CreatedAt, &g.ReadAt, &g.CurrentState, &g.AgentRun, &g.Key, &g.EventCount, &g.UnreadCount); err != nil {
 			return nil, err
 		}
@@ -251,7 +266,7 @@ WHERE r.user_id = $1 AND r.read_at IS NULL AND n.id = r.notification_id
 
 func (r notifications) UnreadKeys(ctx context.Context, userID int64, v *store.InboxViewer) ([]string, error) {
 	team, account := viewerArgs(v)
-	rows, err := r.Query(ctx, `SELECT DISTINCT `+notificationKeySQL+`
+	rows, err := r.Query(ctx, `SELECT DISTINCT `+notificationKeySQL+` || CASE WHEN n.event = 'agent_message' THEN '`+store.MessageAlert+`' ELSE '' END
 FROM notification_recipients r JOIN notifications n ON n.id = r.notification_id
 WHERE r.user_id = $1 AND r.read_at IS NULL AND `+inboxVisibleSQL("$2", "$3")+` ORDER BY 1`, userID, team, account)
 	if err != nil {

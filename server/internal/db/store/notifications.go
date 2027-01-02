@@ -36,11 +36,14 @@ const (
 	// EventUpdateBlocked: a worker on the auto policy cannot update until the
 	// user fixes something (ADR 0045).
 	EventUpdateBlocked NotificationEvent = "update_blocked"
+	// EventAgentMessage: an agent told the user something from its task
+	// (docs/reference/notify.md).
+	EventAgentMessage NotificationEvent = "agent_message"
 )
 
 // NotificationEvents: every event, in display order.
 var NotificationEvents = []NotificationEvent{
-	EventNeedsInput, EventFailed, EventReady, EventCompleted,
+	EventNeedsInput, EventFailed, EventReady, EventCompleted, EventAgentMessage,
 	EventTreeCompleted, EventScheduleStarted, EventScheduleSkipped, EventDone,
 	EventUpdateBlocked,
 }
@@ -48,7 +51,7 @@ var NotificationEvents = []NotificationEvent{
 // DefaultNotifyEvents: the filter of an account that never saved one
 // (every event but schedule_started).
 var DefaultNotifyEvents = []NotificationEvent{
-	EventNeedsInput, EventFailed, EventReady, EventCompleted,
+	EventNeedsInput, EventFailed, EventReady, EventCompleted, EventAgentMessage,
 	EventTreeCompleted, EventScheduleSkipped, EventDone, EventUpdateBlocked,
 }
 
@@ -64,7 +67,9 @@ type Notification struct {
 	ScheduleID        *int64  `json:"scheduleId"`
 	ExternalSessionID *string `json:"externalSessionId"` // the session's external id: the task's, else the notification's
 	Title             string  `json:"title"`
-	ProjectTitle      *string `json:"projectTitle"`
+	// Text is an agent_message's plain text (nil otherwise).
+	Text         *string `json:"text"`
+	ProjectTitle *string `json:"projectTitle"`
 	// ProjectID is the subject's one project now (nil for several, none or a
 	// deleted subject), so a row can show the project's icon and link to it.
 	ProjectID *int64     `json:"projectId"`
@@ -87,11 +92,14 @@ type NewNotification struct {
 	ScheduleID *int64
 	// MachineID is a machine event's subject, for its scope. It is not
 	// stored: the entry's URL keeps the machine.
-	MachineID    *int64
-	Title        string
-	ProjectTitle *string
-	URL          string
-	ObservedAt   *time.Time // observation time for created_at
+	MachineID *int64
+	Title     string
+	// Text and RequestID are an agent_message's text and idempotency key,
+	// unique per task.
+	Text, RequestID *string
+	ProjectTitle    *string
+	URL             string
+	ObservedAt      *time.Time // observation time for created_at
 	// Recipient, when set, is the one account that may receive the entry:
 	// a notification derived from a run's live session on a Teams v1
 	// server (#900). nil: every account the installation's mode selects.
@@ -102,6 +110,10 @@ type NewNotification struct {
 	// members who see it.
 	TeamScoped bool
 }
+
+// MessageAlert sets an agent_message's alert apart from its task's: one never
+// replaces a request for input on the user's devices.
+const MessageAlert = "-message"
 
 // NotificationScope is an entry's delivery scope (notification_scopes):
 // its team, and its visibility and private owner.
@@ -152,6 +164,12 @@ type WaitingSession struct {
 type Notifications interface {
 	// Insert stores n with its resolved session identity and returns its id.
 	Insert(ctx context.Context, n NewNotification, sessionID *int64) (int64, error)
+	// AgentMessage returns the text of taskID's agent_message of requestID, or
+	// ErrNotFound.
+	AgentMessage(ctx context.Context, taskID int64, requestID string) (string, error)
+	// AgentMessageTimes returns when taskID's agent_messages after since were
+	// created, oldest first.
+	AgentMessageTimes(ctx context.Context, taskID int64, since time.Time) ([]time.Time, error)
 	// InsertRecipients records unread receipts for an event in the same
 	// write transaction; only, when set, limits a shared installation's
 	// receipts to that account. Legacy servers and personal mode.
@@ -182,7 +200,8 @@ type Notifications interface {
 	UnreadCount(ctx context.Context, userID int64, v *InboxViewer) (int, error)
 	MarkRead(ctx context.Context, userID, upTo int64, v *InboxViewer) error
 	MarkGroupsRead(ctx context.Context, userID int64, groupKeys []string, v *InboxViewer) error
-	// UnreadKeys returns the distinct group keys with unread entries, sorted.
+	// UnreadKeys returns the distinct alert keys with unread entries, sorted:
+	// the group key, with MessageAlert appended for agent_messages.
 	UnreadKeys(ctx context.Context, userID int64, v *InboxViewer) ([]string, error)
 	// Prune deletes entries created before t.
 	Prune(ctx context.Context, before time.Time) (int64, error)

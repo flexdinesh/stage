@@ -16,13 +16,17 @@ const entityKey = (n: Notification) => {
   return `notification:${n.id}`;
 };
 
+/** Agent messages stand for their task only without another row: they never replace a request still waiting. */
+const replaces = (n: Notification, previous: Notification) =>
+  (n.event === "agent_message") === (previous.event === "agent_message") ? n.id > previous.id : previous.event === "agent_message";
+
 /** Refresh queued events from live state, removing needs-input alerts that resolved. */
 export function reconcileToasts(queued: Notification[], latest: Notification[]): Notification[] {
   const live = new Map<string, Notification>();
   for (const n of latest) {
     const key = entityKey(n);
     const previous = live.get(key);
-    if (previous === undefined || n.id > previous.id) live.set(key, n);
+    if (previous === undefined || replaces(n, previous)) live.set(key, n);
   }
 
   return queued.flatMap((n) => {

@@ -380,6 +380,42 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// notifyReq is POST /api/tasks/{id}/notify.
+type notifyReq struct {
+	Text      string `json:"text"`
+	RequestID string `json:"requestId"`
+}
+
+// notifyUser: POST /api/tasks/{id}/notify {text, requestId} tells the user
+// something from the agent working on the task, and changes nothing else.
+func (s *server) notifyUser(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var req notifyReq
+	if err := decodeStrict(r, &req); err != nil {
+		return err
+	}
+	sent, err := s.Engine.Coordinator.NotifyUser(r.Context(), id, req.Text, req.RequestID)
+	if err != nil {
+		return err
+	}
+	out := notifyJSON{Notified: sent}
+	if !sent {
+		out.Message = "The user turned agent messages off. Nothing was sent."
+	}
+	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// notifyJSON is notifyUser's response. Notified false: the user turned agent
+// messages off; Message says so.
+type notifyJSON struct {
+	Notified bool   `json:"notified"`
+	Message  string `json:"message,omitempty"`
+}
+
 // attachReq is POST /api/tasks/{id}/claim/sessions.
 type attachReq struct {
 	Reporter *db.Reporter `json:"reporter"`

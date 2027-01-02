@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ func init() {
 	register("TagForKey", caseTagForKey)
 	register("NotificationRecipients", caseNotificationRecipients)
 	register("NotificationProject", caseNotificationProject)
+	register("AgentMessageLimits", caseAgentMessageLimits)
 }
 
 func caseTagForKey(t *testing.T, open Factory) {
@@ -35,6 +37,60 @@ func caseTagForKey(t *testing.T, open Factory) {
 		if got := db.TagForKey(key); got != want {
 			t.Errorf("TagForKey(%q) = %q, want %q", key, got, want)
 		}
+	}
+}
+
+// Both windows count the stored messages, and each retry time is when its
+// oldest one leaves it. Messages keep their own alert tag, and racing retries
+// are one message.
+func caseAgentMessageLimits(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	p, err := s.InsertProject(ctx, db.Project{Title: "App"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "Deploy", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimTask(ctx, task.ID, db.ClaimOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	insert := func(age time.Duration) {
+		t.Helper()
+		sent++
+		at := time.Now().Add(-age)
+		if _, err := s.InsertNotification(ctx, db.NewNotification{Event: db.EventAgentMessage, TaskID: &task.ID, Title: "Deploy", URL: "/tasks/1",
+			Text: ptr("Hi"), RequestID: ptr(fmt.Sprintf("n-%d", sent)), ObservedAt: &at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admit := func(request string) (bool, error) { return s.AdmitAgentMessage(ctx, task.ID, "Hi", request) }
+	limited := func(want time.Duration) {
+		t.Helper()
+		var limit *db.RateLimitedError
+		if _, err := admit("new"); !errors.As(err, &limit) || (limit.RetryAfter-want).Abs() > time.Minute {
+			t.Fatalf("after %d messages: %v %+v, want retry after %s", sent, err, limit, want)
+		}
+	}
+	insert(25 * time.Hour) // outside both windows
+	for range 17 {
+		insert(20 * time.Hour)
+	}
+	insert(8 * time.Minute)
+	insert(5 * time.Minute)
+	if ok, err := admit("new"); err != nil || !ok {
+		t.Fatalf("19 in a day, 2 in ten minutes: %t %v", ok, err)
+	}
+	insert(time.Minute)
+	limited(4 * time.Hour) // 20 in a day, longer than the 2 minutes for 3 in ten
+	if ok, err := admit("n-5"); err != nil || ok {
+		t.Fatalf("a retry: %t %v", ok, err)
+	}
+	tags, err := s.UnreadNotificationTags(ctx)
+	if want := fmt.Sprintf("task-%d-message", task.ID); err != nil || !slices.Equal(tags, []string{want}) {
+		t.Fatalf("tags %v, want %s; %v", tags, want, err)
 	}
 }
 

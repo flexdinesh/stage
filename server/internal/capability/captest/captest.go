@@ -66,7 +66,9 @@ func New(t *testing.T, testDB *dbtest.DB, opts ...Option) *Env {
 	}
 	eng := engine.NewWithAdapters(store, kinds, map[int64]execution.Adapter{dbtest.T3Connection: o.adapter}, log)
 	t.Cleanup(eng.Coordinator.StopDispatches)
-	deps := api.Deps{Store: store, Engine: eng, Push: notify.New(store, "https://stage.test", log), Logger: log, Harnesses: kinds}
+	push := notify.New(store, "https://stage.test", log)
+	eng.Coordinator.Recorder = push.Record
+	deps := api.Deps{Store: store, Engine: eng, Push: push, Logger: log, Harnesses: kinds}
 	for _, f := range o.deps {
 		f(&deps)
 	}

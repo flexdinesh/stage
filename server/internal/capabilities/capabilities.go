@@ -12,6 +12,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
 	"github.com/flexdinesh/stage/server/internal/capabilities/machine"
 	"github.com/flexdinesh/stage/server/internal/capabilities/note"
+	"github.com/flexdinesh/stage/server/internal/capabilities/notify"
 	"github.com/flexdinesh/stage/server/internal/capabilities/project"
 	"github.com/flexdinesh/stage/server/internal/capabilities/schedule"
 	"github.com/flexdinesh/stage/server/internal/capabilities/secret"
@@ -25,6 +26,7 @@ var all = []capability.Capability{
 	exec.Capability,
 	journal.Capability,
 	note.Capability,
+	notify.Capability,
 	schedule.Capability,
 	secret.Capability,
 	snippet.Capability,

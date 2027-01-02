@@ -118,7 +118,7 @@ func TestParseTime(t *testing.T) {
 
 func TestIsGroupTag(t *testing.T) {
 	for tag, want := range map[string]bool{
-		"task-7": true, "tree-3": true, "schedule-4": true, "machine-2": true, "session-1:a": true,
+		"task-7": true, "task-7-message": true, "tree-3": true, "schedule-4": true, "machine-2": true, "session-1:a": true,
 		"summary": false, "test": false, "notification-5": false, "project-1": false, "": false,
 	} {
 		if got := isGroupTag(tag); got != want {

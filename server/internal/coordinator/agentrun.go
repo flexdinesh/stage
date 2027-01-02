@@ -590,3 +590,24 @@ func agentAnswer(r execution.Response) (string, error) {
 	}
 	return r.Text, nil
 }
+
+// NotifyUser tells the user text about task id from the agent working on it
+// (docs/reference/notify.md). The task does not change. False: the user
+// turned agent messages off, so nothing was stored.
+func (s *Service) NotifyUser(ctx context.Context, id int64, text, requestID string) (bool, error) {
+	text, err := db.MessageText(text)
+	if err != nil {
+		return false, err
+	}
+	err = s.Recorder.Write(ctx, s.store, func(tx *db.Store) ([]workevent.Notice, error) {
+		fresh, err := tx.AdmitAgentMessage(ctx, id, text, requestID)
+		if err != nil || !fresh {
+			return nil, err
+		}
+		return []workevent.Notice{{Message: &workevent.AgentMessage{TaskID: id, Text: text, RequestID: requestID}}}, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return s.store.AgentMessageStored(ctx, id, requestID)
+}

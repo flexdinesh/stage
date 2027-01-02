@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `report_task`, `set_work_details`, `release_task`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `report_task`, `set_work_details`, `release_task`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
 
 ### Caller identity
 
@@ -51,6 +51,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Find or take ready work | `list_ready`, `claim_next` |
 | Take a specific task or join it | `claim_task`, `attach_session` |
 | Ask the user and wait for the answer | `ask_user`, `ask_wait` |
+| Tell the user something without waiting | `notify_user` |
 | Report progress or return a claim | `report_task`, `release_task` |
 | Record the pull request, branch and links | `set_work_details` |
 | Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |

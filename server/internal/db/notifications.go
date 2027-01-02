@@ -29,6 +29,7 @@ const (
 	EventScheduleSkipped = store.EventScheduleSkipped
 	EventDone            = store.EventDone
 	EventUpdateBlocked   = store.EventUpdateBlocked
+	EventAgentMessage    = store.EventAgentMessage
 )
 
 // NotificationEvents: the events that can notify, in display order.
@@ -80,7 +81,17 @@ func subjectURL(u, kind string) (string, bool) {
 	return id, true
 }
 
-// TagForKey is a group key's push tag (`task:<id>` → `task-<id>`, likewise
+// AlertTag is n's push tag: its group's, or for an agent_message one of its
+// own (`task-<id>-message`).
+func AlertTag(n Notification) string {
+	key := NotificationKey(n)
+	if n.Event == EventAgentMessage {
+		key += store.MessageAlert
+	}
+	return TagForKey(key)
+}
+
+// TagForKey is an alert key's push tag (`task:<id>` → `task-<id>`, likewise
 // tree, schedule, machine and session); identity-less keys have none ("").
 func TagForKey(key string) string {
 	if kind, id, ok := strings.Cut(key, ":"); ok && (kind == "task" || kind == "tree" || kind == "schedule" || kind == "machine" || kind == "session") {
@@ -379,7 +390,7 @@ func (s *Store) MarkNotificationGroupsRead(ctx context.Context, groupKeys []stri
 }
 
 // UnreadNotificationTags returns the push tags (`task-<id>`, `session-<id>`) of
-// groups with unread entries. Identity-less groups have no tag.
+// groups with unread entries (AlertTag). Identity-less groups have no tag.
 func (s *Store) UnreadNotificationTags(ctx context.Context) ([]string, error) {
 	return read(ctx, s, func(tx store.Tx) ([]string, error) {
 		v, err := inboxViewer(ctx, tx)

@@ -402,7 +402,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			"POST /api/tasks", "POST /api/tasks/claim-next", "POST /api/tasks/{id}/archive", "POST /api/tasks/{id}/claim",
 			"POST /api/tasks/{id}/claim/sessions", "POST /api/tasks/{id}/close", "POST /api/tasks/{id}/complete",
 			"POST /api/tasks/{id}/duplicate", "POST /api/tasks/{id}/release", "PATCH /api/tasks/{id}/work", "POST /api/tasks/{id}/reopen",
-			"POST /api/tasks/{id}/report", "POST /api/tasks/{id}/unarchive",
+			"POST /api/tasks/{id}/report", "POST /api/tasks/{id}/notify", "POST /api/tasks/{id}/unarchive",
 			"POST /api/trees", "POST /api/trees/{id}/archive", "POST /api/trees/{id}/close", "POST /api/trees/{id}/complete",
 			"POST /api/trees/{id}/dissolve", "POST /api/trees/{id}/reopen", "POST /api/trees/{id}/tasks", "POST /api/trees/{id}/unarchive",
 			"PUT /api/tasks/{id}/needs",

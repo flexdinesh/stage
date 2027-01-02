@@ -40,6 +40,13 @@ type TaskReport struct {
 	Message  string `json:"message,omitempty"`
 }
 
+// UserNotified is POST /api/tasks/:id/notify.
+type UserNotified struct {
+	// Notified: false when the user turned agent messages off; Message says so.
+	Notified bool   `json:"notified"`
+	Message  string `json:"message,omitempty"`
+}
+
 // TreeBrief is a tree with the agent brief (GET ?brief=1).
 type TreeBrief struct {
 	TreeDetail
@@ -69,6 +76,13 @@ func (c *Client) AttachSession(ctx context.Context, id int64, reporter *contract
 		body["reporter"] = reporter
 	}
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "claim/sessions"), body, caller, &out)
+	return out, err
+}
+
+// NotifyUser tells the user text about a task from the session working on it.
+func (c *Client) NotifyUser(ctx context.Context, id int64, text, requestID string, caller *contract.SessionRef) (UserNotified, error) {
+	var out UserNotified
+	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "notify"), map[string]string{"text": text, "requestId": requestID}, caller, &out)
 	return out, err
 }
 

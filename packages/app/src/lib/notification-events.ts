@@ -23,6 +23,7 @@ const LABELS: Record<NotificationEvent, string> = {
   failed: "failed",
   ready: "ready",
   completed: "completed",
+  agent_message: "message",
   tree_completed: "tree completed",
   schedule_started: "schedule started",
   schedule_skipped: "schedule skipped",
@@ -35,6 +36,7 @@ const TONES: Record<NotificationEvent, ChipTone> = {
   failed: "bad",
   ready: "idle",
   completed: "ok",
+  agent_message: "idle",
   tree_completed: "ok",
   schedule_started: "run",
   schedule_skipped: "idle",
@@ -83,6 +85,7 @@ export const NOTIFICATION_EVENT_GROUPS: readonly { title: string; note?: string;
       { event: "failed", label: "Failed", hint: "run failed" },
       { event: "ready", label: "Ready to start", hint: "needs completed, or an agent schedule ran" },
       { event: "completed", label: "Completed", hint: "by harness or agent, not you" },
+      { event: "agent_message", label: "Agent message", hint: "an agent has something to tell you" },
     ],
   },
   {

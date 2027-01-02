@@ -11,7 +11,7 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | journal | what happened on a task or tree | [journal](journal.md) |
 | note | markdown and checklists for the user | [note](note.md) |
 | ask | a question to the user | [ask](ask.md) |
-| notify | what Stage tells the user | [notifications](../api/notifications.md) |
+| notify | something the user should know now | [notify](notify.md), [the user's side](../api/notifications.md) |
 | secret | a private value used without seeing it | [secret](secret.md), [the owner's side](../api/secret-requests.md) |
 | exec | a command the user approves | [exec](exec.md) |
 | project | projects, groups and workspaces | [project](project.md) |
@@ -19,7 +19,7 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | harness | connections, models and actions | [harness](harness.md) |
 | snippet | saved prompt text | [snippet](snippet.md) |
 
-Tree, schedule, journal, note, ask, secret, exec, snippet, project, machine and harness have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability. `stage machine` and `stage harness` hold both: the verbs on the capability's page, and a person's administration.
+Tree, schedule, journal, note, ask, notify, secret, exec, snippet, project, machine and harness have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability. `stage machine` and `stage harness` hold both: the verbs on the capability's page, and a person's administration.
 
 ## Names
 

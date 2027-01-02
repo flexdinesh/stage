@@ -68,8 +68,8 @@ func caseNotifyEvents(t *testing.T, open Factory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The owner's filter, extended by migration 0053 (schedule_started opt-in) and 0106.
-	all := []db.NotificationEvent{db.EventNeedsInput, db.EventFailed, db.EventReady, db.EventCompleted, db.EventTreeCompleted, db.EventScheduleSkipped, db.EventDone, db.EventUpdateBlocked}
+	// The owner's filter, extended by migration 0053 (schedule_started opt-in), 0106 and 0109.
+	all := []db.NotificationEvent{db.EventNeedsInput, db.EventFailed, db.EventReady, db.EventCompleted, db.EventAgentMessage, db.EventTreeCompleted, db.EventScheduleSkipped, db.EventDone, db.EventUpdateBlocked}
 	if !slices.Equal(p.NotifyEvents, all) {
 		t.Fatalf("default %v, want %v", p.NotifyEvents, all)
 	}
@@ -96,7 +96,7 @@ func caseNotifyEvents(t *testing.T, open Factory) {
 	if _, err := s.SetNotifyEvents(ctx, []db.NotificationEvent{"running"}); !errors.As(err, &inv) {
 		t.Fatalf("running: %v, want InvalidError", err)
 	}
-	if _, err := s.SetNotifyEvents(ctx, []db.NotificationEvent{"settled"}); !errors.As(err, &inv) || err.Error() != "event settled was removed in API v9; use completed (want needs_input, failed, ready, completed, tree_completed, schedule_started, schedule_skipped, done, update_blocked)" {
+	if _, err := s.SetNotifyEvents(ctx, []db.NotificationEvent{"settled"}); !errors.As(err, &inv) || err.Error() != "event settled was removed in API v9; use completed (want needs_input, failed, ready, completed, agent_message, tree_completed, schedule_started, schedule_skipped, done, update_blocked)" {
 		t.Fatalf("removed event: %v", err)
 	}
 	if p, _ = s.GetPreferences(ctx); len(p.NotifyEvents) != 0 {

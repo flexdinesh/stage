@@ -338,6 +338,28 @@ type waitingSessionJSON struct {
 	db.WaitingSession
 }
 
+// withReview is g as its private request while that still waits under newer
+// agent messages: a message never hides the one action its task needs. It
+// keeps g's id, which orders and reads the group.
+func (s *server) withReview(ctx context.Context, g db.NotificationGroup) (db.NotificationGroup, error) {
+	if g.Event != db.EventAgentMessage || g.TaskID == nil || !s.Push.ReviewWaits(*g.TaskID) {
+		return g, nil
+	}
+	events, err := s.Store.ListNotificationHistory(ctx, g.Key, 100, nil)
+	if err != nil {
+		return g, err
+	}
+	for _, e := range events {
+		if s.Push.ReviewPending(e) {
+			id := g.ID
+			g.Notification = e
+			g.ID = id
+			break
+		}
+	}
+	return g, nil
+}
+
 func (s *server) listNotificationGroups(w http.ResponseWriter, r *http.Request) error {
 	limit, err := notificationLimit(r)
 	if err != nil {
@@ -376,7 +398,10 @@ func (s *server) listNotificationGroups(w http.ResponseWriter, r *http.Request) 
 		nextCursor = &value
 	}
 	var c liveRefs
-	for _, g := range rows {
+	for i, g := range rows {
+		if rows[i], err = s.withReview(r.Context(), g); err != nil {
+			return err
+		}
 		c.ref(notificationSession(g.Notification))
 	}
 	view := s.liveView(r.Context(), c)

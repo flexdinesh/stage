@@ -52,6 +52,11 @@ func (n *Notifier) ReviewPending(row db.Notification) bool {
 	return id != "" && row.URL == reviewURL(*row.TaskID, id)
 }
 
+// ReviewWaits: something private of task waits for its owner.
+func (n *Notifier) ReviewWaits(task int64) bool {
+	return n != nil && (n.ReviewID != nil && n.ReviewID(task, 0) != "" || n.CommandID != nil && n.CommandID(task, 0) != "")
+}
+
 // Review records a best-effort alert after the request commits. Notification
 // failures cannot roll back a receipt or trigger a second proposal.
 func (n *Notifier) Review(ctx context.Context, task int64, attempt int, id string) {
