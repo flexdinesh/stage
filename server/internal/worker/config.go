@@ -78,11 +78,14 @@ func ParseLink(link string) (base, code string, err error) {
 	if code == "" {
 		return "", "", errors.New("pairing link has no code: want <server>/join#<code> from Settings > Machines or `stage machine pair`")
 	}
+	if u.Hostname() == "" {
+		return "", "", errors.New("pairing link has no host")
+	}
 	path := strings.TrimRight(u.Path, "/")
 	if !strings.HasSuffix(path, "/join") {
 		return "", "", errors.New("pairing link must end in /join#<code>")
 	}
-	u.Path, u.RawPath, u.Fragment, u.RawFragment, u.RawQuery = strings.TrimSuffix(path, "/join"), "", "", "", ""
+	u.Path, u.RawPath, u.Fragment, u.RawFragment, u.RawQuery, u.ForceQuery = strings.TrimSuffix(path, "/join"), "", "", "", "", false
 	base, err = baseURL(u.String())
 	return base, code, err
 }

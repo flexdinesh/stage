@@ -292,6 +292,7 @@ type Reader struct {
 	r *bufio.Reader
 	// OnLine is called for every line read, comments included.
 	OnLine func()
+	max    int // maxEventBytes (tests use less)
 }
 
 // maxEventBytes bounds one event (the API's body cap is 32 MiB; channel
@@ -299,7 +300,27 @@ type Reader struct {
 const maxEventBytes = 32 << 20
 
 // NewReader reads events from r.
-func NewReader(r io.Reader) *Reader { return &Reader{r: bufio.NewReaderSize(r, 64<<10)} }
+func NewReader(r io.Reader) *Reader {
+	return &Reader{r: bufio.NewReaderSize(r, 64<<10), max: maxEventBytes}
+}
+
+func (rd *Reader) tooLong() error { return fmt.Errorf("event exceeds %d bytes", rd.max) }
+
+// line reads through the next line end, refusing a line that alone exceeds
+// an event.
+func (rd *Reader) line() (string, error) {
+	var line []byte
+	for {
+		part, err := rd.r.ReadSlice('\n')
+		if len(line)+len(part) > rd.max+len("data: \r\n") {
+			return "", rd.tooLong()
+		}
+		line = append(line, part...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return string(line), err
+		}
+	}
+}
 
 // Next is the next event (io.EOF when the stream ends cleanly).
 func (rd *Reader) Next() (Event, error) {
@@ -307,7 +328,7 @@ func (rd *Reader) Next() (Event, error) {
 	var data strings.Builder
 	has := false
 	for {
-		line, err := rd.r.ReadString('\n')
+		line, err := rd.line()
 		if err != nil {
 			if errors.Is(err, io.EOF) && line == "" {
 				return Event{}, io.EOF
@@ -340,8 +361,8 @@ func (rd *Reader) Next() (Event, error) {
 					data.WriteByte('\n')
 				}
 				data.WriteString(value)
-				if data.Len() > maxEventBytes {
-					return Event{}, fmt.Errorf("event exceeds %d bytes", maxEventBytes)
+				if data.Len() > rd.max {
+					return Event{}, rd.tooLong()
 				}
 				has = true
 			}

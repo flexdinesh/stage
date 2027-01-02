@@ -115,6 +115,25 @@ description = "go vet (plain, then smoke and postgres tags) + go test, incl. the
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd server && go vet ./... && go vet -tags smoke,postgres ./... && go test ./..."
 
+[tasks.fuzz]
+depends = ["check:platform"]
+description = "Run every Go fuzz target for STAGE_FUZZ_TIME (default 30s each); not part of check"
+shell = "scripts/bounded.sh sh -c -o errexit"
+run = '''
+cd server
+listed=$(go test -list '^Fuzz' ./...)
+targets=$(printf '%s\n' "$listed" | awk '/^Fuzz/ { names[++n] = $1 } /^ok/ { for (i = 1; i <= n; i++) print $2, names[i]; n = 0 }')
+if [ -z "$targets" ]; then echo "fuzz: no targets found" >&2; exit 1; fi
+failed=
+while read -r package name; do
+  echo "fuzz: $name ($package)"
+  go test -run '^$' -fuzz "^$name\$" -fuzztime "${STAGE_FUZZ_TIME:-30s}" -fuzzminimizetime 1s "$package" </dev/null || failed="$failed $name"
+done <<EOF
+$targets
+EOF
+if [ -n "$failed" ]; then echo "fuzz: failed:$failed" >&2; exit 1; fi
+'''
+
 # Storage (docs/storage.md). The storage suites run in check:go.
 [tasks."check:storage"]
 description = "Postgres pin: the examples/postgres image == STAGE_PG_IMAGE"

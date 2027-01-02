@@ -3,6 +3,7 @@ package elevate
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -34,7 +35,22 @@ type screen struct {
 func (s *screen) hide(v string) {
 	if len(v) >= minRedacted {
 		s.secrets = append(s.secrets, v)
+		// A secret can contain another: the longest is replaced first.
+		slices.SortStableFunc(s.secrets, func(a, b string) int { return len(b) - len(a) })
 	}
+}
+
+// printing is the end of t that is a secret, or the start of one.
+func (s *screen) printing(t string) string {
+	n := 0
+	for _, v := range s.secrets {
+		for i := min(len(v), len(t)); i > n; i-- {
+			if strings.HasSuffix(t, v[:i]) {
+				n = i
+			}
+		}
+	}
+	return t[len(t)-n:]
 }
 
 func (s *screen) redact(t string) string {
@@ -90,7 +106,11 @@ func (s *screen) put(r rune) {
 	}
 	s.col++
 	if len(s.line) >= maxLine {
+		// A secret is never split: it moves to the next line.
+		rest := []rune(s.printing(string(s.line)))
+		s.line = s.line[:len(s.line)-len(rest)]
 		s.newline()
+		s.line, s.col = append(s.line, rest...), len(rest)
 	}
 }
 

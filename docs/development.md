@@ -104,6 +104,13 @@ one budget. Elsewhere, including macOS, the limit is per run.
 | `STAGE_CHECK_UNBOUNDED=1` | No limit |
 | `STAGE_CHECK_DRY_RUN=1` | Print the budget and command without running it |
 
+### Fuzzing
+
+Go fuzz targets (`Fuzz*`) cover parsers of input Stage does not control. Their
+seeds run in `go test`. `mise run fuzz` finds every target and fuzzes each for
+`STAGE_FUZZ_TIME` (default `30s`). It is not part of `check`. Commit the input
+of a bug it finds (`testdata/fuzz/`) with the fix.
+
 ### Secret scan
 
 `check:secrets` (part of `check`) runs [gitleaks](https://github.com/gitleaks/gitleaks)
