@@ -23,7 +23,7 @@ Only note has moved to this shape. The others work as their pages say and move o
 
 ## Names
 
-Operation = capability + verb: `stage note create`, `note_create`. Common verbs are `list`, `show`, `create`, `edit`, `delete` and `archive`. Older spellings stay as CLI aliases, and a renamed tool keeps its old name, unlisted, for one minor release.
+Operation = capability + verb: `stage note create`, `note_create`. Common verbs are `list`, `show`, `create`, `edit`, `delete` and `archive`. A verb on a part of the noun is two words: `stage project group list`, `project_group_list`. Older spellings stay as CLI aliases, and a renamed tool keeps its old name, unlisted, for one minor release.
 
 ## Add or move a capability
 

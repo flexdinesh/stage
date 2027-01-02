@@ -24,6 +24,8 @@ that every `--help` prints. Names differ too: `stage note add` is
    service, worker, install, update, auth, setup, skill) is CLI only.
 3. **One naming rule:** operation = capability + verb. `stage note create`,
    `note_create`. Common verbs are list, show, create, edit, delete, archive.
+   A verb on a part of the noun is two words: `stage project group list`,
+   `project_group_list`.
    Older CLI spellings stay as aliases. CLI conveniences (`append`, `pin`, a
    bare `stage note`) call the same operations.
 4. **Old tool names keep working**, unlisted, for one minor release, over stdio

@@ -5,6 +5,7 @@ package capability
 
 import (
 	"context"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,7 +29,9 @@ type Capability struct {
 
 // Operation is one thing a capability does, over the CLI, MCP and REST.
 type Operation struct {
-	// Verb names it: `stage NAME VERB` and the MCP tool NAME_VERB.
+	// Verb names it: `stage NAME VERB` and the MCP tool NAME_VERB. A verb on a
+	// part of the noun is two words: "group list" is `stage project group list`
+	// and project_group_list.
 	Verb string
 	// Description is the MCP tool's: what it does, when to use it and when not.
 	Description string
@@ -65,7 +68,9 @@ func (e Effect) annotations() *mcp.ToolAnnotations {
 }
 
 // Tool is op's MCP tool name.
-func (c Capability) Tool(op Operation) string { return c.Name + "_" + op.Verb }
+func (c Capability) Tool(op Operation) string {
+	return c.Name + "_" + strings.ReplaceAll(op.Verb, " ", "_")
+}
 
 // AddTools registers c's operations that want lists as MCP tools over api.
 func (c Capability) AddTools(s *mcp.Server, api *API, want func(tool string) bool) {
