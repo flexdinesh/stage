@@ -117,6 +117,6 @@ A title holds 500 characters, a text 64 KiB. An overwritten text is not kept.
 
 - **Task**: `taskId` links a note to it. Its open items show on the task and the Dashboard as steps for the user, and a [task brief](../api/agent-run.md) tells agents to leave such steps in a note.
 - **Project**: `projectId` files it.
-- **Context**: `read_ref` and `stage show` open a `/notes/:id` link.
+- **Context**: `context_read` and `stage show` open a `/notes/:id` link.
 
 An agent can use notes alone: no other capability is needed.

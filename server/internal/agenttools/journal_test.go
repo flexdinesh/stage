@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 )
@@ -54,8 +55,8 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "First", "runBy": "agent", "tasks": []map[string]any{{"id": mine.Task.ID}},
 	}, &first)
-	var contextOut agenttools.ContextOut
-	mustCall(t, cs, "get_context", nil, &contextOut)
+	var contextOut contextcap.ShowOut
+	mustCall(t, cs, "context_show", nil, &contextOut)
 	if contextOut.TreeID == nil || *contextOut.TreeID != first.ID || contextOut.TreeTitle == nil || *contextOut.TreeTitle != "First" {
 		t.Fatalf("first tree context %+v", contextOut)
 	}
@@ -72,7 +73,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "Second", "runBy": "agent", "tasks": []map[string]any{{"id": mine.Task.ID}},
 	}, &second)
-	mustCall(t, cs, "get_context", nil, &contextOut)
+	mustCall(t, cs, "context_show", nil, &contextOut)
 	if contextOut.TreeID == nil || *contextOut.TreeID != second.ID || contextOut.TreeTitle == nil || *contextOut.TreeTitle != "Second" {
 		t.Fatalf("moved tree context %+v", contextOut)
 	}
@@ -82,7 +83,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 		t.Fatalf("stale tree source: %q", msg)
 	}
 	mustCall(t, cs, "tree_remove", map[string]any{"taskId": mine.Task.ID}, nil)
-	mustCall(t, cs, "get_context", nil, &contextOut)
+	mustCall(t, cs, "context_show", nil, &contextOut)
 	if contextOut.CallerTaskID == nil || *contextOut.CallerTaskID != mine.Task.ID || contextOut.TreeID != nil || contextOut.TreeTitle != nil {
 		t.Fatalf("detached context %+v", contextOut)
 	}

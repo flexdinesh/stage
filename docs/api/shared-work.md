@@ -74,7 +74,7 @@ session.
 - **References.** A link may carry its team as `/t/<team id>/` directly
   before the kind: `/t/5/tasks/12`, `https://host/t/5/trees/4?entry=31`,
   `stage://t/5/projects/2` and their Markdown forms. `GET
-  /api/refs/resolve` (and `read_ref`) refuses a malformed qualifier
+  /api/refs/resolve` (and `context_read`) refuses a malformed qualifier
   (`400`), and the harness's native link resolvers never retry it. A link
   for a team other than the request's team (another or stale team) is
   `404` before any lookup. Bare IDs (`#12`, `/tasks/12`) resolve only in

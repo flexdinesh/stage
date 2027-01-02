@@ -18,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/capabilities"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	elevated "github.com/flexdinesh/stage/server/internal/capabilities/exec"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -324,7 +325,6 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
                                       Teams server it is bound to one team (--team, else your sole
                                       team); --target may be a private agent socket (unix:///path)
   stage auth agent revoke [--team ID] revoke your agent credential (for that team)
-  stage context                       your session, cwd and resolved project
   stage show REF                      the task, tree, schedule, note, project, journal entry or
                                       session a stage link, harness session link or #TASK_ID names
   stage next [--project P | --all] [--tree ID] [--limit N]
@@ -461,9 +461,13 @@ func newCmd(env Env, name string) *cmd {
 	}
 	c.fs.StringVar(&c.url, "url", "", "server URL")
 	c.fs.BoolVar(&c.JSON, "json", false, "JSON output")
+	person := name == "context read" // as stage show
 	switch group {
 	case "auth", "setup", "mcp", "call", "tools", "context":
 	default:
+		person = true
+	}
+	if person {
 		c.fs.BoolVar(&c.human, "human", false, "use the saved human CLI session for this address")
 	}
 	switch group {
@@ -505,8 +509,6 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runGuide(env, sub)
 	case "skill":
 		return runSkill(env, sub)
-	case "context":
-		return runContext(ctx, env, sub)
 	case "status":
 		return runStatus(ctx, env, sub)
 	case "auth":
@@ -529,7 +531,12 @@ func run(ctx context.Context, args []string, env Env) error {
 	case "uninstall":
 		return runUninstall(ctx, env, sub)
 	case "show":
-		return runShow(ctx, env, sub)
+		return runShow(ctx, newCmd(env, "show"), sub)
+	case "context":
+		// A reference names any kind; their printers are here.
+		if v, rest := verb(sub, ""); v == "read" {
+			return runShow(ctx, newCmd(env, "context read"), rest)
+		}
 	case "task", "tasks":
 		return runTask(ctx, env, sub)
 	case "tree", "trees":
@@ -560,28 +567,8 @@ func run(ctx context.Context, args []string, env Env) error {
 	return missingf("unknown command %q", args[0])
 }
 
-func runContext(ctx context.Context, env Env, args []string) error {
-	c := newCmd(env, "context")
-	var a agenttools.CallerArgs
-	caller := c.sessionFlags("caller")
-	c.fs.StringVar(&a.Cwd, "cwd", "", "working directory")
-	if err := c.parse(args); err != nil {
-		return err
-	}
-	var err error
-	a.CallerSession, err = caller()
-	if err != nil {
-		return err
-	}
-	res, err := c.ops().Context(ctx, a)
-	if err != nil {
-		return err
-	}
-	return c.out(res, func(w io.Writer) { printContext(w, res) })
-}
-
-func runShow(ctx context.Context, env Env, args []string) error {
-	c := newCmd(env, "show")
+// runShow is `stage show` and `stage context read`.
+func runShow(ctx context.Context, c *cmd, args []string) error {
 	target := c.sessionFlags("target")
 	if err := c.parse(args); err != nil {
 		return err
@@ -590,15 +577,15 @@ func runShow(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	a := agenttools.RefArgs{Session: ref}
+	a := contextcap.ReadArgs{Session: ref}
 	switch {
 	case len(c.pos) == 1 && ref == nil:
 		a.Ref = c.pos[0]
 	case len(c.pos) == 0 && ref != nil:
 	default:
-		return Usagef("show: pass one reference or --target-connection and --target-session")
+		return Usagef("%s: pass one reference or --target-connection and --target-session", c.fs.Name())
 	}
-	res, err := c.ops().ReadRef(ctx, a)
+	res, err := contextcap.Read(ctx, c.API(), a)
 	if err != nil {
 		return err
 	}

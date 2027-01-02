@@ -8,7 +8,7 @@ import (
 )
 
 // SessionProjectPreview is the Stage project a session's verified workspace
-// belongs to (get_context for a session no task owns): its current group,
+// belongs to (context_show for a session no task owns): its current group,
 // else its active binding, and with includeHistory also its historical
 // workspace project. Group membership is what people edit, so it wins over
 // a legacy binding left behind by a move.

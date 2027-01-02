@@ -17,6 +17,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -158,8 +159,8 @@ func TestScopedCallerTransports(t *testing.T) {
 			var group sync.WaitGroup
 			for i, tc := range calls {
 				group.Go(func() {
-					var ctx agenttools.ContextOut
-					if msg := callMeta(t, cs, "get_context", tc.args, tc.meta, &ctx); msg != "" || ctx.Project == nil || ctx.Project.ID != tc.project || ctx.Session == nil || ctx.Session.ConnectionID != tc.connection {
+					var ctx contextcap.ShowOut
+					if msg := callMeta(t, cs, "context_show", tc.args, tc.meta, &ctx); msg != "" || ctx.Project == nil || ctx.Project.ID != tc.project || ctx.Session == nil || ctx.Session.ConnectionID != tc.connection {
 						t.Errorf("context %d: %+v %s", i, ctx, msg)
 						return
 					}
@@ -227,25 +228,25 @@ func TestScopedCallerTransports(t *testing.T) {
 				t.Fatal("shared connection leaked caller", entry)
 			}
 			h.offline.Store(true)
-			var ctx agenttools.ContextOut
-			mustCall(t, cs, "get_context", map[string]any{"callerSession": ref}, &ctx)
+			var ctx contextcap.ShowOut
+			mustCall(t, cs, "context_show", map[string]any{"callerSession": ref}, &ctx)
 			if ctx.CallerTaskID == nil || *ctx.CallerTaskID != owners[1] || ctx.TreeID == nil || *ctx.TreeID != *task.TreeID {
 				t.Fatal(ctx)
 			}
-			var d agenttools.RefOut
-			mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("#%d", owners[1])}, &d)
+			var d contextcap.ReadOut
+			mustCall(t, cs, "context_read", map[string]any{"ref": fmt.Sprintf("#%d", owners[1])}, &d)
 			if d.Task == nil || d.Task.ID != owners[1] || d.Task.AgentRun == nil || d.Session != nil {
 				t.Fatal(d)
 			}
-			var anon agenttools.ContextOut
-			mustCall(t, cs, "get_context", nil, &anon)
+			var anon contextcap.ShowOut
+			mustCall(t, cs, "context_show", nil, &anon)
 			if anon.Session != nil || anon.CallerTaskID != nil {
 				t.Fatal(anon)
 			}
 			t3ref := fmt.Sprintf("1:%s", id)
 			named := mustTransport(t, e, transport, t3ref)
-			var me agenttools.ContextOut
-			mustCall(t, named, "get_context", nil, &me)
+			var me contextcap.ShowOut
+			mustCall(t, named, "context_show", nil, &me)
 			if transport == "stdio" {
 				if me.Session != nil {
 					t.Fatal("shared stdio MCP server used its environment caller", me)
@@ -255,7 +256,7 @@ func TestScopedCallerTransports(t *testing.T) {
 			if me.Session == nil || me.Session.ConnectionID != 1 || me.Session.ExternalSessionID != id || me.CallerTaskID == nil || *me.CallerTaskID != owners[0] {
 				t.Fatal(me)
 			}
-			if msg := callMeta(t, named, "get_context", nil, meta, nil); !strings.Contains(msg, "conflicts") {
+			if msg := callMeta(t, named, "context_show", nil, meta, nil); !strings.Contains(msg, "conflicts") {
 				t.Fatal("header and metadata disagree", msg)
 			}
 			if _, err := transportClient(t, e, "http", "not-a-session"); err == nil || !strings.Contains(err.Error(), "Bad Request") {
@@ -276,8 +277,8 @@ func TestStdioHarnessEnvCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ctx agenttools.ContextOut
-	mustCall(t, cs, "get_context", nil, &ctx)
+	var ctx contextcap.ShowOut
+	mustCall(t, cs, "context_show", nil, &ctx)
 	if ctx.Session == nil || *ctx.Session != (db.SessionRef{ConnectionID: 1, ExternalSessionID: id}) || ctx.SessionSource != "T3CODE_THREAD_ID" || ctx.Project == nil || ctx.Project.ID != t3project.ID {
 		t.Fatalf("harness env caller: %+v", ctx)
 	}
@@ -288,12 +289,12 @@ func TestStdioHarnessEnvCaller(t *testing.T) {
 	if task.OriginSession == nil || task.OriginSession.ExternalSessionID != id || entry.SourceSession == nil || entry.SourceSession.ExternalSessionID != id {
 		t.Fatal("harness env caller not recorded", task.OriginSession, entry.SourceSession)
 	}
-	ctx = agenttools.ContextOut{}
-	if msg := callMeta(t, cs, "get_context", nil, mcp.Meta{"ai.opencode/sessionID": "oc"}, &ctx); msg != "" || ctx.Session == nil || ctx.Session.ConnectionID != 7 || ctx.SessionSource != agentctx.SourceRequest {
+	ctx = contextcap.ShowOut{}
+	if msg := callMeta(t, cs, "context_show", nil, mcp.Meta{"ai.opencode/sessionID": "oc"}, &ctx); msg != "" || ctx.Session == nil || ctx.Session.ConnectionID != 7 || ctx.SessionSource != agentctx.SourceRequest {
 		t.Fatal("metadata must win over the environment", ctx, msg)
 	}
-	ctx = agenttools.ContextOut{}
-	mustCall(t, cs, "get_context", map[string]any{"callerSession": db.SessionRef{ConnectionID: 7, ExternalSessionID: "explicit"}}, &ctx)
+	ctx = contextcap.ShowOut{}
+	mustCall(t, cs, "context_show", map[string]any{"callerSession": db.SessionRef{ConnectionID: 7, ExternalSessionID: "explicit"}}, &ctx)
 	if ctx.Session == nil || ctx.Session.ExternalSessionID != "explicit" || ctx.SessionSource != agentctx.SourceArgument {
 		t.Fatal("explicit caller must win over the environment", ctx)
 	}
@@ -302,8 +303,8 @@ func TestStdioHarnessEnvCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx = agenttools.ContextOut{}
-	mustCall(t, both, "get_context", nil, &ctx)
+	ctx = contextcap.ShowOut{}
+	mustCall(t, both, "context_show", nil, &ctx)
 	if ctx.Session != nil || !strings.Contains(ctx.CallerWarning, "several harness session variables") {
 		t.Fatal("ambiguous harness env must name no caller", ctx)
 	}
@@ -413,8 +414,8 @@ func TestAtomicScopedCreateClaim(t *testing.T) {
 	if len(page.Entries) != 1 || page.Entries[0].SourceSession == nil || *page.Entries[0].SourceSession != ref {
 		t.Fatal(page)
 	}
-	var cx agenttools.ContextOut
-	mustCall(t, cs, "get_context", map[string]any{"callerSession": ref}, &cx)
+	var cx contextcap.ShowOut
+	mustCall(t, cs, "context_show", map[string]any{"callerSession": ref}, &cx)
 	if cx.CallerTaskID == nil || *cx.CallerTaskID != claimed.Task.ID {
 		t.Fatal(cx)
 	}

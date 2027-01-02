@@ -15,6 +15,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -94,7 +95,7 @@ func TestSecretAgentStdio(t *testing.T) {
 		}
 		return out.String()
 	}
-	var cx agenttools.ContextOut
+	var cx contextcap.ShowOut
 	if json.Unmarshal([]byte(run("context")), &cx) != nil || !cx.SecretRequestsAvailable || cx.LaunchAttempt != 1 || cx.CallerTaskID == nil || *cx.CallerTaskID != id {
 		t.Fatal("missing support")
 	}

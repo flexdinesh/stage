@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -62,9 +63,9 @@ func TestCallRunsAToolWithTheHarnessCaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.env = map[string]string{"T3CODE_THREAD_ID": thread.ThreadID}
-	code, stdout, stderr := h.run("", "call", "get_context")
-	if cx := decode[agenttools.ContextOut](t, stdout); code != 0 || cx.Session == nil || *cx.Session != *t3Session(thread.ThreadID) || cx.SessionSource != "T3CODE_THREAD_ID" {
-		t.Fatalf("call get_context: %d %s %s", code, stdout, stderr)
+	code, stdout, stderr := h.run("", "call", "context_show")
+	if cx := decode[contextcap.ShowOut](t, stdout); code != 0 || cx.Session == nil || *cx.Session != *t3Session(thread.ThreadID) || cx.SessionSource != "T3CODE_THREAD_ID" {
+		t.Fatalf("call context_show: %d %s %s", code, stdout, stderr)
 	}
 	args := fmt.Sprintf(`{"project": "%d", "title": "via call", "prompt": "p"}`, p.ID)
 	code, stdout, stderr = h.run(args, "call", "create_task", "-")
@@ -74,11 +75,11 @@ func TestCallRunsAToolWithTheHarnessCaller(t *testing.T) {
 	}
 	// The CLI's own commands derive it too, and explicit flags win.
 	code, stdout, _ = h.run("", "context", "--json")
-	if cx := decode[agenttools.ContextOut](t, stdout); code != 0 || cx.Session == nil || cx.Session.ExternalSessionID != thread.ThreadID {
+	if cx := decode[contextcap.ShowOut](t, stdout); code != 0 || cx.Session == nil || cx.Session.ExternalSessionID != thread.ThreadID {
 		t.Fatalf("context: %s", stdout)
 	}
 	code, stdout, _ = h.run("", "context", "--json", "--caller-connection", "1", "--caller-session", "explicit")
-	if cx := decode[agenttools.ContextOut](t, stdout); code != 0 || cx.Session == nil || cx.Session.ExternalSessionID != "explicit" || cx.SessionSource != "argument" {
+	if cx := decode[contextcap.ShowOut](t, stdout); code != 0 || cx.Session == nil || cx.Session.ExternalSessionID != "explicit" || cx.SessionSource != "argument" {
 		t.Fatalf("explicit context: %s", stdout)
 	}
 	// A tool error exits 1 with its message; bad arguments are usage errors.

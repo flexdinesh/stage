@@ -149,7 +149,7 @@ All four adapters support the [one-time API](reference/secret.md) for
 an active top-level Stage launch on a native Linux or macOS main machine
 or [opted-in worker](runtime.md#enable-a-worker-consumer).
 [Enable one consumer](runtime.md#enable-a-local-consumer) first. Check
-`get_context` or `stage context` for this attempt. Use the normal caller
+`context_show` or `stage context` for this attempt. Use the normal caller
 channels for public requests and status.
 
 | Adapter | Caller hint | Session check |

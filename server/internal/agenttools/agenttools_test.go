@@ -18,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/capabilities/project"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -211,9 +212,9 @@ func TestToolList(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	want := []string{
-		"get_context", "project_list", "harness_models", "list_tasks", "get_task", "create_task", "update_task",
+		"project_list", "harness_models", "list_tasks", "get_task", "create_task", "update_task",
 		"delete_task", "archive_task", "start_task", "stop_task", "pause_task", "resume_task", "duplicate_task",
-		"wait_task", "read_ref", "set_needs",
+		"wait_task", "set_needs",
 		"harness_action_list", "harness_action_run",
 		"project_show", "project_group_list", "project_group_show", "harness_connections",
 		"machine_list", "machine_show", "harness_list", "harness_status", "harness_preferences",
@@ -242,7 +243,7 @@ func TestToolList(t *testing.T) {
 	}
 	init := cs.InitializeResult()
 	if init == nil || !strings.Contains(init.Instructions, contract.QuestionGuidance) ||
-		!strings.Contains(init.Instructions, "claim=true") || !strings.Contains(init.Instructions, "read_ref") ||
+		!strings.Contains(init.Instructions, "claim=true") || !strings.Contains(init.Instructions, "context_read") ||
 		!strings.Contains(init.Instructions, "trees are the only way to express dependencies") || strings.Contains(init.Instructions, "adopt") ||
 		strings.Contains(init.Instructions, "afterMe") {
 		t.Fatalf("instructions missing: %+v", init)
@@ -256,8 +257,8 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 	s := e.session(p, "Planner")
 	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(s), Cwd: "/w/other/sub"}})
 
-	var cx agenttools.ContextOut
-	mustCall(t, cs, "get_context", nil, &cx)
+	var cx contextcap.ShowOut
+	mustCall(t, cs, "context_show", nil, &cx)
 	if cx.Session == nil || *cx.Session != *e.t3(s) || cx.Project == nil || cx.Project.ID != p.ID || cx.ProjectSource != "session" || cx.TreeID != nil || cx.TreeTitle != nil {
 		t.Fatalf("context %+v (session beats cwd)", cx)
 	}
@@ -278,7 +279,7 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 		t.Fatalf("caller task %+v", me.Task)
 	}
 
-	mustCall(t, cs, "get_context", nil, &cx)
+	mustCall(t, cs, "context_show", nil, &cx)
 	if cx.CallerTaskID == nil || *cx.CallerTaskID != me.ID || cx.TreeID == nil || *cx.TreeID != *tk.TreeID || cx.TreeTitle == nil {
 		t.Fatalf("current tree context %+v", cx)
 	}
@@ -290,8 +291,8 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 	if tk2.ProjectID != other.ID || tk2.ConnectionID != nil || tk2.WorkspaceID != "" {
 		t.Fatalf("explicit project: %+v", tk2)
 	}
-	var cx2 agenttools.ContextOut
-	mustCall(t, cs, "get_context", map[string]any{"callerSession": e.t3("unknown-thread"), "cwd": "/w/other/x"}, &cx2)
+	var cx2 contextcap.ShowOut
+	mustCall(t, cs, "context_show", map[string]any{"callerSession": e.t3("unknown-thread"), "cwd": "/w/other/x"}, &cx2)
 	if cx2.Session == nil || *cx2.Session != *e.t3("unknown-thread") || cx2.Project != nil || cx2.ProjectSource != "" {
 		t.Fatalf("cwd fallback %+v", cx2)
 	}
@@ -403,8 +404,8 @@ func TestLifecycleWaitTools(t *testing.T) {
 	if a.State == db.StateBacklog || a.ExternalSessionID == nil || a.WorkspaceID != workspace {
 		t.Fatalf("start=true %+v", a)
 	}
-	var caller agenttools.ContextOut
-	mustCall(t, cs, "get_context", map[string]any{"callerSession": e.t3(*a.ExternalSessionID)}, &caller)
+	var caller contextcap.ShowOut
+	mustCall(t, cs, "context_show", map[string]any{"callerSession": e.t3(*a.ExternalSessionID)}, &caller)
 	if caller.WorkspaceID != workspace || caller.CallerTaskID == nil || *caller.CallerTaskID != a.ID {
 		t.Fatalf("launched caller context: %+v", caller)
 	}
@@ -643,9 +644,9 @@ func TestCreateClaimTaskTool(t *testing.T) {
 		run.Session == nil || *run.Session != *e.t3(me) || !strings.Contains(out.Brief, "do mine") || !strings.Contains(out.Brief, "report_task") {
 		t.Fatalf("create and claim %+v", out)
 	}
-	// get_context names the claimed task as the caller's.
-	var cx agenttools.ContextOut
-	mustCall(t, cs, "get_context", nil, &cx)
+	// context_show names the claimed task as the caller's.
+	var cx contextcap.ShowOut
+	mustCall(t, cs, "context_show", nil, &cx)
 	if cx.CallerTaskID == nil || *cx.CallerTaskID != out.Task.ID {
 		t.Fatalf("context after create and claim %+v", cx)
 	}
@@ -654,7 +655,7 @@ func TestCreateClaimTaskTool(t *testing.T) {
 	if next.TreeID == nil || next.Readiness == nil || *next.Readiness != db.ReadinessBlocked {
 		t.Fatalf("dependent of a claimed task %+v", next)
 	}
-	mustCall(t, cs, "get_context", nil, &cx)
+	mustCall(t, cs, "context_show", nil, &cx)
 	if cx.TreeID == nil || *cx.TreeID != *next.TreeID {
 		t.Fatalf("context tree after needs %+v", cx)
 	}
@@ -798,8 +799,8 @@ func TestHTTPHandler(t *testing.T) {
 		out.Destinations[0].GroupProjectID == nil || *out.Destinations[0].GroupProjectID != out.Groups[0].ID {
 		t.Fatalf("project destinations %+v", out)
 	}
-	var cx agenttools.ContextOut
-	mustCall(t, cs, "get_context", map[string]any{"cwd": "/w/http/pkg"}, &cx)
+	var cx contextcap.ShowOut
+	mustCall(t, cs, "context_show", map[string]any{"cwd": "/w/http/pkg"}, &cx)
 	if cx.Project != nil || cx.ProjectSource != "" {
 		t.Fatalf("http context %+v", cx)
 	}
@@ -855,8 +856,8 @@ func TestHTTPMCPWithoutListener(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 
-	var cx agenttools.ContextOut
-	mustCall(t, cs, "get_context", nil, &cx)
+	var cx contextcap.ShowOut
+	mustCall(t, cs, "context_show", nil, &cx)
 	if cx.APIURL != "unix:///run/stage.sock" {
 		t.Fatalf("apiUrl %q", cx.APIURL)
 	}
@@ -871,117 +872,6 @@ func TestHTTPMCPWithoutListener(t *testing.T) {
 	got, err := e.client.Task(ctx, created.ID)
 	if err != nil || got.Title != "via http mcp" {
 		t.Fatalf("task not stored: %+v, %v", got, err)
-	}
-}
-
-func TestReadRefTool(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/refs")
-	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client})
-
-	var tk client.Task
-	mustCall(t, cs, "create_task", map[string]any{"title": "Fix login", "prompt": "fix it", "project": p.Title, "connectionId": dbtest.T3Connection, "workspaceId": workspace}, &tk)
-
-	// Backlog task: no session yet.
-	var r agenttools.RefOut
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage task #%d: Fix login](http://phone.lan:7380/tasks/%d)", tk.ID, tk.ID)}, &r)
-	if r.Kind != "task" || r.Task == nil || r.Task.ID != tk.ID || r.Task.Prompt != "fix it" || r.Session != nil || !strings.Contains(r.Next, "Not launched") {
-		t.Fatalf("backlog ref %+v", r)
-	}
-
-	mustCall(t, cs, "start_task", map[string]any{"id": tk.ID}, &tk)
-	sessionID := *tk.ExternalSessionID
-	if err := e.fake.SetReply(sessionID, t3.Reply{Text: "Fixed the token refresh."}); err != nil {
-		t.Fatal(err)
-	}
-	_ = e.fake.SetStatus(sessionID, t3.StatusCompleted)
-	if err := e.engine.Observe.PollActive(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	// Task ref carries its session; session ref carries its task.
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("#%d", tk.ID)}, &r)
-	if r.Kind != "task" || r.Task == nil || r.SessionRef == nil || r.SessionRef.ExternalSessionID != sessionID || !strings.Contains(r.Next, "native harness") {
-		t.Fatalf("task ref %+v", r)
-	}
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("http://127.0.0.1:7380/connections/%d/sessions/%s", dbtest.T3Connection, sessionID)}, &r)
-	if r.Kind != "session" || r.SessionRef == nil || r.Task == nil || r.Task.ID != tk.ID {
-		t.Fatalf("session ref %+v", r)
-	}
-	if r.Task.FinalReply == nil || !strings.Contains(r.Task.FinalReply.Text, "token refresh") {
-		t.Fatalf("session final reply %+v", r.Task.FinalReply)
-	}
-	// A bare session id names no connection.
-	if msg := call(t, cs, "read_ref", map[string]any{"ref": sessionID}, nil); !strings.Contains(msg, "connectionId is required") {
-		t.Fatalf("bare session id %q", msg)
-	}
-
-	// External session: no task owns it, so it does not resolve.
-	ext := e.session(p, "Outside")
-	if msg := call(t, cs, "read_ref", map[string]any{"session": map[string]any{"connectionId": dbtest.T3Connection, "externalSessionId": ext}}, nil); !strings.Contains(msg, "not found") {
-		t.Fatalf("external ref %q", msg)
-	}
-
-	if msg := call(t, cs, "read_ref", map[string]any{"ref": "https://github.com/o/r/pull/3"}, nil); !strings.Contains(msg, "not a stage task, tree, schedule, note, project, journal entry or session reference") {
-		t.Fatalf("bad ref error %q", msg)
-	}
-	if msg := call(t, cs, "read_ref", map[string]any{"ref": "#99999"}, nil); !strings.Contains(msg, "task 99999 not found") {
-		t.Fatalf("missing task error %q", msg)
-	}
-	// Team-qualified links (#897): the personal team's qualifier reads the
-	// task it names; a malformed qualifier is refused, never reread by a
-	// harness.
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage task #%d](http://phone.lan/t/1/tasks/%d)", tk.ID, tk.ID)}, &r)
-	if r.Kind != "task" || r.Task == nil || r.Task.ID != tk.ID {
-		t.Fatalf("qualified ref %+v", r)
-	}
-	if msg := call(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("http://phone.lan/t/x/tasks/%d", tk.ID)}, nil); !strings.Contains(msg, "malformed team") {
-		t.Fatalf("malformed qualifier error %q", msg)
-	}
-
-	// Tree link: the tree, ready for the tree tools.
-	var tr client.TreeDetail
-	mustCall(t, cs, "tree_create", map[string]any{"title": "Ship", "tasks": []any{map[string]any{"id": tk.ID}}}, &tr)
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage tree #%d: Ship](http://phone.lan:7380/trees/%d)", tr.ID, tr.ID)}, &r)
-	if r.Kind != "tree" || r.Tree == nil || r.Tree.ID != tr.ID || len(r.Tree.Tasks) != 1 || r.Task != nil || r.Session != nil ||
-		!strings.Contains(r.Next, fmt.Sprintf("tree_add (treeId %d)", tr.ID)) {
-		t.Fatalf("tree ref %+v", r)
-	}
-	if msg := call(t, cs, "read_ref", map[string]any{"ref": "http://phone.lan:7380/trees/99999"}, nil); !strings.Contains(msg, "tree 99999 not found") {
-		t.Fatalf("missing tree error %q", msg)
-	}
-
-	// Schedule link: as schedule_show.
-	var sc db.Schedule
-	mustCall(t, cs, "schedule_create", map[string]any{"project": p.Title, "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "nightly", "prompt": "bump", "cron": "0 2 * * *", "tz": "UTC"}, &sc)
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage schedule #%d: nightly](http://phone.lan:7380/schedules/%d)", sc.ID, sc.ID)}, &r)
-	if r.Kind != "schedule" || r.Schedule == nil || r.Schedule.ID != sc.ID || r.Schedule.Prompt != "bump" || r.Task != nil {
-		t.Fatalf("schedule ref %+v", r)
-	}
-
-	// Project link: the project.
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("stage://projects/%d", p.ID)}, &r)
-	if r.Kind != "project" || r.Project == nil || r.Project.ID != p.ID || r.Project.Title != p.Title {
-		t.Fatalf("project ref %+v", r)
-	}
-
-	// Journal entry link: the full entry, checked against its owner.
-	var note db.JournalEntry
-	mustCall(t, cs, "journal_add", map[string]any{"taskId": tk.ID, "text": "Token refresh races logout.", "category": "finding", "requestId": "ref-note"}, &note)
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("http://phone.lan:7380/tasks/%d?entry=%d#journal-%d", tk.ID, note.ID, note.ID)}, &r)
-	if r.Kind != "journal" || r.Entry == nil || r.Entry.ID != note.ID || r.Entry.Text != "Token refresh races logout." || r.Task != nil {
-		t.Fatalf("journal ref %+v", r)
-	}
-	if msg := call(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("/trees/%d?entry=%d", tr.ID, note.ID)}, nil); !strings.Contains(msg, fmt.Sprintf("journal entry %d not found on tree %d", note.ID, tr.ID)) {
-		t.Fatalf("owner mismatch error %q", msg)
 	}
 }
 

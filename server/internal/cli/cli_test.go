@@ -19,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
@@ -405,15 +406,10 @@ func TestTreeFlags(t *testing.T) {
 	}
 }
 
-func TestContextAndProjectsCommands(t *testing.T) {
+func TestProjectsCommand(t *testing.T) {
 	h := newHarness(t)
 	h.project("/w/cli-s")
-	h.caller = agentctx.Caller{Cwd: "/w/cli-s/pkg"}
-	code, stdout, stderr := h.run("", "context", "--json")
-	if cx := decode[agenttools.ContextOut](t, stdout); code != 0 || cx.Project != nil || cx.ProjectSource != "" {
-		t.Fatalf("context: %d %s %s", code, stdout, stderr)
-	}
-	code, stdout, _ = h.run("", "projects", "ls")
+	code, stdout, _ := h.run("", "projects", "ls")
 	if code != 0 || !strings.Contains(stdout, "/w/cli-s") {
 		t.Fatalf("projects: %s", stdout)
 	}
@@ -494,7 +490,7 @@ func TestCLIOverUnixSocket(t *testing.T) {
 		t.Fatalf("task show over unix socket: %d %s %s", code, stdout, stderr)
 	}
 	code, stdout, _ = h.run("", "context", "--json")
-	if code != 0 || decode[agenttools.ContextOut](t, stdout).APIURL != h.url {
+	if code != 0 || decode[contextcap.ShowOut](t, stdout).APIURL != h.url {
 		t.Fatalf("context apiUrl: %s", stdout)
 	}
 }

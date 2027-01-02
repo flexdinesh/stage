@@ -920,7 +920,7 @@ backlog, which observations do not move.
 on claimed tasks. Harness chat can also be recorded. Never request or share passwords,
 tokens or other private values through prompts, questions, chat, journals,
 task notes or command arguments. For a current Stage launch, check
-`get_context` or `stage context`. When `secretRequestsAvailable` is true,
+`context_show` or `stage context`. When `secretRequestsAvailable` is true,
 [propose one-time use](reference/secret.md#operations) with public metadata.
 The owner supplies input and approves the exact command in Stage. This
 requires a trusted host and enabled consumer. Claims alone are ineligible.

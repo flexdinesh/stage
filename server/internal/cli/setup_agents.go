@@ -13,6 +13,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentskill"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 )
 
@@ -243,11 +245,11 @@ func setupCheck(ctx context.Context, env Env, url, credentialFile string, agents
 	return r
 }
 
-func setupCaller(ctx context.Context, env Env, url, file string, shared bool) (agenttools.ContextOut, error) {
+func setupCaller(ctx context.Context, env Env, url, file string, shared bool) (contextcap.ShowOut, error) {
 	if shared || file != "" {
 		target, credentialFile, err := mcpAgentTarget(ctx, env, url, file, false)
 		if err != nil {
-			return agenttools.ContextOut{}, err
+			return contextcap.ShowOut{}, err
 		}
 		if target != "" {
 			url = target
@@ -262,7 +264,7 @@ func setupCaller(ctx context.Context, env Env, url, file string, shared bool) (a
 			}
 		}
 	}
-	return (&cmd{env: env, url: url}).ops().Context(ctx, agenttools.CallerArgs{})
+	return contextcap.Show(ctx, &(&cmd{env: env, url: url}).ops().API, capability.CallerArgs{})
 }
 
 func shellArg(s string) string {

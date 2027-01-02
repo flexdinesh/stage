@@ -181,4 +181,4 @@ A `reason` holds 16 KiB. Members launch at most 4 at once per connection. `TreeD
 - **Task**: a member is an ordinary task. `create_task` takes `treeId` and `needs`, and a [launch or claim brief](../api/agent-run.md) carries each need's accepted result.
 - **Journal**: `treeId` names the tree's journal.
 - **Machine, harness**: ids for `tree_target` come from `machine_list`, `harness_list` and `harness_models`.
-- **Context**: `read_ref` and `stage show` open a `/trees/:id` link.
+- **Context**: `context_read` and `stage show` open a `/trees/:id` link.

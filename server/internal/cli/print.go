@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/capabilities/journal"
 	notes "github.com/flexdinesh/stage/server/internal/capabilities/note"
 	"github.com/flexdinesh/stage/server/internal/capabilities/schedule"
@@ -15,52 +16,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
-
-func printContext(w io.Writer, c agenttools.ContextOut) {
-	session := ""
-	if c.Session != nil {
-		session = fmt.Sprintf("%s (connection %d)", c.Session.ExternalSessionID, c.Session.ConnectionID)
-		if c.SessionSource != "" {
-			session += ", from " + c.SessionSource
-		}
-	} else if c.CallerWarning != "" {
-		session = "- (" + c.CallerWarning + ")"
-	}
-	fmt.Fprintf(w, "session  %s\ncwd      %s\napi      %s\n", dash(session), dash(c.Cwd), c.APIURL)
-	if c.Project != nil {
-		fmt.Fprintf(w, "project  %d %s (from %s)\n", c.Project.ID, c.Project.Title, c.ProjectSource)
-	} else {
-		fmt.Fprintf(w, "project  - (%s)\n", c.ProjectError)
-	}
-	if c.BindingID != nil {
-		fmt.Fprintf(w, "binding  %d\n", *c.BindingID)
-	}
-	if c.WorkspaceID != "" {
-		fmt.Fprintf(w, "workspace %s\n", c.WorkspaceID)
-	}
-	if c.TreeID != nil {
-		fmt.Fprintf(w, "tree     %d %s\n", *c.TreeID, orDash(c.TreeTitle))
-	}
-	if c.CallerTaskID != nil {
-		fmt.Fprintf(w, "task     %d\n", *c.CallerTaskID)
-	}
-	if c.LaunchAttempt > 0 {
-		fmt.Fprintf(w, "attempt  %d, secret requests available: %t\n", c.LaunchAttempt, c.SecretRequestsAvailable)
-		if c.SecretRequestsReason != "" {
-			fmt.Fprintln(w, c.SecretRequestsReason)
-		}
-	}
-	if c.Machines != "" {
-		fmt.Fprintf(w, "machines %s\n", c.Machines)
-	}
-}
-
-func dash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
-}
 
 func printTaskRows(w io.Writer, res agenttools.TasksOut) {
 	table(w, "ID\tSTATE\tPROJECT\tTITLE\tWAITS ON", func(tw io.Writer) {
@@ -181,7 +136,7 @@ func printSessionDetail(w io.Writer, d client.SessionContext) {
 // printRef prints what a reference names: a task (with its session id), a
 // tree, a schedule, a project, a journal entry, or a session (with its task),
 // then how to read the full conversation.
-func printRef(w io.Writer, r agenttools.RefOut) {
+func printRef(w io.Writer, r contextcap.ReadOut) {
 	switch {
 	case r.Tree != nil:
 		tree.Print(w, *r.Tree)
@@ -193,7 +148,6 @@ func printRef(w io.Writer, r agenttools.RefOut) {
 		fmt.Fprintf(w, "project %d  %s\n", r.Project.ID, r.Project.Title)
 	case r.Entry != nil:
 		journal.Print(w, *r.Entry)
-		fmt.Fprintf(w, "\n%s\n", strings.TrimRight(r.Entry.Text, "\n"))
 	case r.Kind == "session" && r.Session != nil:
 		printSessionDetail(w, *r.Session)
 	case r.Task != nil:

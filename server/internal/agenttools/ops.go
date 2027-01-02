@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -17,15 +16,12 @@ import (
 	"github.com/flexdinesh/stage/server/internal/capability/runconfig"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
-	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
 // Ops runs the agent operations that have not moved to a capability yet
 // (ADR 0049).
 type Ops struct {
 	capability.API
-	// CLI is the installed CLI's name the guidance names (default "stage").
-	CLI string
 	// Profile selects the tools NewServer lists ("" is full, ADR 0028).
 	Profile Profile
 }
@@ -48,82 +44,6 @@ func (o *Ops) caller(ctx context.Context, a CallerArgs) (agentctx.Caller, error)
 // IDArgs names one task.
 type IDArgs struct {
 	ID int64 `json:"id" jsonschema:"task id"`
-}
-
-// ---- context ----
-
-// ContextOut is get_context.
-type ContextOut struct {
-	Session       *contract.SessionRef `json:"session"`
-	Cwd           string               `json:"cwd"`
-	Project       *contract.Project    `json:"project"`
-	ProjectSource string               `json:"projectSource"` // session | "" (unresolved)
-	ProjectError  string               `json:"projectError,omitempty"`
-	// CallerTaskID: the stage task that owns the caller's session.
-	CallerTaskID            *int64  `json:"callerTaskId"`
-	LaunchAttempt           int     `json:"launchAttempt,omitempty"`
-	SecretRequestsAvailable bool    `json:"secretRequestsAvailable"`
-	SecretRequestsReason    string  `json:"secretRequestsReason,omitempty"`
-	BindingID               *int64  `json:"bindingId"`
-	WorkspaceID             string  `json:"workspaceId,omitempty"`
-	TreeID                  *int64  `json:"treeId"`
-	TreeTitle               *string `json:"treeTitle"`
-	APIURL                  string  `json:"apiUrl"`
-	// SessionSource: where session came from (request, argument,
-	// STAGE_CALLER_SESSION or a harness variable such as T3CODE_THREAD_ID).
-	SessionSource string `json:"sessionSource,omitempty"`
-	// CallerWarning: why a harness session variable named no caller.
-	CallerWarning string `json:"callerWarning,omitempty"`
-	// Machines says that more than one machine can run Project, and how to
-	// see what each can take ("": at most one can).
-	Machines string `json:"machines,omitempty"`
-}
-
-// Context resolves the caller's session, directory and project.
-func (o *Ops) Context(ctx context.Context, a CallerArgs) (ContextOut, error) {
-	c, h, err := o.ResolveCaller(ctx, a)
-	if err != nil {
-		return ContextOut{}, err
-	}
-	out := ContextOut{Session: c.Session, Cwd: c.Cwd, APIURL: o.Client.BaseURL, SessionSource: c.Source}
-	if c.Session == nil {
-		out.CallerWarning = h.Warning
-		out.ProjectError = "No caller session. Pass callerSession or specify a project on creation."
-		return out, nil
-	}
-	d, err := o.Client.SessionContext(ctx, *c.Session)
-	if err != nil {
-		if client.IsStatus(err, 404) || client.IsStatus(err, 409) || client.IsStatus(err, 502) || client.IsStatus(err, 503) {
-			out.ProjectError = err.Error() + ". Pass a project explicitly for backlog or choose an exact launch destination."
-			return out, nil
-		}
-		return out, err
-	}
-	out.Project = d.Project
-	if d.Project != nil {
-		out.ProjectSource = "session"
-		// An older server has no capacity: the line is left out.
-		if c, err := o.Client.Capacity(ctx, d.Project.ID); err == nil {
-			out.Machines = c.Discovery(o.cli())
-		}
-	} else {
-		out.ProjectError = "No Stage project is recorded for this session. Choose a project explicitly for backlog."
-	}
-	if d.Task != nil {
-		out.CallerTaskID = &d.Task.ID
-		out.LaunchAttempt = d.Task.LaunchAttempt
-		if out.LaunchAttempt > 0 {
-			out.SecretRequestsAvailable, out.SecretRequestsReason = o.Client.SecretSupport(ctx, d.Task.ID, out.LaunchAttempt, c.Session)
-		}
-		out.BindingID = d.Task.BindingID
-		out.WorkspaceID = d.Task.WorkspaceID
-		if w := d.Task.Workspace; w != nil && w.Source == "pinned" && w.BindingID > 0 {
-			out.BindingID = &w.BindingID
-		}
-		out.TreeID = d.Task.TreeID
-		out.TreeTitle = d.Task.TreeTitle
-	}
-	return out, nil
 }
 
 func strPtr(s string) *string {
@@ -513,110 +433,4 @@ func (o *Ops) ResumeTask(ctx context.Context, a IDArgs) (client.Task, error) {
 
 func (o *Ops) DuplicateTask(ctx context.Context, a IDArgs) (client.Task, error) {
 	return o.Client.DuplicateTask(ctx, a.ID)
-}
-
-// ---- sessions ----
-
-// RefArgs accepts one pasted reference or a connection-scoped session.
-type RefArgs struct {
-	Session *contract.SessionRef `json:"session,omitempty" jsonschema:"explicit scoped session instead of ref"`
-	Ref     string               `json:"ref,omitempty" jsonschema:"what the user pasted: a stage task, tree, schedule, note, project, journal entry or session link (any host; markdown link ok), a harness session link, #<task id> or a session id with connectionId in session"`
-}
-
-// RefOut is read_ref: the task, tree, schedule, note, project, journal entry and/or
-// session a reference names. A task reference includes its session (once
-// launched); a session reference includes the task that owns it (if any); a
-// tree, schedule, note, project or journal reference carries only what it names.
-type RefOut struct {
-	SessionRef   *contract.SessionRef   `json:"sessionRef,omitempty"`
-	Links        execution.Links        `json:"links"`
-	SessionTitle string                 `json:"sessionTitle,omitempty"`
-	Kind         string                 `json:"kind"` // task | tree | schedule | note | project | journal | session
-	Task         *client.TaskDetail     `json:"task"`
-	Attempt      *int                   `json:"attempt,omitempty"`
-	Tree         *client.TreeDetail     `json:"tree,omitempty"`
-	Schedule     *client.ScheduleDetail `json:"schedule,omitempty"`
-	Note         *contract.Note         `json:"note,omitempty"`
-	Project      *contract.Project      `json:"project,omitempty"`
-	Entry        *contract.JournalEntry `json:"entry,omitempty"`
-	Session      *client.SessionContext `json:"session"`
-	// Next: how to read the full conversation.
-	Next string `json:"next,omitempty"`
-}
-
-// ReadRef resolves a pasted reference and reads what it names.
-func (o *Ops) ReadRef(ctx context.Context, a RefArgs) (RefOut, error) {
-	if a.Session != nil {
-		if a.Ref != "" || a.Session.ConnectionID <= 0 || strings.TrimSpace(a.Session.ExternalSessionID) == "" {
-			return RefOut{}, errors.New("pass a reference or a session with connectionId and externalSessionId")
-		}
-		a.Ref = fmt.Sprintf("/connections/%d/sessions/%s", a.Session.ConnectionID, url.PathEscape(a.Session.ExternalSessionID))
-	}
-	r, err := o.Client.ResolveRef(ctx, a.Ref)
-	if err != nil {
-		return RefOut{}, err
-	}
-	out := RefOut{Kind: r.Kind, SessionRef: r.Session, SessionTitle: r.SessionTitle, Links: r.Links, Attempt: r.Attempt}
-	switch {
-	case r.EntryID != nil:
-		e, err := o.Client.GetJournalEntry(ctx, *r.EntryID)
-		if err != nil {
-			return out, err
-		}
-		out.Entry = &e
-		return out, nil
-	case r.ScheduleID != nil:
-		sc, err := o.Client.Schedule(ctx, *r.ScheduleID)
-		if err != nil {
-			return out, err
-		}
-		out.Schedule = &sc
-		return out, nil
-	case r.NoteID != nil:
-		n, err := o.Client.Note(ctx, *r.NoteID)
-		if err != nil {
-			return out, err
-		}
-		out.Note = &n
-		return out, nil
-	case r.ProjectID != nil:
-		p, err := o.Client.Project(ctx, *r.ProjectID)
-		if err != nil {
-			return out, err
-		}
-		out.Project = &p
-		return out, nil
-	}
-	if r.TreeID != nil {
-		t, err := o.Client.Tree(ctx, *r.TreeID)
-		if err != nil {
-			return out, err
-		}
-		out.Tree = &t
-		out.Next = fmt.Sprintf("Edit tree %d with create_task or tree_add (treeId %d), tree_edit or tree_start (id %d), set_needs or tree_remove.", t.ID, t.ID, t.ID)
-		return out, nil
-	}
-	if r.TaskID != nil {
-		t, err := o.Client.Task(ctx, *r.TaskID)
-		if err != nil {
-			return out, err
-		}
-		out.Task = &t
-		if r.Attempt == nil {
-			out.Links = t.Links
-		}
-	}
-	if r.Session == nil {
-		out.Next = "Not launched yet: no session or conversation."
-		return out, nil
-	}
-	if out.Task == nil {
-		d, err := o.Client.SessionContext(ctx, *r.Session)
-		if err != nil {
-			return out, err
-		}
-		out.Session = &d
-	}
-	out.Next = "Open the session in its native harness."
-	return out, nil
 }
