@@ -33,6 +33,8 @@ type API struct {
 	LocalFiles bool
 	// PollEvery is a task wait's poll interval (default 3s).
 	PollEvery time.Duration
+	// CLI is the installed CLI's name that guidance names ("" is stage).
+	CLI string
 
 	harnessMu     sync.Mutex
 	harnessCaller *HarnessCaller

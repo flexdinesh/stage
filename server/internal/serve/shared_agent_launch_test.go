@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
-	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/claudecode"
 	"github.com/flexdinesh/stage/server/internal/claudecode/claudetest"
 	"github.com/flexdinesh/stage/server/internal/claudecodesetup"
@@ -253,7 +253,7 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 			t.Fatalf("stage %v: %v, stdout %s", args, err, &stdout)
 		}
 	}
-	checkContext := func(where, source string, out agenttools.ContextOut) {
+	checkContext := func(where, source string, out contextcap.ShowOut) {
 		t.Helper()
 		if out.Session == nil || *out.Session != ref || out.CallerTaskID == nil || *out.CallerTaskID != task.ID ||
 			out.Project == nil || out.Project.ID != task.ProjectID || out.SessionSource != source || out.APIURL != agent.BaseURL {
@@ -274,13 +274,13 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 	// The bare socket acts for its machine (#902), which may not manage the
 	// machine's harnesses, so the harness session variable alone names no
 	// caller: no session, no error. The explicit caller variable does.
-	var unnamed agenttools.ContextOut
+	var unnamed contextcap.ShowOut
 	runCLI(&unnamed, "context", "--json")
 	if unnamed.Session != nil || unnamed.CallerTaskID != nil || unnamed.ProjectError == "" {
 		t.Fatalf("bare socket derived a caller from %s: %+v", callerEnv, unnamed)
 	}
 	t.Setenv(agentctx.CallerEnv, fmt.Sprintf("%d:%s", ref.ConnectionID, ref.ExternalSessionID))
-	var selected agenttools.ContextOut
+	var selected contextcap.ShowOut
 	runCLI(&selected, "context", "--json")
 	checkContext("CLI", agentctx.SourceEnv, selected)
 	const cliText = "Report from the launch CLI"
@@ -304,13 +304,13 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 		t.Fatalf("connect stdio MCP: %v", err)
 	}
 	defer stdio.Close()
-	var stdioUnnamed agenttools.ContextOut
-	launchMCPCall(t, stdio, "get_context", nil, &stdioUnnamed)
+	var stdioUnnamed contextcap.ShowOut
+	launchMCPCall(t, stdio, "context_show", nil, &stdioUnnamed)
 	if stdioUnnamed.Session != nil {
 		t.Fatalf("stdio MCP on the bare socket derived a caller from %s: %+v", callerEnv, stdioUnnamed)
 	}
-	var fromStdio agenttools.ContextOut
-	launchMCPCall(t, stdio, "get_context", map[string]any{"callerSession": ref}, &fromStdio)
+	var fromStdio contextcap.ShowOut
+	launchMCPCall(t, stdio, "context_show", map[string]any{"callerSession": ref}, &fromStdio)
 	checkContext("stdio MCP", agentctx.SourceArgument, fromStdio)
 	const stdioText = "Report from stdio MCP"
 	var stdioNote db.JournalEntry

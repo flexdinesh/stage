@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
-	"github.com/flexdinesh/stage/server/internal/agenttools"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -145,8 +145,8 @@ func TestSecretConsumer(t *testing.T) {
 			t.Fatalf("invalid MCP %s receipt", name)
 		}
 	}
-	var cx agenttools.ContextOut
-	call("get_context", map[string]any{"callerSession": session}, &cx)
+	var cx contextcap.ShowOut
+	call("context_show", map[string]any{"callerSession": session}, &cx)
 	if !cx.SecretRequestsAvailable || cx.LaunchAttempt != task.LaunchAttempt {
 		t.Fatalf("consumer unavailable for project %d, attempt %d", task.ProjectID, task.LaunchAttempt)
 	}
@@ -321,7 +321,7 @@ func TestSecretConsumer(t *testing.T) {
 	if err := os.WriteFile(cmd.Executable, program, 0700); err != nil {
 		t.Fatal(err)
 	}
-	call("get_context", map[string]any{"callerSession": session}, &cx)
+	call("context_show", map[string]any{"callerSession": session}, &cx)
 	if cx.SecretRequestsAvailable || cx.SecretRequestsReason == "" {
 		t.Fatal("replacement still enabled")
 	}

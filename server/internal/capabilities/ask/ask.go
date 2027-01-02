@@ -21,7 +21,7 @@ var Capability = capability.Capability{
 		{
 			Verb: "user", Effect: capability.Write, Runner: true,
 			Route: "POST /api/tasks/{id}/report", Handler: capability.Handle(User),
-			Description: "Ask the user one question about a task you claimed, with optional suggested answers. The task needs input and the user is notified; your claim stays open. Returns question: wait for its answer with ask_wait {questionId}. One question at a time. From the session Stage launched for the task, ask through your harness instead: Stage shows that request. Stage records questions and answers: never ask for secrets (get_context says whether secret_request works). Not for progress (journal_add) or steps the user does later (note_create).",
+			Description: "Ask the user one question about a task you claimed, with optional suggested answers. The task needs input and the user is notified; your claim stays open. Returns question: wait for its answer with ask_wait {questionId}. One question at a time. From the session Stage launched for the task, ask through your harness instead: Stage shows that request. Stage records questions and answers: never ask for secrets (context_show says whether secret_request works). Not for progress (journal_add) or steps the user does later (note_create).",
 		},
 		{
 			Verb: "wait", Effect: capability.Read, Runner: true,

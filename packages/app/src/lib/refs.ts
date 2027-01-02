@@ -1,6 +1,6 @@
 /**
  * Stage links: copyable task, tree, schedule, note, project and journal-entry references and recognition of those and
- * historical session links. Agents resolve the same links with `read_ref` (server/internal/refs); the host is ignored
+ * historical session links. Agents resolve the same links with `context_read` (server/internal/refs); the host is ignored
  * there and here, because one stage is reached at several addresses (loopback, tailnet, phone). The desktop's deep
  * links (`stage://tasks/12`, one scheme per installation identity) read the same.
  *

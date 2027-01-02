@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `report_task`, `set_work_details`, `release_task`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `context_show`, `list_ready`, `claim_next`, `get_task`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `report_task`, `set_work_details`, `release_task`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
 
 ### Caller identity
 
@@ -101,7 +101,7 @@ A note is markdown for you, with an optional project and task. Agents write one 
 | Tick boxes by number | `note_tick` |
 | Put away, restore or remove | `note_archive`, `note_delete` |
 
-The former names, such as `create_note`, `list_trees`, `run_schedule` and `list_projects`, still work for one minor release. `stage tools` lists only the new ones.
+The former names, such as `get_context`, `create_note`, `list_trees`, `run_schedule` and `list_projects`, still work for one minor release. `stage tools` lists only the new ones.
 
 Open boxes on a task’s note show on the task and the Dashboard. They never stop the task from completing.
 
@@ -113,7 +113,7 @@ From a task Stage started, `exec_run` asks you to [run one command](/docs/guides
 
 | Action | Tools |
 |---|---|
-| Resolve the caller, preferences or a link | `get_context`, `harness_preferences`, `read_ref` |
+| Resolve the caller, preferences or a link | `context_show`, `harness_preferences`, `context_read` |
 | Find projects and their history | `project_list`, `project_show`, `project_events` |
 | Create or edit | `project_create`, `project_edit` |
 | Inspect project groups | `project_group_list`, `project_group_show` |

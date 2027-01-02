@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flexdinesh/stage/server/internal/agenttools"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/capabilities/note"
 	"github.com/flexdinesh/stage/server/internal/capability/captest"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -75,10 +75,10 @@ func TestNoteContract(t *testing.T) {
 			t.Errorf("note_list by %s: %+v", label, list)
 		}
 	}
-	var ref agenttools.RefOut
-	must(tool("read_ref", map[string]any{"ref": fmt.Sprintf("stage://notes/%d", n.ID)}, &ref))
+	var ref contextcap.ReadOut
+	must(tool("context_read", map[string]any{"ref": fmt.Sprintf("stage://notes/%d", n.ID)}, &ref))
 	if ref.Kind != "note" || ref.Note == nil || ref.Note.Body != n.Body {
-		t.Fatalf("read_ref %+v", ref)
+		t.Fatalf("context_read %+v", ref)
 	}
 	must(tool("note_archive", map[string]any{"id": n.ID}, &n))
 	if n.ArchivedAt == nil {

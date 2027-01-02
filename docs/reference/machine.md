@@ -168,6 +168,6 @@ Load and presence are what the server last heard. A full machine still takes any
 - **Task and schedule**: a capacity `workspaces` entry with its `connectionId` is a destination. `autoMachine` leaves the choice to Stage.
 - **Tree**: `tree_target` moves a tree's unstarted tasks to a machine.
 - **Harness**: `harness list` and `harness status` take a machine's id.
-- **Context**: `get_context` names the other machines that can run your project.
+- **Context**: `context_show` names the other machines that can run your project.
 
 An agent can use machines alone: no other capability is needed.

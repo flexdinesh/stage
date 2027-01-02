@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/claudecode"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/codex"
@@ -85,7 +86,7 @@ func TestHarnessEnvPrecedence(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			o := &agenttools.Ops{Client: c, HarnessEnv: func(k string) string { return tc.env[k] }}
-			out, err := o.Context(context.Background(), agenttools.CallerArgs{})
+			out, err := contextcap.Show(context.Background(), &o.API, agenttools.CallerArgs{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -124,7 +125,7 @@ func TestHarnessEnvPrecedenceOwnsAndYieldsAll(t *testing.T) {
 	for mode, warning := range map[string]string{"x": "several harness session variables are set (A_ID, B_ID); pass the caller explicitly", "y": ""} {
 		env := map[string]string{"A_ID": "a", "B_ID": "b", "MODE": mode}
 		o := &agenttools.Ops{Client: client.New(srv.URL), HarnessEnv: func(k string) string { return env[k] }}
-		out, err := o.Context(context.Background(), agenttools.CallerArgs{})
+		out, err := contextcap.Show(context.Background(), &o.API, agenttools.CallerArgs{})
 		if err != nil {
 			t.Fatal(err)
 		}

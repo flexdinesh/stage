@@ -25,7 +25,8 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, review policy, discarding a run |
 | [notify.md](reference/notify.md) | What an agent tells the user without waiting, with the CLI and MCP tools |
 | [ask.md](reference/ask.md) | Questions an agent asks the user, their answers and `agentInbox`, with the CLI and MCP tools |
-| [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles, `GET /api/refs/resolve` |
+| [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles |
+| [context.md](reference/context.md) | The caller's session, project and task, `GET /api/refs/resolve`, with their CLI and MCP tools |
 | [schedule.md](reference/schedule.md) | Schedule routes, preview, fire rules, with the CLI and MCP tools |
 | [note.md](reference/note.md) | `/api/notes`, with its CLI and MCP tools |
 | [stats.md](api/stats.md) | `/api/stats`: work done in a date range, by project, model, machine and harness, and its pull requests |
@@ -126,7 +127,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | API v7 changes | [changes-v8.md](api/changes-v8.md#api-v7-changes) |  |
 | API v6 changes | [changes-v8.md](api/changes-v8.md#api-v6-changes) |  |
 | API v3 retirement | [changes-v8.md](api/changes-v8.md#api-v3-retirement) |  |
-| References | [agent-interface.md](api/agent-interface.md#references) |  |
+| References | [context.md](reference/context.md#references) |  |
 | Stage links | [desktop.md](api/desktop.md#stage-links) | [Open in the desktop app](api/desktop.md#open-in-the-desktop-app) |
 | Notes | [note.md](reference/note.md) |  |
 | Snippets | [snippet.md](reference/snippet.md) | [Task and schedule workspace selection](reference/project.md#task-and-schedule-workspace-selection) |

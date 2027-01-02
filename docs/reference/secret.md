@@ -6,7 +6,7 @@ A program uses a private value that the owner gives, and the agent never sees it
 
 ## When to use it
 
-- A program the task needs takes a password, token or other private value on its standard input, and `get_context` (`stage context`) reports `secretRequestsAvailable` for your launch.
+- A program the task needs takes a password, token or other private value on its standard input, and `context_show` (`stage context`) reports `secretRequestsAvailable` for your launch.
 
 Not for:
 
@@ -46,7 +46,7 @@ stage secret run --ref REF --dir DIR -- EXECUTABLE [ARG...]
 stage secret status --ref REF [--wait-seconds 0..25]
 ```
 
-- **Launch.** The task and attempt are the `callerTaskId` and `launchAttempt` that `get_context` reports for the caller session. Name them with `taskId` and `attempt` (`--task ID --attempt N`): the server checks them the same way. Without a current launch nothing is sent and the call fails with `session_unavailable`.
+- **Launch.** The task and attempt are the `callerTaskId` and `launchAttempt` that `context_show` reports for the caller session. Name them with `taskId` and `attempt` (`--task ID --attempt N`): the server checks them the same way. Without a current launch nothing is sent and the call fails with `session_unavailable`.
 - **With the command**, one approval supplies the value and runs it. **Without it** the owner supplies the value first: wait for `ready`, then propose the command with `secret_run` for a second approval. Leave out `--dir` too.
 - Everything after `--` is passed on literally, empty strings and flags included. It must equal the command the operator enabled.
 - Make a fresh lowercase UUID for each request and keep it: an identical retry returns the same request.
@@ -78,7 +78,7 @@ Agent routes need one `Stage-Caller-Session: connectionId:externalSessionId` hea
 
 A status wait (0 to 25 seconds, default 0) returns on a change, and at once for `ready` and final states.
 
-`GET .../secret-requests/support` → `{"available": true, "code": ""}`. It backs `secretRequestsAvailable` in `get_context`, and `secretRequestsReason` when it is false. Codes: `secret_unavailable` (no trusted target for this run) and `secret_session_unavailable` (the harness or session could not confirm support). It grants nothing: each call is checked again.
+`GET .../secret-requests/support` → `{"available": true, "code": ""}`. It backs `secretRequestsAvailable` in `context_show`, and `secretRequestsReason` when it is false. Codes: `secret_unavailable` (no trusted target for this run) and `secret_session_unavailable` (the harness or session could not confirm support). It grants nothing: each call is checked again.
 
 ## States
 
@@ -115,6 +115,6 @@ The CLI and MCP return only these codes, never what the server or network said.
 
 ## Composes with
 
-- **Context**: `get_context` says whether it is available.
+- **Context**: `context_show` says whether it is available.
 - **Exec**: a command that asks for a password at a prompt.
 - The **Vault** in Settings holds values the owner saved. Only the owner chooses one, in the [review](../api/secret-requests.md#saved-input).

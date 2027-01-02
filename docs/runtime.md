@@ -514,7 +514,7 @@ STAGE_SECRET_CONSUMER={"projectId":7,"command":{"executable":"/opt/consume","arg
    writes a short reason to the startup log. Start a Stage task in that
    project on the main machine. The [connected adapter](harnesses.md#trusted-host-proposals)
    must confirm an active top-level session. Check `stage context --json` or
-   `get_context` from its session. If support is false, check the reason,
+   `context_show` from its session. If support is false, check the reason,
    account, project, listeners, permissions and installed binary. Give the
    agent only the public command from the policy.
 4. Follow the [CLI or MCP example](reference/secret.md#operations).

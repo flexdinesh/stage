@@ -165,4 +165,4 @@ A schedule is active or `paused`, by hand or as a draft with nowhere to launch. 
 - **Project, harness**: `connectionId` and `workspaceId` come from `project_list`, the model and options from `harness_models`.
 - **Journal**: `notes` is the first note of each spawned task.
 - **Notify**: fires and skips notify as in [Schedule rules](#schedule-rules).
-- **Context**: `read_ref` and `stage show` open a `/schedules/:id` link.
+- **Context**: `context_read` and `stage show` open a `/schedules/:id` link.

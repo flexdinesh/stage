@@ -32,7 +32,7 @@ var Capability = capability.Capability{
 		{
 			Verb: "request", Effect: capability.Write, Runner: true,
 			Route: "POST " + route, Formerly: []string{"request_secret"}, Check: check[RequestArgs], Handler: handle(Request),
-			Description: "Ask the owner in Stage for one-time input on this launch, only when get_context reports secretRequestsAvailable. Public metadata only, never a secret. Include the exact enabled command (absolute executable, ordered args, absolute dir) for a single review or omit it for supply only. Retry unchanged with the same requestId. Not for a command that needs root or asks for a password: exec_run.",
+			Description: "Ask the owner in Stage for one-time input on this launch, only when context_show reports secretRequestsAvailable. Public metadata only, never a secret. Include the exact enabled command (absolute executable, ordered args, absolute dir) for a single review or omit it for supply only. Retry unchanged with the same requestId. Not for a command that needs root or asks for a password: exec_run.",
 		},
 		{
 			Verb: "run", Effect: capability.Write, Runner: true,
@@ -92,8 +92,8 @@ func check[In any](data stdjson.RawMessage) error {
 // Scope names the launch a request belongs to. The server checks that it is
 // the caller's.
 type Scope struct {
-	TaskID        *int64               `json:"taskId,omitempty" jsonschema:"callerTaskId from get_context; omitted = your session's task"`
-	Attempt       *int                 `json:"attempt,omitempty" jsonschema:"launchAttempt from get_context; omitted = the current one"`
+	TaskID        *int64               `json:"taskId,omitempty" jsonschema:"callerTaskId from context_show; omitted = your session's task"`
+	Attempt       *int                 `json:"attempt,omitempty" jsonschema:"launchAttempt from context_show; omitted = the current one"`
 	CallerSession *contract.SessionRef `json:"callerSession,omitempty"`
 }
 
@@ -115,7 +115,7 @@ func (a Scope) resolve(ctx context.Context, api *capability.API) (launch, error)
 	if a.TaskID == nil || a.Attempt == nil {
 		cx, err := api.Client.SessionContext(ctx, *c.Session)
 		if err != nil || cx.Task == nil || cx.Task.LaunchAttempt < 1 || a.TaskID != nil && *a.TaskID != cx.Task.ID {
-			return launch{}, errors.New("session_unavailable: no current launch attempt for this session, see get_context")
+			return launch{}, errors.New("session_unavailable: no current launch attempt for this session, see context_show")
 		}
 		l.task, l.attempt = cx.Task.ID, cx.Task.LaunchAttempt
 	}

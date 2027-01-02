@@ -45,7 +45,7 @@ export interface Links {
   /**
    * The copyable Stage link for an app path (`/tasks/12`, `/sessions/<id>`):
    * the page's own address in a browser, the public URL or a `stage://` deep
-   * link on desktop. Agents (`stage show`, MCP `read_ref`) parse every form.
+   * link on desktop. Agents (`stage show`, MCP `context_read`) parse every form.
    */
   stageLink(path: string): string;
   /** Opens an external web page outside the app. */
