@@ -204,6 +204,8 @@ func mustCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 	}
 }
 
+// No tool is registered twice or after its removal. That each declared one is
+// there is api's TestDeclaredOperations.
 func TestToolList(t *testing.T) {
 	cs := connect(t, &capability.API{Client: client.New("http://127.0.0.1:1")})
 	res, err := cs.ListTools(context.Background(), nil)
@@ -214,27 +216,9 @@ func TestToolList(t *testing.T) {
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
 	}
-	want := []string{
-		"project_list", "harness_models", "task_list", "task_show", "task_create", "task_edit",
-		"task_delete", "task_archive", "task_start", "task_stop", "task_pause", "task_resume", "task_duplicate",
-		"task_wait", "task_needs",
-		"harness_action_list", "harness_action_run",
-		"project_show", "project_group_list", "project_group_show", "harness_connections",
-		"machine_list", "machine_show", "harness_list", "harness_status", "harness_preferences",
-		"project_create", "project_edit", "project_events", "project_membership_preview", "project_membership_set",
-		"task_attachment_delete",
-		"task_reopen", "task_requests", "task_activity", "task_queue",
-		"project_workspace_sources", "project_workspace_add",
-	}
-	// Every expected tool is registered once; other tools may join.
 	slices.Sort(names)
 	if len(slices.Compact(slices.Clone(names))) != len(names) {
 		t.Fatalf("duplicate tools %v", names)
-	}
-	for _, name := range want {
-		if !slices.Contains(names, name) {
-			t.Fatalf("tools %v, missing %s", names, name)
-		}
 	}
 	// Tree steering is gone (ADR 0018); agents finish work with
 	// task_report (ADR 0016), only read sessions (ADR 0021) and adoption

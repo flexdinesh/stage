@@ -58,6 +58,10 @@ func TestAskContract(t *testing.T) {
 	if code, out, stderr := e.Stage("", "", asAgent("ask", "wait", fmt.Sprint(first))...); code != 0 || strings.TrimSpace(out) != "eu" {
 		t.Errorf("wait: %d %q %s", code, out, stderr)
 	}
+	// stage task ask is the same question: asked again, it replays.
+	if code, out, stderr := e.Stage("", "", asAgent("task", "ask", fmt.Sprint(task.ID), "--question", "Which region?", "--option", "eu", "--option", "us", "--wait")...); code != 0 || strings.TrimSpace(out) != "eu" {
+		t.Errorf("task ask --wait: %d %q %s", code, out, stderr)
+	}
 
 	// MCP, as the same session.
 	asked = captest.Tool[client.TaskReport](e, "ask_user", map[string]any{"question": "Ship today?", "requestId": "q-2", "callerSession": caller})
@@ -82,6 +86,7 @@ func TestAskContract(t *testing.T) {
 		{Args: []string{"ask", "wait", withdrawn, "--task", fmt.Sprint(task.ID)}, Code: 1, Want: "was not answered"},
 		{Args: []string{"ask", "user", "--question", "Who am I?"}, Code: 1, Want: "pass the task id"},
 		{Args: []string{"ask", "user"}, Code: 2, Want: "--question is required"},
+		{Args: []string{"task", "ask", fmt.Sprint(task.ID)}, Code: 2, Want: "--question is required"},
 		{Args: []string{"ask"}, Code: 2, Want: "want user or wait"},
 		{Args: []string{"ask", "--help"}, Want: "stage ask wait QUESTION_ID"},
 	})
