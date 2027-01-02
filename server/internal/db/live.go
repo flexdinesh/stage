@@ -106,10 +106,15 @@ func (c *liveChecker) registration(ctx context.Context, installation principal.I
 	if err != nil {
 		return nil, err
 	}
-	r := &principal.Registration{Installation: installation, Team: principal.TeamID(g.TeamID), Machine: principal.MachineID(g.MachineID),
+	r := policyRegistration(installation, g)
+	c.regs[connection] = &r
+	return &r, nil
+}
+
+// policyRegistration is g as a policy fact.
+func policyRegistration(installation principal.InstallationID, g store.Registration) principal.Registration {
+	return principal.Registration{Installation: installation, Team: principal.TeamID(g.TeamID), Machine: principal.MachineID(g.MachineID),
 		Owner: principal.AccountID(g.OwnerUserID), Device: g.IdentityKey}
-	c.regs[connection] = r
-	return r, nil
 }
 
 // decide authorizes right on attempt n of task id, running on connection.

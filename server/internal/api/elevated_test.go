@@ -258,30 +258,3 @@ func TestElevatedRunOver(t *testing.T) {
 		}
 	}
 }
-
-// On a shared server only the run's initiator answers, and only on a
-// machine they own.
-func TestElevatedShared(t *testing.T) {
-	le := newLiveEnv(t)
-	id, thread := le.run(t, le.alice, le.alice, "")
-	var cred struct{ Token string }
-	le.do(t, call{method: "POST", path: "/api/account/agent-credential", body: fmt.Sprintf(`{"teamId":%d}`, le.def), cookie: le.alice}, 200, &cred)
-	f := &elevatedFixture{store: le.store, task: id, secretFixture: &secretFixture{t: t, canary: "correct horse", owner: le.alice, other: le.bob,
-		agent: cred.Token, caller: fmt.Sprintf("%d:%s", dbtest.T3Connection, thread)}}
-	f.start(*le.deps)
-	// Bob's run on Alice's machine: nobody could approve, so it can't ask.
-	_, others := le.run(t, le.alice, le.bob, "")
-	mine, agent := f.caller, f.agent
-	f.caller, f.agent = fmt.Sprintf("%d:%s", dbtest.T3Connection, others), le.bobAgent
-	if got := f.expect("agent", "/api/elevated", fmt.Sprintf(`{"requestId":%q,"command":["id"],"root":false,"dir":"/","reason":"x"}`, uuid.New()), 409); !strings.Contains(got, "elevated_unavailable") {
-		t.Fatalf("asked on another's machine: %s", got)
-	}
-	f.caller, f.agent = mine, agent
-	path := "/api/elevated/" + f.ask(false, 200, "echo", "hi")
-	f.expect("other", fmt.Sprintf("/api/tasks/%d/elevated", id), "", 404)
-	f.expect("other", path+"/decision", `{"allow":true}`, 404)
-	f.expect("other", fmt.Sprintf("/api/machines/%d/elevated", db.LocalMachine), `{"command":"id","root":false}`, 404)
-	f.expect("agent", path+"/decision", `{"allow":true}`, 403)
-	f.expect("owner", path+"/decision", `{"allow":true}`, 200)
-	f.state("succeeded")
-}

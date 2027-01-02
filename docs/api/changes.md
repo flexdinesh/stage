@@ -77,6 +77,10 @@ channel_protocol_mismatch` on the channel, so it shows **Needs update**.
   `completedAt` of a finished tree without members is its `finishedAt`. CLI
   `task ls` and MCP `list_tasks` behave the same.
 
+- On a shared server a machine grant permits [commands](../reference/exec.md#who-may-call-it)
+  on the machine, which only its owner could run before (no version bump;
+  [ADR 0050](../adr/0050-exec-beyond-one-machine.md)). A machine's commands
+  gained `by` and `private`.
 - [Elevated commands](../reference/exec.md) are additive: `/api/elevated`,
   `/api/tasks/:id/elevated` and `/api/machines/:id/elevated`, a machine's
   `elevated`, a task's `commandId`, worker kinds `elevated.*`, tools

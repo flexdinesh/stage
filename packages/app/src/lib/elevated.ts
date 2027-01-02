@@ -18,10 +18,21 @@ const ENDED: Partial<Record<ElevatedCommand["state"], { tone: ChipTone; text: st
   lost: { tone: "bad", text: "result unknown" },
 };
 
-export function commandChip(c: Pick<ElevatedCommand, "state" | "taskId">): { tone: ChipTone; text: string } {
-  if (commandWaits(c)) return { tone: "need", text: "needs you" };
-  if (c.state === "denied" && c.taskId === null) return { tone: "idle", text: "canceled" };
+export function commandChip(c: Pick<ElevatedCommand, "state" | "taskId" | "private">, own = true): { tone: ChipTone; text: string } {
+  if (commandWaits(c)) return own ? { tone: "need", text: "needs you" } : { tone: "idle", text: "waiting" };
+  if (c.state === "denied" && c.taskId === null && c.private !== true) return { tone: "idle", text: "canceled" };
   return ENDED[c.state] ?? { tone: "run", text: "running" };
+}
+
+/** Whether it is the viewer's (`account`, on a shared server): a machine's owner also lists everyone else's. */
+export const commandOwn = (c: Pick<ElevatedCommand, "private" | "by">, account: number | undefined): boolean =>
+  c.private !== true && (c.by === undefined || c.by.userId === account);
+
+/** Whose it is, in a machine's list; null where its task alone says so. */
+export function commandBy(c: Pick<ElevatedCommand, "taskId" | "private" | "by">, account: number | undefined): string | null {
+  if (c.private === true) return "Private run";
+  if (commandOwn(c, account)) return c.taskId === null ? "You" : null;
+  return c.by === undefined || c.by.displayName === "" ? "Former member" : c.by.displayName;
 }
 
 /** Beside the title: time left to approve, time running, or how it ended and how long it took. */
@@ -42,7 +53,7 @@ export function commandNote(c: Pick<ElevatedCommand, "state" | "taskId" | "overt
   switch (c.state) {
     case "denied": return asked ? "You denied this. Nothing ran, and the agent was told." : "You canceled this. Nothing ran.";
     case "expired": return "Nobody answered in time. Nothing ran.";
-    case "stopped": return `${c.overtime ? "Stage stopped this at its 30 minute limit." : "You stopped this."} Changes it already made stay.`;
+    case "stopped": return `${c.overtime ? "Stage stopped this at its 30 minute limit." : "This was stopped."} Changes it already made stay.`;
     case "lost": return "Stage lost contact with the machine while this ran. Check the machine before running it again.";
   }
   return c.offline && c.state !== "pending" ? "The machine is offline. This may still be running there and catches up when it reconnects." : null;

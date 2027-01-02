@@ -70,6 +70,8 @@ every default team member keeps prior access until the owner revokes it.
 - A **machine grant** (to a member or the whole team) permits using every
   current and future connection of the registration, listing its
   connections, harness setup and adding connections.
+  It also permits [running commands](../reference/exec.md#who-may-call-it)
+  there, as the machine's user or, with that user's password, as root.
 - A **connection grant** permits using that connection only: no machine
   grant, no siblings, no configuration, no resharing.
 - Team admin and instance admin roles confer nothing here.

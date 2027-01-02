@@ -26,7 +26,11 @@ The request, the person's decision and answers, and the result. Every command wa
 
 Agents, from the session Stage launched for a task's current run. The caller is that [session](../api/agent-interface.md), or `callerSession` on the call. A claimed task has none. The runner profile lists both tools.
 
-A person answers on the task's session, or runs a command of their own on a machine's page ([person routes](#person-routes)).
+The person whose run asked answers on the task's session. Anyone who may use a machine can also run a command of their own on its page ([person routes](#person-routes)).
+
+**Who may use a machine.** On a shared server its owner, and the people and teams its owner shared the whole machine with (a [machine grant](../api/teams.md#machine-and-connection-sharing)). A grant on one connection is not enough. It is checked when the agent asks, when a person decides, at every reply, and every 30 seconds in between. Losing it ends the command: a waiting one expires, a running one is stopped, and neither the person nor the agent reads more of it. That holds even where the owner lets the run itself finish. An offline machine stops it once it is back.
+
+The machine's owner sees and can stop every command on it, and alone turns commands on or off.
 
 ## Where it runs
 
@@ -84,12 +88,12 @@ An ended command that the agent did not read is sent to its session as a message
 
 ### Person routes
 
-Refused for agents and tokens (403 `principal_forbidden`) and worker gateways (403 `gateway_forbidden`). Decisions, replies and runs also need a page that keeps a password private (403 `elevated_insecure`): the signed-in browser on a shared server, else Stage's own page over HTTPS, on the computer it runs on, or in the desktop app. On a shared server the person started the run and owns its machine, else 404 `session_unavailable`. The machine's owner may also stop any command on it.
+Refused for agents and tokens (403 `principal_forbidden`) and worker gateways (403 `gateway_forbidden`). Decisions, replies and runs also need a page that keeps a password private (403 `elevated_insecure`): the signed-in browser on a shared server, else Stage's own page over HTTPS, on the computer it runs on, or in the desktop app. On a shared server the person started the run, or typed the command, and [may use the machine](#who-may-call-it), else 404 `session_unavailable`. The machine's owner may also stop any command on it.
 
 | Route | Body | 200 |
 | --- | --- | --- |
 | `GET /api/tasks/{id}/elevated` | | `{commands, answerable}`: the current run's latest 20, newest first |
-| `GET /api/machines/{id}/elevated` | | `{commands, answerable, support}`: the machine's latest 20 |
+| `GET /api/machines/{id}/elevated` | | `{commands, answerable, support}`: the machine's latest 20, for its owner; else the latest 20 the person typed or approved, or whose run they started |
 | `POST /api/machines/{id}/elevated` | `{"command": "apt install ripgrep", "root": true, "dir": "", "password": "…"}` | `Command`, running. `command` is a shell line |
 | `POST /api/elevated/{id}/decision` | `{"allow": true, "password": "…"}`; `password` only for root | `Command`: running, or denied |
 | `POST /api/elevated/{id}/reply` | `{"text": "y", "hidden": false}`, one line | `Command` |
@@ -109,9 +113,13 @@ Refused for agents and tokens (403 `principal_forbidden`) and worker gateways (4
   "rejected": false,        // pending again after a wrong password; nothing ran
   "offline": false,         // the machine is away, so the state is the last known
   "overtime": false,        // Stage stopped it after 30 minutes of running
-  "createdAt": "…", "expiresAt": "…", "startedAt": "…", "endedAt": null
+  "createdAt": "…", "expiresAt": "…", "startedAt": "…", "endedAt": null,
+  "by": { "userId": 3, "displayName": "Sam" },   // a machine's list on a shared server: whose it is
+  "private": true           // a machine's list: a run its owner does not see
 }
 ```
+
+Like a [machine run](../api/shared-work.md#machine-runs), a command of a run the machine's owner does not see names neither the task nor the person: `private` is true, `by` is absent, `taskId` and `prompt` are null, `reason` and `output` empty. The command itself, its folder and how it ended stay.
 
 A machine's `elevated` is `ask` or `off` ([`PATCH /api/machines/{id}`](../api/machines.md#patch-apimachinesid)). A task's `commandId` and the notification's `#command-<uuid>` name the wait, not the command ([notifications](../api/notifications.md)).
 
@@ -136,7 +144,7 @@ Do not repeat a denied or lost command unasked.
 | 400 | an invalid command, `dir`, `reason` or `requestId`; a root command approved without a password |
 | 404 | no such command, or not of the caller's current run; `session_unavailable`: the caller is not the task's current launched session |
 | 409 `session_unavailable` | no caller session, or one that belongs to no task |
-| 409 `elevated_unavailable` | offline, a container, too old a worker, no `sudo`, or a machine the run's account does not own |
+| 409 `elevated_unavailable` | offline, a container, too old a worker, no `sudo`, or a machine the run's account [may not use](#who-may-call-it) |
 | 409 `elevated_off` | turned off for the machine |
 | 409 `elevated_busy` | the run already has an open command |
 | 409 `elevated_conflict` | already answered or ended, or the `requestId` was used for another command |

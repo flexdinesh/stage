@@ -65,7 +65,9 @@ panes in a browser solve it too, but give everything to whoever opens one.
 ## Who can answer
 
 On a shared server: the account that started the run, in its signed-in
-browser, and only on a machine it owns. In personal mode, which has no sign-in:
+browser, and only on a machine it may use. That was its owner alone; since
+[ADR 0050](0050-exec-beyond-one-machine.md#stage-1-another-machine) it is also
+whoever holds a grant on the machine. In personal mode, which has no sign-in:
 Stage's own page over HTTPS, on the computer it runs on, or in the desktop app.
 A page on plain HTTP can't send a password.
 

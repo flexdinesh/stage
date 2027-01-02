@@ -162,13 +162,17 @@ func (s *Service) Sweep(now time.Time) {
 	keep := map[string]bool{}
 	for _, e := range open {
 		keep[e.ID] = true
-		current, err := s.Store.ElevatedCurrent(s.ctx, e)
+		current, access, err := s.Store.ElevatedCurrent(s.ctx, e)
+		over := !current || !access
 		switch {
 		case err != nil:
-		case e.State == db.ElevatedPending && (!current || !now.Before(e.Expires)):
+			// Unknown is not over.
+			s.Log.Warn("elevated command", "err", err)
+		case e.State == db.ElevatedPending && (over || !now.Before(e.Expires)):
 			_ = s.end(e, db.ElevatedExpired)
-		case e.State == db.ElevatedRunning && !current:
-			// Its run is over, so nobody can answer it or wants it.
+		case e.State == db.ElevatedRunning && over:
+			// Its run is over or its person lost the machine, so nobody can
+			// answer it. One offline is stopped once it is back.
 			if h, ok := s.Host(e.MachineID); ok {
 				ctx, cancel := context.WithTimeout(s.ctx, hostTimeout)
 				_ = h.Stop(ctx, e.RunID)
@@ -278,6 +282,12 @@ func (s *Service) Ask(ctx context.Context, caller db.CallerSession, in Request) 
 	if err != nil {
 		return Status{}, err
 	}
+	if access, err := s.Store.ElevatedAccess(ctx, run.MachineID); err != nil || !access.Use {
+		if err == nil {
+			err = db.ErrElevatedAccess // nobody could approve it
+		}
+		return Status{}, err
+	}
 	task := caller.TaskID
 	if !run.Working {
 		return Status{}, db.ErrSessionUnavailable
@@ -326,7 +336,11 @@ func text(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s
 // Run starts a command a person typed for machine. line goes to a shell
 // there. A wrong password leaves it waiting for another.
 func (s *Service) Run(ctx context.Context, machine int64, line string, in Request, password []byte) (View, error) {
-	if err := s.Store.ElevatedMachine(ctx, machine); err != nil {
+	v, _ := db.WorkViewerFrom(ctx)
+	if access, err := s.Store.ElevatedAccess(ctx, machine); err != nil || v.Agent || !access.Use {
+		if err == nil {
+			err = db.ErrSessionUnavailable
+		}
 		return View{}, err
 	}
 	if strings.TrimSpace(line) == "" {
@@ -336,7 +350,11 @@ func (s *Service) Run(ctx context.Context, machine int64, line string, in Reques
 	if in.Root && len(password) == 0 {
 		return View{}, errPassword
 	}
-	e, _, err := s.add(ctx, db.Elevated{MachineID: machine}, in)
+	typed := db.Elevated{MachineID: machine}
+	if v.AccountID > 0 {
+		typed.AccountID = &v.AccountID
+	}
+	e, _, err := s.add(ctx, typed, in)
 	if err != nil {
 		return View{}, err
 	}
@@ -357,14 +375,7 @@ func (s *Service) authorize(ctx context.Context, id string) (db.Elevated, error)
 	if err != nil {
 		return e, err
 	}
-	if e.TaskID == nil {
-		return e, s.Store.ElevatedMachine(ctx, e.MachineID)
-	}
-	run, err := s.Store.ElevatedRun(ctx, *e.TaskID, db.LiveInteract)
-	if err == nil && (run.Attempt != e.Attempt || run.MachineID != e.MachineID) {
-		err = db.ErrSessionUnavailable
-	}
-	return e, err
+	return e, s.Store.AuthorizeElevated(ctx, e)
 }
 
 // Decide answers a request: run it once, or not.
@@ -417,7 +428,7 @@ func (s *Service) approve(ctx context.Context, e db.Elevated, password []byte) e
 	if err != nil {
 		return hostError(err)
 	}
-	if err := s.Store.AdvanceElevated(ctx, e, run); err != nil {
+	if err := s.Store.ApproveElevated(ctx, e, run); err != nil {
 		_ = h.Stop(ctx, run.RunID)
 		return err
 	}
@@ -478,11 +489,15 @@ func (s *Service) Reply(ctx context.Context, id string, text []byte, hidden bool
 	return s.view(ctx, id)
 }
 
-// Stop ends running command id.
+// Stop ends running command id, for who may answer it or owns its machine.
 func (s *Service) Stop(ctx context.Context, id string) (View, error) {
-	e, err := s.authorize(ctx, id)
-	if errors.Is(err, db.ErrSessionUnavailable) && e.ID != "" && s.Store.ElevatedMachine(ctx, e.MachineID) == nil {
-		err = nil // whoever owns the machine may stop what runs on it
+	e, err := s.Store.ElevatedCommand(ctx, id)
+	if err != nil {
+		return View{}, err
+	}
+	access, err := s.Store.ElevatedAccess(ctx, e.MachineID)
+	if err == nil && !access.Own {
+		err = s.Store.AuthorizeElevated(ctx, e)
 	}
 	if err != nil {
 		return View{}, err
@@ -496,7 +511,11 @@ func (s *Service) Stop(ctx context.Context, id string) (View, error) {
 	if err := h.Stop(ctx, e.RunID); err != nil {
 		return View{}, hostError(err)
 	}
-	return s.view(ctx, id)
+	if e, err = s.Store.ElevatedCommand(ctx, id); err != nil {
+		return View{}, err
+	}
+	l, err := s.Store.ListElevated(ctx, e)
+	return s.listed(l), err
 }
 
 func (s *Service) running(e db.Elevated) (elevate.Host, error) {
@@ -605,7 +624,10 @@ func (s *Service) finish(e db.Elevated, st elevate.Status) {
 		after.State = db.ElevatedStopped
 	case elevate.Rejected:
 		after = e
-		after.State, after.RunID, after.Started, after.AccountID = db.ElevatedPending, "", nil, nil
+		after.State, after.RunID, after.Started = db.ElevatedPending, "", nil
+		if e.TaskID != nil {
+			after.AccountID = nil // one typed by hand stays its person's
+		}
 	default:
 		after.State = db.ElevatedLost
 	}
@@ -652,12 +674,12 @@ func (s *Service) tell(e db.Elevated) {
 			if err != nil {
 				continue
 			}
-			current, err := s.Store.ElevatedCurrent(s.ctx, e)
+			current, access, err := s.Store.ElevatedCurrent(s.ctx, e)
 			if err != nil {
 				continue
 			}
 			if current && time.Since(*e.Ended) < tellFor {
-				if err := s.Tell(s.ctx, *e.TaskID, e.Attempt, e.ID, s.message(e)); err != nil {
+				if err := s.Tell(s.ctx, *e.TaskID, e.Attempt, e.ID, s.message(e, access)); err != nil {
 					s.Log.Debug("tell session", "task", *e.TaskID, "err", err)
 					continue
 				}
