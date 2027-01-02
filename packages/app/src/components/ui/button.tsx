@@ -8,12 +8,13 @@ export type IconComponent = (props: { size?: number; label?: string }) => ReactN
 /** `danger` opens a destructive confirm; `destructive` is the solid button that commits it (`ConfirmDialog`). */
 export type Variant = "primary" | "secondary" | "danger" | "destructive" | "ghost";
 
+/** `ghost` in the class names is a hook: a panel's header bar lets a borderless button hang into its padding (`PanelHeader`). */
 const VARIANTS: Record<Variant, string> = {
   primary: "border-accent bg-accent text-on-accent hover:opacity-85",
   secondary: "border-line-strong bg-surface text-fg hover:bg-panel",
   danger: "border-bad/45 bg-surface text-bad hover:bg-bad/8",
   destructive: "border-bad bg-bad text-on-bad hover:opacity-85",
-  ghost: "border-transparent text-muted hover:bg-panel hover:text-fg",
+  ghost: "ghost border-transparent text-muted hover:bg-panel hover:text-fg",
 };
 
 const BUTTON_BASE =

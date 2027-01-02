@@ -102,7 +102,8 @@ export function PanelHeader({
         </Heading>
       )}
       {meta === undefined ? null : <span className={cx("block py-1 font-mono text-meta-sm [text-box:trim-both_cap_alphabetic]", tone === "need" ? "text-need-fg" : "text-muted")}>{meta}</span>}
-      {actions === undefined ? null : <div className="relative ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
+      {/* A ghost button hangs into the bar's padding, so a bar with one is as tall as a bar without. */}
+      {actions === undefined ? null : <div className="relative ml-auto flex flex-wrap items-center gap-1.5 [&>.ghost]:-my-1.25">{actions}</div>}
     </div>
   );
 }
