@@ -190,7 +190,7 @@ func TestBacklogContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := captest.StageJSON[client.Task](e, "", "multi\nline\n", "task", "add", "--caller-connection", "1", "--caller-session", "th-2", "--project", "1", "--connection", "1", "--workspace-id", workspace, "--title", "d", "--prompt", "-",
-		"--image", file, "--execution-config", `{"options":[{"id":"worktree","value":true}]}`, "--needs", id+","+fmt.Sprint(b.ID), "--tree", tree, "--initial-note", "n")
+		"--image", file, "--execution-config", `{"options":[{"id":"worktree","value":true}]}`, "--needs", id+","+fmt.Sprint(b.ID), "--tree", tree, "--initial-note", "from the CLI")
 	if d.Prompt != "multi\nline\n" || len(d.Attachments) != 1 || d.Attachments[0].Name != "shot.png" || !d.ExecutionConfig.Bool("worktree") || len(d.Needs) != 2 || d.OriginSession == nil || d.OriginSession.ExternalSessionID != "th-2" {
 		t.Fatalf("task add %+v", d)
 	}
@@ -207,6 +207,7 @@ func TestBacklogContract(t *testing.T) {
 		{Args: []string{"task", "show", did}, Want: "review   required"},
 		{Args: []string{"task", "get", did}, Want: fmt.Sprintf("tree     %s", tree)},
 		{Args: []string{"task", "show", did}, Want: "created by connection 1 session th-2"},
+		{Args: []string{"task", "notes", did}, Want: "from the CLI"},
 		{Args: []string{"task", "attachment", "delete", fmt.Sprint(d.Attachments[0].ID)}, Want: "✓ Deleted attachment"},
 		{Args: []string{"task", "show", "999"}, Code: 1, Want: "404"},
 		{Args: []string{"task", "edit", did, "--run-by", "agent"}, Code: 1, Want: "runBy is set on the tree"},
@@ -219,6 +220,7 @@ func TestBacklogContract(t *testing.T) {
 		{Args: []string{"task", "add", "--project", "1", "--title", "x", "--as", "me"}, Code: 2, Want: "apply with --claim"},
 		{Args: []string{"task", "edit", did, "--connection", "1", "--no-connection"}, Code: 2},
 		{Args: []string{"task", "edit", did, "--initial-note", "x"}, Code: 2},
+		{Args: []string{"task", "edit", did, "--notes", "x"}, Code: 2},
 		{Args: []string{"task", "ls", "--origin-thread", "x"}, Code: 2},
 		{Args: []string{"task", "show"}, Code: 2},
 		{Args: []string{"task", "unlink", did}, Code: 2},

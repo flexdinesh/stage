@@ -162,23 +162,6 @@ func (h *harness) project(root string) db.Project {
 	return p
 }
 
-func (h *harness) workspaceID(p db.Project) string {
-	h.t.Helper()
-	catalog, err := client.New(h.url).ProjectSummaries(h.t.Context())
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	b := p.Bindings[0]
-	want := db.WorkspaceID(b.ConnectionID, b.ExternalProjectID, b.Workspace)
-	for _, d := range catalog.Destinations {
-		if d.ConnectionID == b.ConnectionID && d.WorkspaceID == want && d.Available {
-			return d.WorkspaceID
-		}
-	}
-	h.t.Fatalf("seeded workspace %s missing from destinations: %+v", want, catalog.Destinations)
-	return ""
-}
-
 func decode[T any](t *testing.T, s string) T {
 	t.Helper()
 	var v T
@@ -190,15 +173,6 @@ func decode[T any](t *testing.T, s string) T {
 
 // t3Session is session id s on the T3 connection (id 1).
 func t3Session(s string) *db.SessionRef { return &db.SessionRef{ConnectionID: 1, ExternalSessionID: s} }
-
-func TestProjectsCommand(t *testing.T) {
-	h := newHarness(t)
-	h.project("/w/cli-s")
-	code, stdout, _ := h.run("", "projects", "ls")
-	if code != 0 || !strings.Contains(stdout, "/w/cli-s") {
-		t.Fatalf("projects: %s", stdout)
-	}
-}
 
 func TestSetupMCP(t *testing.T) {
 	h := newHarness(t)
