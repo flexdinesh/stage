@@ -26,7 +26,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, review policy, discarding a run |
 | [notify.md](reference/notify.md) | What an agent tells the user without waiting, with the CLI and MCP tools |
 | [ask.md](reference/ask.md) | Questions an agent asks the user, their answers and `agentInbox`, with the CLI and MCP tools |
-| [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles |
+| [agent-interface.md](api/agent-interface.md) | What every CLI command and MCP tool shares: profiles, older CLIs, caller identity |
 | [context.md](reference/context.md) | The caller's session, project and task, `GET /api/refs/resolve`, with their CLI and MCP tools |
 | [schedule.md](reference/schedule.md) | Schedule routes, preview, fire rules, with the CLI and MCP tools |
 | [note.md](reference/note.md) | `/api/notes`, with its CLI and MCP tools |

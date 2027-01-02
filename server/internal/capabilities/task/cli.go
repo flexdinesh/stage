@@ -8,7 +8,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 )
 
-const help = `stage task: saved work and its report
+const help = `stage task: saved work, its run, report and session
 
 A task is a saved prompt. Stage launches it into a new harness session, or an
 agent claims it, works it and reports it.
@@ -69,8 +69,20 @@ Work a task yourself:
   stage task reopen ID [--revision N] [--request-id KEY]
                                       reopen a completed or closed task, your own included
 
-Runs and session reads (start, pause, resume, stop, discard-run, wait, requests, activity, queue):
-stage help.
+Run and session:
+  stage task start ID                 launch a new harness session (needs completed first)
+  stage task pause ID [--now]         pause once the agent's turn ends (--now interrupts it; so does stop)
+  stage task resume ID                continue a paused task's session, or withdraw a pending pause
+  stage task stop ID
+  stage task discard ID [--no-stop] [--prompt TEXT|-] [--attempt N]
+                                      discard its run: back to backlog, held until started again
+  stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after N]
+                                      exit 3 on timeout; --question waits for its answer and
+                                      --message-after for a new user message (agent-run)
+  stage task requests ID              what its session waits on (the user answers in Stage)
+  stage task activity ID [--attempt N] [--limit N]
+                                      recent session activity
+  stage task queue ID                 messages queued in its session
 
 Under task, on their own help: journal (stage journal --help), ask (stage ask --help),
 request-secret, run-with-secret and secret-status (stage secret --help).
@@ -89,8 +101,8 @@ Needs: joining a tree without --needs makes a parallel root; --needs ID runs it 
        (joining its tree). A tree member follows its tree (tree edit --run-by); --run-by is for a
        standalone task.
 create, next, claims and reports take --caller-connection ID --caller-session ID.
-ls, get, add, new, update, dup and rm are list, show, create, edit, duplicate and delete;
-stage next is stage task next, with --claim stage task claim next.
+ls, get, add, new, update, dup, rm and discard-run are list, show, create, edit, duplicate,
+delete and discard; stage next is stage task next, with --claim stage task claim next.
 Without a verb: list. Global flags (--url, --json, --human, --team): stage help.
 `
 
@@ -133,6 +145,24 @@ func run(ctx context.Context, cli capability.CLI, args []string) error {
 		return c.deleteAttachment(ctx)
 	case "task duplicate", "task dup":
 		return c.onTask(ctx, Duplicate)
+	case "task start":
+		return c.onTask(ctx, Start)
+	case "task resume":
+		return c.onTask(ctx, Resume)
+	case "task stop":
+		return c.onTask(ctx, Stop)
+	case "task pause":
+		return c.pause(ctx)
+	case "task discard", "task discard-run":
+		return c.discard(ctx)
+	case "task wait":
+		return c.wait(ctx)
+	case "task requests":
+		return c.requests(ctx)
+	case "task activity":
+		return c.activity(ctx)
+	case "task queue":
+		return c.queue(ctx)
 	case "task next":
 		return c.next(ctx, false)
 	case "task claim next":

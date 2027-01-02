@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,7 +26,7 @@ func TestToolsListsTheMCPTools(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	server, clientT := mcp.NewInMemoryTransports()
-	if _, err := agenttools.NewServer(&agenttools.Ops{Client: client.New(h.url)}).Connect(t.Context(), server, nil); err != nil {
+	if _, err := agenttools.NewServer(&capability.API{Client: client.New(h.url)}, agenttools.ProfileFull).Connect(t.Context(), server, nil); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), clientT, nil)

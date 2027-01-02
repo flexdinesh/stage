@@ -11,26 +11,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/capabilities/tree"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/contract"
 )
-
-func printAnyTask(w io.Writer, v any) {
-	switch t := v.(type) {
-	case client.Task:
-		printTask(w, t)
-	case client.TaskDetail:
-		task.PrintDetail(w, t)
-	default:
-		fmt.Fprintf(w, "%v\n", v)
-	}
-}
-
-// printMessages: the user's messages for the agent, oldest first.
-func printMessages(w io.Writer, ms []contract.AgentMessage) {
-	for _, m := range ms {
-		fmt.Fprintf(w, "  message %d  %s  %s\n", m.ID, m.CreatedAt.Local().Format("2006-01-02 15:04:05"), m.Text)
-	}
-}
 
 func printSessionDetail(w io.Writer, d client.SessionContext) {
 	project := "-"

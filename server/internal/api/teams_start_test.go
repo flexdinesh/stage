@@ -13,6 +13,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
@@ -424,7 +425,7 @@ func TestTeamsStartAgentCredential(t *testing.T) {
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	mux.Handle("/mcp", se.deps.Access.MCP(agenttools.HTTPHandler(&agenttools.Ops{Client: client.NewInProcess(se.h, srv.URL)})))
+	mux.Handle("/mcp", se.deps.Access.MCP(agenttools.HTTPHandler(&capability.API{Client: client.NewInProcess(se.h, srv.URL)})))
 	mux.Handle("/", se.h)
 
 	// REST.
@@ -464,7 +465,7 @@ func TestTeamsStartAgentCredential(t *testing.T) {
 		t.Fatalf("CLI start launched %d, want 2 total", n)
 	}
 
-	// HTTP MCP start_task.
+	// HTTP MCP task_start.
 	viaMCP := se.task(t, se.alice, dbtest.T3Connection, se.ws, "")
 	session := func(token string) *mcp.ClientSession {
 		h := &http.Client{Transport: bearerTransport{http.DefaultTransport, token}}
@@ -476,7 +477,7 @@ func TestTeamsStartAgentCredential(t *testing.T) {
 		t.Cleanup(func() { _ = s.Close() })
 		return s
 	}
-	res, err := session(carol).CallTool(t.Context(), &mcp.CallToolParams{Name: "start_task", Arguments: map[string]any{"id": viaMCP}})
+	res, err := session(carol).CallTool(t.Context(), &mcp.CallToolParams{Name: "task_start", Arguments: map[string]any{"id": viaMCP}})
 	if err != nil || !res.IsError {
 		t.Fatalf("MCP refused start = %+v %v", res, err)
 	}
@@ -488,7 +489,7 @@ func TestTeamsStartAgentCredential(t *testing.T) {
 	if n := se.launches(); n != 2 {
 		t.Fatalf("refused MCP start launched")
 	}
-	res, err = session(dan).CallTool(t.Context(), &mcp.CallToolParams{Name: "start_task", Arguments: map[string]any{"id": viaMCP}})
+	res, err = session(dan).CallTool(t.Context(), &mcp.CallToolParams{Name: "task_start", Arguments: map[string]any{"id": viaMCP}})
 	if err != nil || res.IsError {
 		t.Fatalf("MCP start = %q %v", toolText(res), err)
 	}

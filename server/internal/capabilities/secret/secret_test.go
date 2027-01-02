@@ -17,6 +17,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
@@ -78,7 +79,7 @@ func setup(t *testing.T) *fixture {
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/", router)
-	mux.Handle("/mcp", agenttools.HTTPHandler(&agenttools.Ops{Client: client.NewInProcess(router, "http://stage")}))
+	mux.Handle("/mcp", agenttools.HTTPHandler(&capability.API{Client: client.NewInProcess(router, "http://stage")}))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
@@ -105,7 +106,7 @@ func setup(t *testing.T) *fixture {
 	f.session = contract.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: *task.ExternalSessionID}
 
 	st, ct := mcp.NewInMemoryTransports()
-	if _, err := agenttools.NewServer(&agenttools.Ops{Client: rest.AsToolTransport()}).Connect(t.Context(), st, nil); err != nil {
+	if _, err := agenttools.NewServer(&capability.API{Client: rest.AsToolTransport()}, agenttools.ProfileFull).Connect(t.Context(), st, nil); err != nil {
 		t.Fatal(err)
 	}
 	for name, transport := range map[string]mcp.Transport{

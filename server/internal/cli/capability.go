@@ -76,13 +76,9 @@ const (
 var (
 	verb    = capability.Verb
 	parseID = capability.ParseID
-	csv     = capability.CSV
 	table   = capability.Table
 	ts      = capability.Time
 	kvPad   = capability.KVPad
-
-	printTask     = capability.PrintTask
-	printQuestion = capability.PrintQuestion
 )
 
 // Usagef reports an invalid command or flag.

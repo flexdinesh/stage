@@ -69,7 +69,19 @@ Work it yourself:
 | `stage task release ID` | `task_release` | `POST /api/tasks/:id/release` | write | yes |
 | `stage task reopen ID` | `task_reopen` | `POST /api/tasks/:id/reopen` | write | no |
 
-Run and session: start, pause, resume, stop, discard, wait, requests, activity and queue have not moved here yet. They are in the [agent interface](../api/agent-interface.md).
+Run and session:
+
+| CLI | MCP | REST | Effect | Runner |
+| --- | --- | --- | --- | --- |
+| `stage task start ID` | `task_start` | `POST /api/tasks/:id/start` | write | no |
+| `stage task pause ID [--now]` | `task_pause` | `POST /api/tasks/:id/pause` | write | no |
+| `stage task resume ID` | `task_resume` | `POST /api/tasks/:id/resume` | write | no |
+| `stage task stop ID` | `task_stop` | `POST /api/tasks/:id/stop` | write | no |
+| `stage task discard ID` (`discard-run`) | `task_discard` | `POST /api/tasks/:id/discard-run` | write | no |
+| `stage task wait ID` | `task_wait` | `GET /api/tasks/:id` | read | yes |
+| `stage task requests ID` | `task_requests` | `GET /api/tasks/:id/requests` | read | no |
+| `stage task activity ID` | `task_activity` | `GET /api/tasks/:id/activity` | read | no |
+| `stage task queue ID` | `task_queue` | `GET /api/tasks/:id/queue` | read | no |
 
 Flags: `stage task --help`. MCP inputs: `stage tools NAME`. Some tools take the task as `id`, others as `taskId`: an unknown argument is refused.
 
@@ -78,11 +90,12 @@ Flags: `stage task --help`. MCP inputs: `stage tools NAME`. Some tools take the 
 - **Retries.** The CLI derives the request id of a report, close and reopen from its content, so the same command replays. Over MCP send `requestId`.
 - **Create and claim.** `claim: true` (`--claim`) creates your own task and claims it in one call, in place of `start`. To run work after yours, claim your task this way, then create the next with `needs` on it ([ADR 0022](../adr/0022-claim-replaces-adoption.md)).
 - **Show.** `brief: true` (`--brief`) adds the [pickup brief](../api/agent-run.md#pickup-brief).
+- **Wait** polls every 3 seconds until the state is in `until` (default `needs_input`, `done`, `failed`, `interrupted`, `cancelled`) or `timeoutSeconds` passes (default 600, at most 3600). `question` and `messageAfter` also return on the user's answer or a new message. The CLI exits 3 on a timeout.
 - **Archive** with `archived: false` is `POST /api/tasks/:id/unarchive`.
 - `stage task journal` belongs to the [journal](journal.md), `stage task ask` to [ask](ask.md), `request-secret`, `run-with-secret` and `secret-status` to [secret](secret.md), and `stage tree next ID` prints a tree's ready members with their briefs (`task_next {treeId, briefs: true}`).
 - `stage task done` and `preview` were removed and name `complete`; `send` and `respond` were removed and name the reads. All exit 2.
 
-Former tool names `list_tasks`, `get_task`, `create_task`, `update_task`, `set_needs`, `duplicate_task`, `archive_task`, `delete_task`, `delete_attachment`, `list_ready`, `claim_next`, `claim_task`, `attach_session`, `set_work_details`, `report_task`, `close_task`, `release_task` and `reopen_task` still work, unlisted, for one minor release.
+Former tool names `list_tasks`, `get_task`, `create_task`, `update_task`, `set_needs`, `duplicate_task`, `archive_task`, `delete_task`, `delete_attachment`, `list_ready`, `claim_next`, `claim_task`, `attach_session`, `set_work_details`, `report_task`, `close_task`, `release_task`, `reopen_task`, `start_task`, `pause_task`, `resume_task`, `stop_task`, `discard_run`, `wait_task`, `list_requests`, `get_session_activity` and `queued_messages` still work, unlisted, for one minor release.
 
 ## Inputs
 
@@ -114,6 +127,7 @@ Results that differ from their route:
 - `task_claim_next` has `task: null` and a `message` when nothing is ready.
 - `task_create` returns the task, or `{task, brief, created}` with `claim`.
 - `task_delete` and `task_attachment_delete` `{deleted, id}`.
+- `task_wait` `{task, reached, timedOut, question?, messages?}`.
 
 Claim the next ready task in your project and finish it:
 
@@ -152,7 +166,7 @@ task_report {"taskId": 12, "state": "completed", "summary": "Ported the parser; 
 | 409 `destination_required` | a start without a connection and workspace |
 | 409 | needs are not completed, the task is not in a state that allows it, `requestId` was used with other content, or the acceptance changed |
 
-Exit codes: 1 for a server error, 2 for usage.
+Exit codes: 1 for a server error, 2 for usage, 3 when `wait` times out.
 
 ## Limits
 

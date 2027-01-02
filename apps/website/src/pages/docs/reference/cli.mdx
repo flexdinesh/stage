@@ -30,15 +30,16 @@ Stage and [Stage Worker](/docs/guides/machines#4-add-a-worker) share the agent C
 
 | Command | Purpose |
 |---|---|
-| `stage task ls` | List open tasks. Filter by `--project`, `--state`, `--readiness`, `--finished` or `-q`. |
+| `stage task list` | List open tasks. Filter by `--project`, `--state`, `--readiness`, `--finished` or `-q`. |
 | `stage task show ID` | Read a task. Add `--brief` for pickup instructions. |
-| `stage task add --title T --prompt TEXT` | Save to backlog. Add `--start` to launch or `--claim` to take it yourself. |
+| `stage task create --title T --prompt TEXT` | Save to backlog. Add `--start` to launch or `--claim` to take it yourself. |
 | `stage task edit ID` | Change a backlog task. Use `--no-connection` to clear its harness or `--auto` to let Stage pick the machine. |
 | `stage task needs ID [NEED...]` | Replace dependencies. Omit needs to clear them. |
 | `stage task start ID` | Launch a new session. |
 | `stage task pause ID` / `resume ID` | Pause after the current turn, or at once with `--now`. Resume continues the same session. `stop ID` is `pause ID --now`. |
-| `stage task dup ID` / `rm ID` | Duplicate a task or delete one that never ran. |
-| `stage task discard-run ID` | Reset to backlog. Use `--no-stop` to leave the old session running. |
+| `stage task duplicate ID` / `delete ID` | Duplicate a task or delete one that never ran. |
+| `stage task discard ID` | Reset to backlog. Use `--no-stop` to leave the old session running. |
+| `stage task attachment delete ID` | Remove an image from a backlog task or an unused upload. |
 | `stage task archive ID` | Hide a standalone task. Reverse with `--undo`. |
 | `stage task reopen ID` | Reopen completed or closed work. |
 | `stage task requests ID` / `activity ID` / `queue ID` | Read pending requests, recent activity or queued messages. |
@@ -49,7 +50,7 @@ Stage and [Stage Worker](/docs/guides/machines#4-add-a-worker) share the agent C
 - **Destination** uses `--project` for planning or `--connection` and `--workspace-id` for a launch. Set model and harness options with `--execution-config JSON`.
 - **Input** accepts `--prompt -` for stdin, `--prompt-file PATH`, repeatable `--image PATH` and `--initial-note TEXT`.
 - **Dependencies** use `--tree ID` or `--needs ID,..`. A member follows its tree’s `--run-by stage` or `--run-by agent`. Use `--review required` to hold results for review.
-- **Creator** filters on `task ls` use `--origin-connection` and `--origin-session` together.
+- **Creator** filters on `task list` use `--origin-connection` and `--origin-session` together.
 
 ### Agent work
 

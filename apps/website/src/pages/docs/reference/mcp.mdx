@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `context_show`, `task_next`, `task_claim_next`, `task_show`, `tree_show`, `task_claim`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `task_report`, `task_details`, `task_release`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `context_show`, `task_next`, `task_claim_next`, `task_show`, `tree_show`, `task_claim`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `task_report`, `task_details`, `task_release`, `task_wait`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
 
 ### Caller identity
 
@@ -36,9 +36,9 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 
 | Action | Tools |
 |---|---|
-| Find and inspect | `task_list`, `task_show`, `wait_task` |
+| Find and inspect | `task_list`, `task_show`, `task_wait` |
 | Save or revise | `task_create`, `task_edit`, `task_duplicate` |
-| Launch, pause or resume | `start_task`, `pause_task`, `resume_task`, `stop_task`, `discard_run` |
+| Launch, pause or resume | `task_start`, `task_pause`, `task_resume`, `task_stop`, `task_discard` |
 | Close or reopen | `task_close`, `task_reopen` |
 | Hide or delete | `task_archive`, `task_delete` |
 
@@ -54,7 +54,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Tell the user something without waiting | `notify_user` |
 | Report progress or return a claim | `task_report`, `task_release` |
 | Record the pull request, branch and links | `task_details` |
-| Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
+| Inspect a session | `task_requests`, `task_activity`, `task_queue` |
 | Read and write journal entries | `journal_list`, `journal_show`, `journal_add` |
 
 Use `brief: true` on `task_show` or `tree_show` for pickup instructions. For `task_report`, supply `taskId`, a unique `requestId` and a `state`.

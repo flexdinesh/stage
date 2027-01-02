@@ -8,6 +8,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/appicon"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/webui"
 )
@@ -33,7 +34,7 @@ func newHandler(o Options, h *host, a *accessMode, rt *workRuntime) http.Handler
 		Skill: rt.skill,
 		MCP:   http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { mcpHandler.ServeHTTP(w, r) }),
 	})
-	mcpHandler = a.api.MCP(agenttools.HTTPHandler(&agenttools.Ops{
+	mcpHandler = a.api.MCP(agenttools.HTTPHandler(&capability.API{
 		Client: client.NewInProcess(apiHandler, h.addrs[0].URL()), CLI: rt.cliName,
 	}))
 	// Browser-facing endpoints get the request-origin policy; the UI's

@@ -57,7 +57,7 @@ func (in ReportInput) validateQuestion() error {
 func (s *Store) askTx(ctx context.Context, tx store.Tx, t Task, claim store.AgentClaim, in ReportInput, digest string, caller *SessionRef, actor string) (*AgentQuestion, *TransitionResult, error) {
 	aq := tx.AgentQuestions()
 	if pending, err := aq.Pending(ctx, t.ID); err == nil {
-		return nil, nil, &ConflictError{Code: "question_pending", Msg: fmt.Sprintf("Question #%d on task #%d is still waiting for an answer. Wait for it (wait_task question %d, stage task wait %d --question %d).", pending.ID, t.ID, pending.ID, t.ID, pending.ID)}
+		return nil, nil, &ConflictError{Code: "question_pending", Msg: fmt.Sprintf("Question #%d on task #%d is still waiting for an answer. Wait for it (task_wait question %d, stage task wait %d --question %d).", pending.ID, t.ID, pending.ID, t.ID, pending.ID)}
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, nil, err
 	}

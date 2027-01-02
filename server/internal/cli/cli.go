@@ -18,8 +18,10 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/capabilities"
+	"github.com/flexdinesh/stage/server/internal/capabilities/ask"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	elevated "github.com/flexdinesh/stage/server/internal/capabilities/exec"
+	"github.com/flexdinesh/stage/server/internal/capabilities/secret"
 	"github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -160,9 +162,9 @@ func execute(ctx context.Context, args []string, env Env) int {
 		if u.Missing && checksNewerServer(args) {
 			c := newCmd(env, "check")
 			c.url = urlFlag(args)
-			ops := c.ops()
-			if g, h := newerServerGap(ctx, ops); !g.empty() {
-				warnNewerServer(env.stderr(), env.CLIName(), ops.Client.BaseURL, g, h)
+			api := c.API()
+			if g, h := newerServerGap(ctx, api); !g.empty() {
+				warnNewerServer(env.stderr(), env.CLIName(), api.Client.BaseURL, g, h)
 				return 2
 			}
 		}
@@ -329,23 +331,9 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
   stage show REF                      the task, tree, schedule, note, project, journal entry or
                                       session a stage link, harness session link or #TASK_ID names
   stage next [--claim] [flags]        short for stage task next, with --claim stage task claim next
-  stage task start|stop ID            start launches a new harness session (requires completed
-                                      prerequisites)
-  stage task pause ID [--now]         pause once the agent's turn ends (--now interrupts it; so does stop)
-  stage task resume ID                continue a paused task's session, or withdraw a pending pause
-  stage task request-secret|run-with-secret|secret-status ID --attempt N [flags]
-                                      stage secret request|run|status for a named task; flags:
-                                      stage secret --help
   stage sudo [--as-me] [--reason TEXT] [--dir DIR] [--wait 100s] -- COMMAND [ARG...]
                                       short for stage exec run --root (--as-me: without --root)
   stage sudo status ID [--wait DUR]   short for stage exec status
-  stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
-  stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after N]
-                                      exit 3 on timeout; --question waits for its answer and
-                                      --message-after for a new user message (agent-run)
-  stage task requests ID              what the task's session waits on (the user answers in Stage)
-  stage task activity ID [--attempt N] [--limit N] [--json]  read recent session activity
-  stage task queue ID                 list native queued messages
 `
 
 const agentUsage = `  stage tools [NAME] [--profile runner]
@@ -358,12 +346,6 @@ const agentUsage = `  stage tools [NAME] [--profile runner]
 ` + setupUsage + `  stage guide [TOPIC|--all]           agent workflow guide: the basics, then TOPIC: plan, work, tree,
                                       control, notes, machines, journal, secrets or sudo
 
-Run by: a tree is run by Stage (default: roots wait for a start, other members launch once
-        their needs are completed) or by an agent (Stage launches none on its own; members
-        whose needs are completed read ready to claim). Members follow their tree
-        (tree edit --run-by); task --run-by applies to a standalone task.
-  stage task|tree journal ID [list|add|get ENTRY_ID]
-                            the journal of one task or tree; flags: stage journal --help
 Global: --url URL (env STAGE_URL; unix:///abs/path.sock for a socket; default: the private default
         socket when a server owns it, else http://127.0.0.1:7380) --json
 Shared: --human uses the saved CLI session for the selected address.
@@ -378,11 +360,10 @@ Caller: context, creation, journal, secret, exec, sudo, claims and reports accep
         else read STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, else the harness's session
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
         Stage-Caller-Session header on HTTP MCP name the caller per call.
-References: --target-connection ID --target-session ID names a scoped session.
 `
 
-// cmd is a command that has not moved to a capability: capability.Command
-// with its parsed global flags and args.
+// cmd is a command of the product: capability.Command with its parsed global
+// flags and args.
 type cmd struct {
 	*capability.Command
 	env   Env
@@ -403,7 +384,7 @@ func newCmd(env Env, name string) *cmd {
 	c.Command = &capability.Command{
 		Flags: c.fs, Help: env.helpFor(strings.Fields(name)),
 		Stdin: env.Stdin, Stdout: env.Stdout, Styled: env.Output(), Stderr: env.stderr(), CLI: env.CLIName(),
-		Parsed: c.parseTeam, API: func() *capability.API { return &c.ops().API },
+		Parsed: c.parseTeam, API: c.api,
 	}
 	c.fs.StringVar(&c.url, "url", "", "server URL")
 	c.fs.BoolVar(&c.JSON, "json", false, "JSON output")
@@ -436,10 +417,13 @@ func (c *cmd) parse(args []string) (err error) {
 	return err
 }
 
+// oneID is the id that is the only positional arg.
+func (c *cmd) oneID() (int64, error) { return c.OneID(c.pos) }
+
 func (c *cmd) set(name string) bool { return c.Given(name) }
 
-func (c *cmd) ops() *agenttools.Ops {
-	return &agenttools.Ops{Client: c.apiClient(), Caller: c.env.Caller, HarnessEnv: c.env.Getenv, LocalFiles: true, CLI: c.env.CLIName()}
+func (c *cmd) api() *capability.API {
+	return &capability.API{Client: c.apiClient(), Caller: c.env.Caller, HarnessEnv: c.env.Getenv, LocalFiles: true, CLI: c.env.CLIName()}
 }
 
 func (c *cmd) out(v any, human func(io.Writer)) error { return c.Out(v, human) }
@@ -487,7 +471,16 @@ func run(ctx context.Context, args []string, env Env) error {
 			return runShow(ctx, newCmd(env, "context read"), rest)
 		}
 	case "task", "tasks":
-		return runTask(ctx, env, sub)
+		// Other capabilities' work on a task; only these spellings are under
+		// task.
+		switch v, rest := verb(sub, ""); v {
+		case "journal", "notes": // notes: its name before Notes (ADR 0043)
+			return runJournal(ctx, env, "task", rest)
+		case "ask":
+			return ask.RunTask(ctx, env.command, rest)
+		case "request-secret", "run-with-secret", "secret-status":
+			return secret.RunTask(ctx, env.command("task "+v), v, rest)
+		}
 	case "tree", "trees":
 		// The journal and ready work have their own operations; only these
 		// spellings are under tree.
@@ -554,9 +547,8 @@ func runMCP(ctx context.Context, env Env, args []string) error {
 	// (harness metadata or callerSession), never from STAGE_CALLER_SESSION.
 	// A harness session variable (T3CODE_THREAD_ID) in its environment, set
 	// by the harness for the agent that spawned it, is the fallback.
-	ops := c.ops()
-	ops.Caller = agentctx.Caller{}
-	ops.Client = ops.Client.AsToolTransport()
-	ops.Profile = p
-	return agenttools.NewServer(ops).Run(ctx, &mcp.StdioTransport{})
+	api := c.API()
+	api.Caller = agentctx.Caller{}
+	api.Client = api.Client.AsToolTransport()
+	return agenttools.NewServer(api, p).Run(ctx, &mcp.StdioTransport{})
 }

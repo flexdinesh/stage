@@ -10,15 +10,16 @@ import (
 	"text/tabwriter"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // toolSession connects an in-process MCP client to the agent tools server
-// over ops: `stage tools` and `stage call` see exactly the MCP tools.
-func toolSession(ctx context.Context, ops *agenttools.Ops) (*mcp.ClientSession, error) {
+// over api: `stage tools` and `stage call` see exactly the MCP tools.
+func toolSession(ctx context.Context, api *capability.API, p agenttools.Profile) (*mcp.ClientSession, error) {
 	server, client := mcp.NewInMemoryTransports()
-	if _, err := agenttools.NewServer(ops).Connect(ctx, server, nil); err != nil {
+	if _, err := agenttools.NewServer(api, p).Connect(ctx, server, nil); err != nil {
 		return nil, err
 	}
 	return mcp.NewClient(&mcp.Implementation{Name: "stage-cli", Version: agenttools.Version}, nil).Connect(ctx, client, nil)
@@ -61,9 +62,7 @@ func runTools(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return Usagef("tools: %v", err)
 	}
-	ops := c.ops()
-	ops.Profile = p
-	cs, err := toolSession(ctx, ops)
+	cs, err := toolSession(ctx, c.API(), p)
 	if err != nil {
 		return err
 	}
@@ -119,8 +118,8 @@ func runCall(ctx context.Context, env Env, args []string) error {
 	if !strings.HasPrefix(strings.TrimSpace(input), "{") || !json.Valid([]byte(input)) {
 		return Usagef("call: arguments must be a JSON object")
 	}
-	ops := c.ops()
-	cs, err := toolSession(ctx, ops)
+	api := c.API()
+	cs, err := toolSession(ctx, api, agenttools.ProfileFull)
 	if err != nil {
 		return err
 	}
@@ -132,12 +131,12 @@ func runCall(ctx context.Context, env Env, args []string) error {
 	name := agenttools.CurrentTool(c.pos[0])
 	if _, err := findTool(tools, name); err != nil {
 		// A tool this CLI lacks may be a newer server's: run it there.
-		ss, gap, ok := serverTool(ctx, ops, tools, name)
+		ss, gap, ok := serverTool(ctx, api, tools, name)
 		if !ok {
 			return err
 		}
 		defer ss.Close()
-		warnNewerServer(env.stderr(), env.CLIName(), ops.Client.BaseURL, gap, client.Health{})
+		warnNewerServer(env.stderr(), env.CLIName(), api.Client.BaseURL, gap, client.Health{})
 		cs = ss
 	}
 	// The name as given: an old one may take other arguments (CurrentTool).

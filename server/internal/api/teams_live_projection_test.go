@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/t3"
@@ -177,7 +178,7 @@ func TestTeamsLiveProjectionInitiatorOnly(t *testing.T) {
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	mux.Handle("/mcp", se.deps.Access.MCP(agenttools.HTTPHandler(&agenttools.Ops{Client: client.NewInProcess(se.h, srv.URL)})))
+	mux.Handle("/mcp", se.deps.Access.MCP(agenttools.HTTPHandler(&capability.API{Client: client.NewInProcess(se.h, srv.URL)})))
 	mux.Handle("/", se.h)
 	tool := func(token, name string, args map[string]any) string {
 		t.Helper()

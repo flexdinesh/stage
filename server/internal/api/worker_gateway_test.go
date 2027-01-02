@@ -15,6 +15,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -41,7 +42,7 @@ func gatewayEnv(t *testing.T) *env {
 	e := newEnv(t, withPublicURL, func(d *api.Deps) {
 		d.MCP = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { mcpHandler.ServeHTTP(w, r) })
 	})
-	mcpHandler = agenttools.HTTPHandler(&agenttools.Ops{Client: client.NewInProcess(e.h, "http://stage")})
+	mcpHandler = agenttools.HTTPHandler(&capability.API{Client: client.NewInProcess(e.h, "http://stage")})
 	return e
 }
 

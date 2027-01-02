@@ -1,6 +1,6 @@
 # Tasks
 
-Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes.
+Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes. The CLI and MCP tools are on the [task](../reference/task.md) page.
 
 `Task`:
 ```json

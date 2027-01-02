@@ -1,6 +1,7 @@
 package agenttools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -41,29 +42,20 @@ func RunnerGuide(cli string) string {
 	return strings.ReplaceAll(runnerGuide, "{cli}", cli)
 }
 
-// NewServer returns an MCP server exposing o.Profile's operations as tools
-// (every operation for the full profile).
-func NewServer(o *Ops) *mcp.Server {
-	instructions := Guide(o.cli())
-	if o.Profile == ProfileRunner {
-		instructions = RunnerGuide(o.cli())
+// NewServer returns an MCP server exposing p's operations as tools over api
+// (every operation for the full profile; "" is full).
+func NewServer(api *capability.API, p Profile) *mcp.Server {
+	cli := cmp.Or(api.CLI, "stage")
+	instructions := Guide(cli)
+	if p == ProfileRunner {
+		instructions = RunnerGuide(cli)
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "stage", Title: "stage", Version: Version},
 		&mcp.ServerOptions{Instructions: instructions})
 	s.AddReceivingMiddleware(declaredCalls, retiredDestinationInputs)
-	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	add(s, o, "start_task", "Launch an eligible task in a NEW harness session using its configured harness, now, even on a busy machine (see machine_capacity first). To do a task yourself in this session, task_claim it instead. Blocked tasks require user completion of their prerequisites.", nil, o.StartTask)
-	add(s, o, "discard_run", "Discard a task's run and move it back to backlog, to run it again in a new session: Stage stops following the run's session (its attempt stays readable) and holds the task until someone starts it (no automatic launch, never ready). stop (default true) stops an active session first; prompt replaces the prompt for the next run. Takes a done (not completed), failed, interrupted, cancelled, running or needs-input task; a claimed task is released instead. attempt (default current) guards against discarding a newer run; a repeat replays. Never on your own task.", nil, o.DiscardRun)
-	add(s, o, "pause_task", "Pause a task Stage runs: when turn (default) once the agent's current turn ends, or now to interrupt it. It reads paused (pause.pausedAt) once its session stopped, and keeps that session for resume_task. A task reported completed first completes as usual. Not a task an agent claimed. stop.state pending as in stop_task.", nil, o.PauseTask)
-	add(s, o, "resume_task", "Resume a paused task: its same session continues where it left off (start_task begins a new one instead). A pause that is still only requested is withdrawn. A member of a paused tree waits for tree_resume.", nil, o.ResumeTask)
-	add(s, o, "stop_task", "Interrupt a task's running session: the same as pause_task when now. stop.state pending: its machine may be offline; Stage sends the stop once it is back.", nil, o.StopTask)
-	add(s, o, "wait_task", "Wait until a task reaches a state (default: needs input or finished) or a timeout. On an agent-run task, question waits for the user's answer to your question (as ask_wait) and messageAfter for a new message from the user (both return question and messages).", ro, o.WaitTask)
-	addWorkTools(s, o, ro)
-
 	for _, c := range capabilities.All() {
-		c.AddTools(s, &o.API, o.Profile.lists)
+		c.AddTools(s, api, p.lists)
 	}
-
 	return s
 }
 
@@ -131,26 +123,16 @@ func retiredInputResult(field string) *mcp.CallToolResult {
 	return result
 }
 
-// add registers op as a tool with an inferred input schema. Results use
-// the REST shapes as JSON.
-func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnnotations, op func(context.Context, In) (Out, error)) {
-	if !o.Profile.lists(name) {
-		return
-	}
-	input := capability.InputSchema[In](runconfig.Schemas)
-	capability.AddTool(s, &o.API, &mcp.Tool{Name: name, Description: desc, Annotations: ann, InputSchema: input}, op)
-}
-
-// HTTPHandler serves streamable HTTP MCP over ops (no local file access). A
+// HTTPHandler serves streamable HTTP MCP over api's client (no local file access). A
 // request may name its caller with the agentctx.CallerHeader header.
 // That hint is provenance. The profile query parameter or ProfileHeader
 // selects the tools (ADR 0028; default full). The enclosing transport
 // authenticates each request before this handler passes its context to
 // the tools.
-func HTTPHandler(o *Ops) http.Handler {
+func HTTPHandler(api *capability.API) http.Handler {
 	servers := map[Profile]*mcp.Server{}
 	for _, p := range []Profile{ProfileFull, ProfileRunner} {
-		servers[p] = NewServer(&Ops{Client: o.Client, PollEvery: o.PollEvery, CLI: o.CLI, Profile: p})
+		servers[p] = NewServer(&capability.API{Client: api.Client, PollEvery: api.PollEvery, CLI: api.CLI}, p)
 	}
 	type profileKey struct{}
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {

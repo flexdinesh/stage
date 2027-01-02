@@ -1,6 +1,6 @@
 # Task sessions
 
-Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes.
+Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes. The CLI and MCP tools are on the [task](../reference/task.md) page.
 
 ## Session interaction (API v6)
 
@@ -44,8 +44,8 @@ or manage queued messages yet."). Review, compaction and stale steer targets ret
 The app answers and sends on the current Session tab and can also answer from needs-input rows.
 **Reads are agent routes, writes are a person's**
 ([ADR 0021](../adr/0021-agent-session-reads.md)). Agents read requests,
-activity and the queue (`list_requests`, `get_session_activity`,
-`queued_messages`; CLI `task requests|activity|queue`), their own task
+activity and the queue (`task_requests`, `task_activity`,
+`task_queue`; CLI `task requests|activity|queue`), their own task
 included. Answers, messages and queue writes are human routes that also
 refuse agent principals in personal mode (the shared agent socket, and
 requests the CLI or MCP mark with `Stage-Tool-Transport: mcp`): 403

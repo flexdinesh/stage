@@ -14,7 +14,7 @@ import (
 // ErrTimeout: a wait command timed out (exit 3).
 var ErrTimeout = errors.New("timed out")
 
-// WaitTaskArgs is wait_task.
+// WaitTaskArgs is task_wait.
 type WaitTaskArgs struct {
 	ID             int64    `json:"id"`
 	Until          []string `json:"until,omitempty" jsonschema:"states to wait for (default: needs_input done failed interrupted cancelled; with question or messageAfter: done failed interrupted cancelled)"`
@@ -23,7 +23,7 @@ type WaitTaskArgs struct {
 	MessageAfter   *int64   `json:"messageAfter,omitempty" jsonschema:"agent-run task: also return once the user leaves a message (a note) newer than this journal entry id (0: any message under the claim)"`
 }
 
-// WaitOut is wait_task.
+// WaitOut is task_wait and ask_wait.
 type WaitOut struct {
 	Task     client.Task `json:"task"`
 	Reached  bool        `json:"reached"`

@@ -410,7 +410,7 @@ func waitMCP(t *testing.T, h *http.Client, endpoint, token string, taskID int64)
 	s := connectMCP(t, h, endpoint, token)
 	done := make(chan error, 1)
 	go func() {
-		result, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "wait_task", Arguments: map[string]any{
+		result, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "task_wait", Arguments: map[string]any{
 			"id": taskID, "until": []string{"backlog"}, "timeoutSeconds": 30,
 		}})
 		if err == nil && result.IsError {

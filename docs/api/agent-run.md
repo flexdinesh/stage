@@ -1,6 +1,6 @@
 # Agent-run tasks
 
-Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes.
+Part of the [REST API reference](../api.md): read its conventions, enums and shared shapes too. Its section index finds a section named in quotes. The CLI and MCP tools are on the [task](../reference/task.md) page.
 
 A task can run without Stage launching it ([ADR 0016](../adr/0016-agent-run-tasks.md)). Whether Stage or an agent runs a tree is chosen when planning, with its `runBy` ([ADR 0023](../adr/0023-run-by.md)). An agent (any harness, any number of sessions or subagents, or an app outside Stage) reads the task or tree, claims it, does the work itself and reports the outcome. Stage launches nothing and watches no session for it; its state is what the agent reports. A person reports work finished elsewhere through the same report route. These are agent routes: people and agents call them alike. The caller session (`Stage-Caller-Session`, which the CLI and MCP tools send) is recorded on the claim. A claim is exclusive by default ([ADR 0025](../adr/0025-ready-work-and-exclusive-claims.md)): it holds the task for that session, and another session's claim is 409 `claim_held`; reports and release stay open to anyone. A request naming no caller session is valid (its claim holds for callers that name none). `actor` on a claim is `agent` for an agent principal, else `user`.
 

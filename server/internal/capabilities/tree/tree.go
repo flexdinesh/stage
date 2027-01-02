@@ -91,7 +91,7 @@ var Capability = capability.Capability{
 		{
 			Verb: "resume", Effect: capability.Write,
 			Route: "POST /api/trees/{id}/resume", Formerly: []string{"resume_tree"}, Handler: capability.Handle(Resume),
-			Description: "Resume a paused tree: work that is ready starts again and the members its pause interrupted continue in their sessions (tasks). Members paused on their own stay paused. errors lists members that could not continue: restart those with start_task.",
+			Description: "Resume a paused tree: work that is ready starts again and the members its pause interrupted continue in their sessions (tasks). Members paused on their own stay paused. errors lists members that could not continue: restart those with task_start.",
 		},
 		{
 			Verb: "target", Effect: capability.Write,
