@@ -29,9 +29,6 @@ func (s *server) gatewayAdmits(r *http.Request) bool {
 	case "/api/":
 		// Unknown paths and methods keep their own answer.
 		return true
-	case "POST /api/project-groups/membership":
-		// An agent route everywhere else, never for a machine token.
-		return false
 	}
 	return s.routes[pattern].audience == agentRoute
 }

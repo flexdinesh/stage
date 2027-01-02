@@ -160,7 +160,7 @@ that the main has requested a fresh watch sample after a gap.
 ## `/api/worker/gateway/api/...` and `/api/worker/gateway/mcp`
 A worker's agent gateway forwards the local `/api/...` and `/mcp` requests of agents on its machine here ([runtime.md](../runtime.md#agent-gateway)), any method, with the machine token and `Stage-Api-Version` (the worker route checks above apply first). The server serves the rest of the path as that same request on its own `/api` or `/mcp`, with the same handlers, bodies, statuses and streams, and with the token's machine as the forwarding machine: writes record it as `sourceMachineId` ([Users](access.md#users)). The `Authorization` header is dropped before the inner request; `Stage-Caller-Session` and body caller fields (`callerSession`, `sourceSession`, `originSession`) pass unchanged.
 
-- Only agent routes are served, in both access modes. Every other registered route returns 403 `gateway_forbidden`, as does `POST /api/project-groups/membership`. `GET /api/health` and `GET /api/auth/status` are served; unknown paths and wrong methods keep their usual answer.
+- Only agent routes are served, in both access modes. Every other registered route returns 403 `gateway_forbidden`. `GET /api/health` and `GET /api/auth/status` are served; unknown paths and wrong methods keep their usual answer.
 - Shared gateway requests require a valid private-socket attestation in
   `Stage-Private-Worker-Gateway` along with the machine token. See
   [Agent gateway](../runtime.md#agent-gateway).
