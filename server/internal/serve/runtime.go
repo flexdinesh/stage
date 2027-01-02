@@ -28,6 +28,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/machineload"
 	"github.com/flexdinesh/stage/server/internal/notify"
+	"github.com/flexdinesh/stage/server/internal/packages"
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/release"
 	"github.com/flexdinesh/stage/server/internal/remote"
@@ -48,6 +49,7 @@ type workRuntime struct {
 	cliName  string // the CLI agent instructions name
 	registry *harness.Registry
 	skill    *agentskill.Manager // the Stage skill of this machine's agents
+	packages *packages.Machine   // what this machine offers to install
 
 	local    *localMachine
 	machines *machine.Set // local, plus one per joined worker
@@ -150,6 +152,7 @@ func composeRuntime(ctx context.Context, o Options, h *host, a *accessMode, stor
 		registry: harnesses.Registry(),
 	}
 	tools := &toolpath.Resolver{Getenv: cfg.Getenv}
+	rt.packages = &packages.Machine{Packages: harnesses.Packages(), Tools: tools}
 	exe, _ := os.Executable()
 	rt.skill = install.Skill(install.Deps{Platform: install.Platform{Home: home}, Identity: buildinfo.Identity}, exe, func(command string) bool {
 		_, err := tools.LookPath(command)

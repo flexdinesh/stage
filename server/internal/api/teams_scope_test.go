@@ -393,7 +393,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			"POST /api/tasks/{id}/attempts/{attempt}/secret-requests/{ref}/decision",
 			// Elevated commands: a run's owner answers, a machine's owner runs.
 			"POST /api/elevated", "GET /api/elevated/{id}", "POST /api/elevated/{id}/decision", "POST /api/elevated/{id}/reply",
-			"POST /api/elevated/{id}/stop", "GET /api/tasks/{id}/elevated", "GET /api/machines/{id}/elevated", "POST /api/machines/{id}/elevated",
+			"POST /api/elevated/{id}/stop", "GET /api/tasks/{id}/elevated", "GET /api/machines/{id}/elevated", "POST /api/machines/{id}/elevated", "GET /api/machines/{id}/packages",
 			"DELETE /api/schedules/{id}", "DELETE /api/tasks/{id}", "DELETE /api/trees/{id}", "DELETE /api/trees/{id}/tasks/{taskId}",
 			"GET /api/schedules", "GET /api/schedules/{id}", "GET /api/tasks", "GET /api/tasks/ready", "GET /api/tasks/{id}",
 			"GET /api/tasks/{id}/completion-preview", "GET /api/trees", "GET /api/trees/{id}",

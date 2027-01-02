@@ -36,7 +36,8 @@ var Module = harness.Module{
 # T3_BIN=
 `,
 	},
-	Owners: []string{"internal/t3/", "internal/t3setup/", "internal/cli/slots_t3.go"},
+	Owners:  []string{"internal/t3/", "internal/t3setup/", "internal/cli/slots_t3.go"},
+	Package: &t3Package,
 }
 
 func compose(ctx context.Context, p harness.Ports) (harness.Composition, error) {

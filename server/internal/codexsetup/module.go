@@ -14,6 +14,7 @@ var Module = harness.Module{
 	Compose:          compose,
 	ValidateSettings: validateSettings,
 	Owners:           []string{"internal/codex/", "internal/codexsetup/"},
+	Package:          &codexPackage,
 }
 
 func compose(ctx context.Context, p harness.Ports) (harness.Composition, error) {

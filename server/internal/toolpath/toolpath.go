@@ -152,7 +152,7 @@ func Dirs(home string) []string {
 		for _, d := range []string{
 			".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin",
 			".local/share/pnpm", ".local/share/pnpm/bin", "Library/pnpm", "Library/pnpm/bin",
-			".local/share/mise/shims",
+			".local/share/mise/shims", ".opencode/bin",
 		} {
 			dirs = append(dirs, filepath.Join(home, d))
 		}

@@ -23,7 +23,8 @@ var Module = harness.Module{
 	Env: harness.EnvOptions{
 		Removed: []string{"OPENCODE_URL", "OPENCODE_PUBLIC_URL", "OPENCODE_WEB_URL", "OPENCODE_USERNAME", "OPENCODE_PASSWORD"},
 	},
-	Owners: []string{"internal/opencode/", "internal/opencodesetup/", "internal/cli/slots_opencode.go"},
+	Owners:  []string{"internal/opencode/", "internal/opencodesetup/", "internal/cli/slots_opencode.go"},
+	Package: &openCodePackage,
 }
 
 func compose(ctx context.Context, p harness.Ports) (harness.Composition, error) {

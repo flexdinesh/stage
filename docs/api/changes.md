@@ -191,6 +191,8 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 
 - Worker update recovery (additive, no version bump; [ADR 0045](../adr/0045-worker-update-recovery.md)): `Machine.update` adds `problem` and `retry`, `update.last` adds `fix`; event `update_blocked`, group `machine:<id>`, tag `machine-<id>`. New machines default to the `auto` policy. `POST /api/machines/{id}/update` asks a worker that said it cannot update itself again, instead of refusing at once. Migration 0106.
 
+- Machine packages (additive, no version bump; [ADR 0051](../adr/0051-machine-packages.md)): `GET /api/machines/{id}/packages`, for people only. Workers answer `worker.packages`.
+
 Task detail and MCP `get_task` omit the former `batch` field. To list tasks created by a session, use `originConnectionId` and `originSessionId` on `GET /api/tasks` or `list_tasks {originSession}` in MCP.
 
 Removed inputs return 400. MCP and CLI surface the same validation text where applicable. The push endpoint checks removed fields in the raw request before strict decoding or ingest. In the message, `i` is the zero-based observation index.
