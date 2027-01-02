@@ -215,9 +215,11 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		`INSERT INTO tasks(id,project_id,title,prompt) VALUES(6,4,'T','p')`,
 		`INSERT INTO notifications(event,title,url) VALUES('done','Old run','/tasks/5')`,
 		`UPDATE notification_preferences SET notify_events='["failed"]' WHERE user_id=1`,
+		`UPDATE team_notification_preferences SET notify_events='["update_blocked"]' WHERE user_id=1`,
 	), check: func(t *testing.T, pool *sql.DB) {
 		wantTeamRows(t, pool, `SELECT event, url FROM notifications WHERE text IS NULL AND request_id IS NULL`, "done|/tasks/5")
 		wantPGRows(t, pool, `SELECT notify_events::text FROM notification_preferences WHERE user_id=1`, `["failed", "agent_message"]`)
+		wantPGRows(t, pool, `SELECT notify_events::text FROM team_notification_preferences WHERE user_id=1`, `["update_blocked"]`)
 		const insert = `INSERT INTO notifications(event,task_id,title,url,text,request_id) VALUES('agent_message',6,'T','/tasks/6','Hi','n-1')`
 		if _, err := pool.Exec(insert); err != nil {
 			t.Fatal(err)

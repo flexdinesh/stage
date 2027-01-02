@@ -1450,7 +1450,8 @@ and paging. (Thread search was removed with API v3.)
   printed or was sent. Ended ones are removed after 90 days. Machines get
   `elevated`, `ask` (default) or `off`.
 - **0109 `agent_messages`** adds `agent_message` to the `notifications.event`
-  check and to every saved filter (user and team), and nullable `text` and
+  check and to the saved filters (user and team) that have an event other than
+  `update_blocked`, so all off stays off, and nullable `text` and
   `request_id` with their [unique index](#notification-receipts). SQLite
   rebuilds `notifications`.
 - **No business rules in triggers.** Journal events are written by Go in the

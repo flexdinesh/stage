@@ -1,7 +1,9 @@
 -- +goose Up
 -- Agent messages (docs/reference/notify.md). Notifications gain the
--- agent_message event, on by default: saved filters gain it. text is the
--- message, request_id makes the agent's retry the same entry.
+-- agent_message event, on by default: saved filters gain it, but one that lets
+-- nothing of the user's work through (0106 added update_blocked to those too)
+-- stays as it is. text is the message, request_id makes the agent's retry the
+-- same entry.
 -- The rebuild widens the event check; legacy_alter_table keeps the recipients'
 -- and scopes' references to notifications.
 -- +goose NO TRANSACTION
@@ -36,9 +38,9 @@ CREATE INDEX notifications_unread_idx ON notifications (id) WHERE read_at IS NUL
 CREATE UNIQUE INDEX notifications_request_idx ON notifications (task_id, request_id) WHERE request_id IS NOT NULL;
 
 UPDATE notification_preferences SET notify_events=json_insert(notify_events,'$[#]','agent_message')
- WHERE NOT EXISTS (SELECT 1 FROM json_each(notify_events) WHERE value='agent_message');
+ WHERE EXISTS (SELECT 1 FROM json_each(notify_events) WHERE value<>'update_blocked');
 UPDATE team_notification_preferences SET notify_events=json_insert(notify_events,'$[#]','agent_message')
- WHERE NOT EXISTS (SELECT 1 FROM json_each(notify_events) WHERE value='agent_message');
+ WHERE EXISTS (SELECT 1 FROM json_each(notify_events) WHERE value<>'update_blocked');
 
 COMMIT;
 PRAGMA legacy_alter_table=OFF;

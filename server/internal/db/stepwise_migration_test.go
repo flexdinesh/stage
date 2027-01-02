@@ -217,6 +217,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		wantRows(t, pool, `SELECT notification_id,user_id FROM notification_recipients`, "41|1")
 		wantRows(t, pool, `SELECT notification_id,team_id FROM notification_scopes`, "41|1")
 		wantRows(t, pool, `SELECT notify_events FROM notification_preferences WHERE user_id=1`, `["failed","agent_message"]`)
+		wantRows(t, pool, `SELECT notify_events FROM team_notification_preferences WHERE user_id=1`, `["update_blocked"]`)
 		mustExec(t, pool, `DELETE FROM notifications WHERE id=41`)
 		wantRows(t, pool, `SELECT count(*) FROM notification_recipients`, "0")
 		const insert = `INSERT INTO notifications(event,task_id,title,url,text,request_id) VALUES('agent_message',6,'T','/tasks/6','Hi','n-1')`
@@ -228,8 +229,8 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	}}},
 }
 
-// v0109Seed has an entry with a receipt and a scope, a saved filter and a
-// task.
+// v0109Seed has an entry with a receipt and a scope, a saved filter, one with
+// every event of the user's work off, and a task.
 var v0109Seed = []string{
 	`INSERT INTO projects(id,title) VALUES(4,'P')`,
 	`INSERT INTO tasks(id,project_id,title,prompt) VALUES(6,4,'T','p')`,
@@ -238,6 +239,7 @@ var v0109Seed = []string{
 	`INSERT INTO notification_recipients(notification_id,user_id) VALUES(41,1)`,
 	`INSERT INTO notification_scopes(notification_id,team_id,visibility) VALUES(41,1,'team')`,
 	`UPDATE notification_preferences SET notify_events='["failed"]' WHERE user_id=1`,
+	`UPDATE team_notification_preferences SET notify_events='["update_blocked"]' WHERE user_id=1`,
 }
 
 // v0106Seed has an entry with a receipt and a scope, saved filters, a machine
