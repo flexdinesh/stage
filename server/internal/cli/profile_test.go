@@ -29,8 +29,8 @@ func TestMCPProfileFlags(t *testing.T) {
 			t.Fatalf("runner tools lack %s:\n%s", name, out)
 		}
 	}
-	if strings.Contains(out, "create_task") {
-		t.Fatalf("runner tools list create_task:\n%s", out)
+	if strings.Contains(out, "task_create") {
+		t.Fatalf("runner tools list task_create:\n%s", out)
 	}
 	for _, args := range [][]string{{"tools", "--profile", "planner"}, {"mcp", "--profile", "planner"}, {"setup", "mcp", "--profile", "planner"}} {
 		if code, _, stderr := h.run("", args...); code != 2 || !strings.Contains(stderr, "unknown MCP profile") {

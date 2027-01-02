@@ -162,7 +162,9 @@ func (f *teamsAgentFixture) rotateAs(home, password string, user, team int64, ta
 	return path
 }
 
-func agentEnv(file string) map[string]string { return map[string]string{"STAGE_AGENT_CREDENTIAL_FILE": file} }
+func agentEnv(file string) map[string]string {
+	return map[string]string{"STAGE_AGENT_CREDENTIAL_FILE": file}
+}
 
 func wantOnly(t *testing.T, label, text string, has []string, hasNot ...string) {
 	t.Helper()
@@ -226,7 +228,7 @@ func TestTeamsAgentBindingAcrossTransports(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			wantOnly(t, "blue agent", f.cli(0, agentEnv(blueFile), "", "call", "list_tasks", "{}"), []string{"blue work"}, "default work", "owner secret")
+			wantOnly(t, "blue agent", f.cli(0, agentEnv(blueFile), "", "call", "task_list", "{}"), []string{"blue work"}, "default work", "owner secret")
 		}()
 	}
 	wg.Wait()
@@ -252,9 +254,9 @@ func TestTeamsAgentBindingAcrossTransports(t *testing.T) {
 	defer stdio.Close()
 	stdioTasks := func(wantError bool) string {
 		t.Helper()
-		out, err := stdio.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_tasks", Arguments: map[string]any{"finished": "all"}})
+		out, err := stdio.CallTool(t.Context(), &mcp.CallToolParams{Name: "task_list", Arguments: map[string]any{"finished": "all"}})
 		if err != nil || out.IsError != wantError {
-			t.Fatalf("stdio list_tasks: want error %v, got %v (%s) %v", wantError, out.IsError, mcpText(out), err)
+			t.Fatalf("stdio task_list: want error %v, got %v (%s) %v", wantError, out.IsError, mcpText(out), err)
 		}
 		return mcpText(out)
 	}
@@ -292,7 +294,7 @@ func TestTeamsAgentBindingAcrossTransports(t *testing.T) {
 			return "", err
 		}
 		defer s.Close()
-		out, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_tasks", Arguments: map[string]any{"finished": "all"}})
+		out, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "task_list", Arguments: map[string]any{"finished": "all"}})
 		if err == nil && out.IsError {
 			err = fmt.Errorf("%s", mcpText(out))
 		}

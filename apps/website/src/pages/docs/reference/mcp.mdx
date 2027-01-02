@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `context_show`, `list_ready`, `claim_next`, `get_task`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `report_task`, `set_work_details`, `release_task`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `context_show`, `list_ready`, `claim_next`, `task_show`, `tree_show`, `claim_task`, `journal_add`, `journal_list`, `journal_show`, `note_list`, `note_show`, `note_create`, `note_edit`, `ask_user`, `ask_wait`, `notify_user`, `report_task`, `set_work_details`, `release_task`, `wait_task`, `secret_request`, `secret_run`, `secret_status`, `exec_run` and `exec_status`.
 
 ### Caller identity
 
@@ -36,13 +36,13 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 
 | Action | Tools |
 |---|---|
-| Find and inspect | `list_tasks`, `get_task`, `wait_task` |
-| Save or revise | `create_task`, `update_task`, `duplicate_task` |
+| Find and inspect | `task_list`, `task_show`, `wait_task` |
+| Save or revise | `task_create`, `task_edit`, `task_duplicate` |
 | Launch, pause or resume | `start_task`, `pause_task`, `resume_task`, `stop_task`, `discard_run` |
 | Close or reopen | `close_task`, `reopen_task` |
-| Hide or delete | `archive_task`, `delete_task` |
+| Hide or delete | `task_archive`, `task_delete` |
 
-`create_task` saves to backlog by default. Provide `project` to plan or select `connectionId` and `workspaceId` from `project_list` to launch. Use `start` for an immediate launch or `claim` to take the work yourself.
+`task_create` saves to backlog by default. Provide `project` to plan or select `connectionId` and `workspaceId` from `project_list` to launch. Use `start` for an immediate launch or `claim` to take the work yourself.
 
 ### Agent work
 
@@ -57,7 +57,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
 | Read and write journal entries | `journal_list`, `journal_show`, `journal_add` |
 
-Use `brief: true` on `get_task` or `tree_show` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
+Use `brief: true` on `task_show` or `tree_show` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
 
 | State | Include |
 |---|---|
@@ -73,7 +73,7 @@ To ask a question use `ask_user` with `question` and optional `options`, then `a
 |---|---|
 | Find or read | `tree_list`, `tree_show` |
 | Link tasks or change settings | `tree_create`, `tree_edit` |
-| Edit membership and dependencies | `tree_add`, `tree_remove`, `set_needs` |
+| Edit membership and dependencies | `tree_add`, `tree_remove`, `task_needs` |
 | Choose destinations and launch | `tree_target`, `tree_start` |
 | Pause or resume | `tree_pause`, `tree_resume` |
 | Finish or reopen | `tree_complete`, `tree_close`, `tree_reopen` |
@@ -125,4 +125,4 @@ From a task Stage started, `exec_run` asks you to [run one command](/docs/guides
 | Discover and run harness actions | `harness_action_list`, `harness_action_run` |
 | Read saved snippets | `snippet_list`, `snippet_show` |
 | Save, change or remove snippets | `snippet_create`, `snippet_edit`, `snippet_delete` |
-| Remove an image from a backlog task, a schedule or an upload | `delete_attachment` |
+| Remove an image from a backlog task, a schedule or an upload | `task_attachment_delete` |

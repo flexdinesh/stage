@@ -19,7 +19,7 @@ Not for:
 
 Title, members, the needs between them, who runs them (`runBy`), the review they inherit, outcome, pause and archive.
 
-It does not own the tasks: prompt, run, session and report are the [task](../api/tasks.md)'s, and removing a member or dissolving the tree keeps them. What happened is in the tree's [journal](journal.md).
+It does not own the tasks: prompt, run, session and report are the [task](task.md)'s, and removing a member or dissolving the tree keeps them. What happened is in the tree's [journal](journal.md).
 
 ## Who may call it
 
@@ -52,7 +52,7 @@ On the server. Starting, pausing and resuming members reaches their harness thro
 - **`rm` takes a task, not a tree.** `stage tree rm TASK_ID` is `remove`: the task leaves its tree and stays. Deleting a tree and its tasks is `delete`, or its older spelling `rm-tree`.
 - `complete` and `close` are two outcomes with the same flags (`--reason`, `--request-id`). `done` was removed: it exits 2 and names both.
 - CLI only: `archive ID [--undo]`, which is `tree_edit` with `archived` (`POST /api/trees/:id/archive` and `unarchive`).
-- `stage tree journal` belongs to the [journal](journal.md), and `stage tree next` and `stage task needs` (`set_needs`) to the [task](../api/agent-run.md).
+- `stage tree journal` belongs to the [journal](journal.md), and `stage tree next` and `stage task needs` (`task_needs`) to the [task](../api/agent-run.md).
 - `tree_remove` takes only `taskId`: it finds the tree itself.
 
 Flags: `stage tree --help`. MCP inputs: `stage tools NAME`.
@@ -178,7 +178,7 @@ A `reason` holds 16 KiB. Members launch at most 4 at once per connection. `TreeD
 
 ## Composes with
 
-- **Task**: a member is an ordinary task. `create_task` takes `treeId` and `needs`, and a [launch or claim brief](../api/agent-run.md) carries each need's accepted result.
+- **Task**: a member is an ordinary task. `task_create` takes `treeId` and `needs`, and a [launch or claim brief](../api/agent-run.md) carries each need's accepted result.
 - **Journal**: `treeId` names the tree's journal.
 - **Machine, harness**: ids for `tree_target` come from `machine_list`, `harness_list` and `harness_models`.
 - **Context**: `context_read` and `stage show` open a `/trees/:id` link.

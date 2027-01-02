@@ -8,8 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/api"
 	contextcap "github.com/flexdinesh/stage/server/internal/capabilities/context"
 	"github.com/flexdinesh/stage/server/internal/capabilities/project"
+	taskcap "github.com/flexdinesh/stage/server/internal/capabilities/task"
 	"github.com/flexdinesh/stage/server/internal/capability"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
@@ -212,14 +211,14 @@ func TestToolList(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	want := []string{
-		"project_list", "harness_models", "list_tasks", "get_task", "create_task", "update_task",
-		"delete_task", "archive_task", "start_task", "stop_task", "pause_task", "resume_task", "duplicate_task",
-		"wait_task", "set_needs",
+		"project_list", "harness_models", "task_list", "task_show", "task_create", "task_edit",
+		"task_delete", "task_archive", "start_task", "stop_task", "pause_task", "resume_task", "task_duplicate",
+		"wait_task", "task_needs",
 		"harness_action_list", "harness_action_run",
 		"project_show", "project_group_list", "project_group_show", "harness_connections",
 		"machine_list", "machine_show", "harness_list", "harness_status", "harness_preferences",
 		"project_create", "project_edit", "project_events", "project_membership_preview", "project_membership_set",
-		"delete_attachment",
+		"task_attachment_delete",
 		"reopen_task", "list_requests", "get_session_activity", "queued_messages",
 		"project_workspace_sources", "project_workspace_add",
 	}
@@ -265,15 +264,15 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 
 	// The caller creates and claims its own task, then a follow-up that needs it.
 	var mine client.TaskClaim
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "Planner", "prompt": "plan it", "claim": true}, &mine)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "Planner", "prompt": "plan it", "claim": true}, &mine)
 	var tk client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": e.workspaceID(p.Bindings[0]), "title": "Follow-up", "prompt": "do it", "needs": []int64{mine.Task.ID}, "executionConfig": map[string]any{"model": t3.ModelKey("claude", "claude-haiku-5-5"), "options": []any{map[string]any{"id": "effort", "value": "high"}}}}, &tk)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": e.workspaceID(p.Bindings[0]), "title": "Follow-up", "prompt": "do it", "needs": []int64{mine.Task.ID}, "executionConfig": map[string]any{"model": t3.ModelKey("claude", "claude-haiku-5-5"), "options": []any{map[string]any{"id": "effort", "value": "high"}}}}, &tk)
 	if tk.ProjectID != p.ID || tk.State != db.StateBacklog || len(tk.Needs) != 1 || tk.Readiness == nil || *tk.Readiness != db.ReadinessBlocked ||
 		tk.OriginSession == nil || *tk.OriginSession != *e.t3(s) || tk.ExecutionConfig == nil || len(tk.ExecutionConfig.Options) != 1 || tk.ExecutionConfig.Options[0].ID != "effort" {
 		t.Fatalf("task %+v", tk)
 	}
 	var me client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": tk.Needs[0]}, &me)
+	mustCall(t, cs, "task_show", map[string]any{"id": tk.Needs[0]}, &me)
 	if me.ID != mine.Task.ID || me.State != db.StateRunning || me.AgentRun == nil || me.AgentRun.Session == nil || *me.AgentRun.Session != *e.t3(s) ||
 		me.TreeID == nil || *me.TreeID != *tk.TreeID {
 		t.Fatalf("caller task %+v", me.Task)
@@ -287,7 +286,7 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 	// Explicit project wins; arguments override the environment. Without a
 	// connectionId the task has no harness: the caller's is not borrowed.
 	var tk2 client.Task
-	mustCall(t, cs, "create_task", map[string]any{"title": "B", "prompt": "x", "project": other.Title}, &tk2)
+	mustCall(t, cs, "task_create", map[string]any{"title": "B", "prompt": "x", "project": other.Title}, &tk2)
 	if tk2.ProjectID != other.ID || tk2.ConnectionID != nil || tk2.WorkspaceID != "" {
 		t.Fatalf("explicit project: %+v", tk2)
 	}
@@ -299,10 +298,10 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 
 	// afterMe was removed: create and claim your task, then use needs.
 	noCaller := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/agent"}})
-	if msg := call(t, noCaller, "create_task", map[string]any{"project": "1", "title": "c", "prompt": "x", "afterMe": true}, nil); !strings.Contains(msg, "afterMe") {
+	if msg := call(t, noCaller, "task_create", map[string]any{"project": "1", "title": "c", "prompt": "x", "afterMe": true}, nil); !strings.Contains(msg, "afterMe") {
 		t.Fatalf("removed afterMe accepted: %q", msg)
 	}
-	if msg := call(t, noCaller, "create_task", map[string]any{"title": "c", "prompt": "x", "project": "nope", "connectionId": dbtest.T3Connection}, nil); !strings.Contains(msg, "no project") {
+	if msg := call(t, noCaller, "task_create", map[string]any{"title": "c", "prompt": "x", "project": "nope", "connectionId": dbtest.T3Connection}, nil); !strings.Contains(msg, "no project") {
 		t.Fatalf("unknown project: %q", msg)
 	}
 
@@ -316,12 +315,12 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": tk.ID}, &got)
+	mustCall(t, cs, "task_show", map[string]any{"id": tk.ID}, &got)
 	if got.State != db.StateBacklog || got.Readiness == nil || *got.Readiness != db.ReadinessBlocked {
 		t.Fatalf("after T3 settlement %+v", got.Task)
 	}
-	var rows agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", map[string]any{"project": fmt.Sprint(p.ID), "states": []string{"running"}}, &rows)
+	var rows taskcap.ListOut
+	mustCall(t, cs, "task_list", map[string]any{"project": fmt.Sprint(p.ID), "states": []string{"running"}}, &rows)
 	if rows.Total != 1 || rows.Tasks[0].ID != mine.Task.ID {
 		t.Fatalf("list %+v", rows)
 	}
@@ -330,7 +329,7 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 	if err := e.runner.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	mustCall(t, cs, "get_task", map[string]any{"id": tk.ID}, &got)
+	mustCall(t, cs, "task_show", map[string]any{"id": tk.ID}, &got)
 	if got.State != db.StateRunning {
 		t.Fatalf("dependent after acceptance %+v", got.Task)
 	}
@@ -348,36 +347,6 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 	}
 }
 
-func TestCreateTaskDefaultsCarryModelNotModes(t *testing.T) {
-	e := newEnv(t)
-	e.project("/w/defaults")
-	provider, model := "claude", "claude-haiku-5-5"
-	// The pin is the connection's; permission and mode are never stored with it.
-	pin := &execution.Config{Model: t3.ModelKey(provider, model), Options: []execution.ModelOption{{ID: "effort", Value: execution.StringValue("high")}}, Permission: "approval-required", Mode: "plan"}
-	if _, err := e.store.SetNewTaskConfig(t.Context(), e.store.ActiveID(db.LocalMachine, "t3"), pin); err != nil {
-		t.Fatal(err)
-	}
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/defaults"}})
-	var tk client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "d", "prompt": "x"}, &tk)
-	if c := tk.ExecutionConfig; c == nil || c.Model != t3.ModelKey(provider, model) || len(c.Options) != 1 || c.Mode == "plan" || c.Permission == "approval-required" {
-		t.Fatalf("pinned config %+v", tk.ExecutionConfig)
-	}
-	// The removed T3 model arguments are refused by the tool schema.
-	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "e", "prompt": "x", "interactionMode": "plan", "runtimeMode": "auto"}, nil); !strings.Contains(msg, "interactionMode") {
-		t.Fatalf("removed arguments: %q", msg)
-	}
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "e", "prompt": "x", "executionConfig": map[string]any{"mode": "plan", "permission": "auto"}}, &tk)
-	if c := tk.ExecutionConfig; c == nil || c.Model != t3.ModelKey(provider, model) || c.Mode != "plan" || c.Permission != "auto" {
-		t.Fatalf("explicit modes dropped: config %+v", tk.ExecutionConfig)
-	}
-	// An explicit model wins over the pin: none of its options are merged in.
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "f", "prompt": "x", "executionConfig": map[string]any{"model": t3.ModelKey(provider, model)}}, &tk)
-	if c := tk.ExecutionConfig; c == nil || c.Model != t3.ModelKey(provider, model) || len(c.Options) != 0 {
-		t.Fatalf("explicit model %+v", tk.ExecutionConfig)
-	}
-}
-
 func TestWaitTaskRejectsSettled(t *testing.T) {
 	cs := connect(t, &agenttools.Ops{Client: client.New("http://127.0.0.1:1")})
 	args := map[string]any{"id": 1, "until": []string{"done", "settled"}}
@@ -388,8 +357,8 @@ func TestWaitTaskRejectsSettled(t *testing.T) {
 	if msg := call(t, cs, "wait_task", args, nil); msg != `until: invalid state "unknown" (want one of backlog, launching, running, needs_input, done, failed, interrupted, cancelled)` {
 		t.Fatalf("wait_task unknown: %q", msg)
 	}
-	if msg := call(t, cs, "list_tasks", map[string]any{"states": []string{"settled"}}, nil); msg != "state settled was removed in API v9; use state done (completedAt marks acceptance)" {
-		t.Fatalf("list_tasks settled: %q", msg)
+	if msg := call(t, cs, "task_list", map[string]any{"states": []string{"settled"}}, nil); msg != "state settled was removed in API v9; use state done (completedAt marks acceptance)" {
+		t.Fatalf("task_list settled: %q", msg)
 	}
 }
 
@@ -400,7 +369,7 @@ func TestLifecycleWaitTools(t *testing.T) {
 	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/life"}, PollEvery: 10 * time.Millisecond})
 
 	var a, b client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "a", "prompt": "x", "start": true}, &a)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "a", "prompt": "x", "start": true}, &a)
 	if a.State == db.StateBacklog || a.ExternalSessionID == nil || a.WorkspaceID != workspace {
 		t.Fatalf("start=true %+v", a)
 	}
@@ -409,14 +378,14 @@ func TestLifecycleWaitTools(t *testing.T) {
 	if caller.WorkspaceID != workspace || caller.CallerTaskID == nil || *caller.CallerTaskID != a.ID {
 		t.Fatalf("launched caller context: %+v", caller)
 	}
-	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "b", "prompt": "y", "needs": []int64{a.ID}, "start": true}, nil); !strings.Contains(msg, "cannot also start now") {
+	if msg := call(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "b", "prompt": "y", "needs": []int64{a.ID}, "start": true}, nil); !strings.Contains(msg, "cannot also start now") {
 		t.Fatalf("needs with start=true: %q", msg)
 	}
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "b", "prompt": "y", "needs": []int64{a.ID}}, &b)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "b", "prompt": "y", "needs": []int64{a.ID}}, &b)
 	if !slices.Equal(b.Needs, []int64{a.ID}) || b.TreeID == nil {
 		t.Fatalf("needs %+v", b)
 	}
-	mustCall(t, cs, "update_task", map[string]any{"id": b.ID, "title": "b2"}, &b)
+	mustCall(t, cs, "task_edit", map[string]any{"id": b.ID, "title": "b2"}, &b)
 	if b.Title != "b2" {
 		t.Fatalf("update %+v", b)
 	}
@@ -436,9 +405,9 @@ func TestLifecycleWaitTools(t *testing.T) {
 	}
 
 	var dup client.Task
-	mustCall(t, cs, "duplicate_task", map[string]any{"id": b.ID}, &dup)
-	var del agenttools.DeletedOut
-	mustCall(t, cs, "delete_task", map[string]any{"id": dup.ID}, &del)
+	mustCall(t, cs, "task_duplicate", map[string]any{"id": b.ID}, &dup)
+	var del capability.Deleted
+	mustCall(t, cs, "task_delete", map[string]any{"id": dup.ID}, &del)
 	if !del.Deleted {
 		t.Fatal("delete")
 	}
@@ -476,62 +445,13 @@ func readiness(t client.Task) string {
 	return string(*t.Readiness)
 }
 
-func TestTreeDefaultsToRunByStage(t *testing.T) {
-	e := newEnv(t)
-	e.project("/w/default-stage")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/default-stage"}})
-	var a, b client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "a", "prompt": "a"}, &a)
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "b", "prompt": "b"}, &b)
-	if a.RunBy != db.RunByStage {
-		t.Fatalf("standalone default run by %q", a.RunBy)
-	}
-	var tree client.TreeDetail
-	mustCall(t, cs, "tree_create", map[string]any{
-		"title": "Defaults", "tasks": []map[string]any{{"id": a.ID}, {"id": b.ID, "needs": []int64{a.ID}}},
-	}, &tree)
-	if tree.RunBy != db.RunByStage {
-		t.Fatalf("tree_create without runBy: %+v", tree.RunBy)
-	}
-	for _, m := range tree.Tasks {
-		if m.RunBy != db.RunByStage {
-			t.Fatalf("member must follow its tree: %+v", m)
-		}
-	}
-	var d, x client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "d", "prompt": "d"}, &d)
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "x", "prompt": "x", "needs": []int64{d.ID}}, &x)
-	if x.TreeID == nil || x.RunBy != db.RunByStage {
-		t.Fatalf("implicit tree from needs must be run by Stage: %+v", x)
-	}
-	var solo client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "solo", "prompt": "s", "runBy": "agent"}, &solo)
-	if solo.RunBy != db.RunByAgent {
-		t.Fatalf("standalone runBy agent: %+v", solo.RunBy)
-	}
-	mustCall(t, cs, "update_task", map[string]any{"id": solo.ID, "runBy": "stage"}, &solo)
-	if solo.RunBy != db.RunByStage {
-		t.Fatalf("update_task runBy stage: %+v", solo.RunBy)
-	}
-	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "m", "prompt": "m", "needs": []int64{d.ID}, "runBy": "agent"}, nil); !strings.Contains(msg, "runBy is set on the tree") {
-		t.Fatalf("member create_task runBy: %q", msg)
-	}
-	if msg := call(t, cs, "update_task", map[string]any{"id": x.ID, "runBy": "agent"}, nil); !strings.Contains(msg, "runBy is set on the tree") {
-		t.Fatalf("member update_task runBy: %q", msg)
-	}
-	guide := agenttools.Guide("stage")
-	if strings.Contains(guide, "startMode") || strings.Contains(guide, "claim_tree") || !strings.Contains(guide, "not to avoid launches you were asked for") {
-		t.Fatal("guide must describe runBy and not steer agents to agent to avoid launches")
-	}
-}
-
 func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/run-by")
 	workspace := e.workspaceID(p.Bindings[0])
 	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/run-by"}})
 	var root client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "root", "prompt": "root", "start": true}, &root)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "root", "prompt": "root", "start": true}, &root)
 	var tree client.TreeDetail
 	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "Agent work", "runBy": "agent", "tasks": []map[string]any{{"id": root.ID}},
@@ -542,7 +462,7 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	var members []client.Task
 	for _, title := range []string{"one", "two"} {
 		var member client.Task
-		mustCall(t, cs, "create_task", map[string]any{
+		mustCall(t, cs, "task_create", map[string]any{
 			"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace,
 			"title": title, "prompt": "work", "treeId": tree.ID, "needs": []int64{root.ID},
 		}, &member)
@@ -551,7 +471,7 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	e.acceptTask(root)
 	for _, member := range members {
 		var got client.TaskDetail
-		mustCall(t, cs, "get_task", map[string]any{"id": member.ID}, &got)
+		mustCall(t, cs, "task_show", map[string]any{"id": member.ID}, &got)
 		if got.State != db.StateBacklog || readiness(got.Task) != "ready" {
 			t.Fatalf("member of a tree run by agent must wait ready: %+v", got.Task)
 		}
@@ -562,72 +482,10 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	}
 	for _, member := range members {
 		var got client.TaskDetail
-		mustCall(t, cs, "get_task", map[string]any{"id": member.ID}, &got)
+		mustCall(t, cs, "task_show", map[string]any{"id": member.ID}, &got)
 		if got.State != db.StateRunning || got.RunBy != db.RunByStage {
 			t.Fatalf("switching to Stage must launch completed-needs members: %+v", got.Task)
 		}
-	}
-}
-
-// The task tools on tree members: readiness, needs and the tree's run by.
-func TestTaskToolsInATree(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/trees")
-	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/trees"}})
-	newTask := func(title string, extra map[string]any) client.Task {
-		t.Helper()
-		args := map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": title, "prompt": "do " + title}
-		for k, v := range extra {
-			args[k] = v
-		}
-		var tk client.Task
-		mustCall(t, cs, "create_task", args, &tk)
-		return tk
-	}
-	a, b, c := newTask("a", nil), newTask("b", nil), newTask("c", nil)
-
-	var tree client.TreeDetail
-	mustCall(t, cs, "tree_create", map[string]any{"title": "Ship", "runBy": "agent", "tasks": []map[string]any{
-		{"id": a.ID}, {"id": b.ID}, {"id": c.ID, "needs": []int64{a.ID, b.ID}},
-	}}, &tree)
-	if tree.Title != "Ship" || tree.RunBy != db.RunByAgent || len(tree.Tasks) != 3 ||
-		len(tree.Levels) != 2 || !slices.Equal(tree.Levels[0], []int64{a.ID, b.ID}) || !slices.Equal(tree.Levels[1], []int64{c.ID}) {
-		t.Fatalf("tree_create %+v", tree)
-	}
-
-	// list_tasks rows carry tree membership and readiness.
-	var rows agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", map[string]any{"project": p.Title}, &rows)
-	for _, r := range rows.Tasks {
-		want := "ready"
-		if r.ID == c.ID {
-			want = "blocked"
-		}
-		if r.TreeID == nil || *r.TreeID != tree.ID || r.Readiness == nil || string(*r.Readiness) != want {
-			t.Fatalf("row %+v, want readiness %s", r, want)
-		}
-	}
-
-	// set_needs on a loose task joins the tree; [] clears its needs and keeps the tree.
-	d := newTask("d", nil)
-	var dt client.Task
-	mustCall(t, cs, "set_needs", map[string]any{"taskId": d.ID, "needs": []int64{c.ID}}, &dt)
-	if dt.TreeID == nil || *dt.TreeID != tree.ID || !slices.Equal(dt.Needs, []int64{c.ID}) || readiness(dt) != "blocked" {
-		t.Fatalf("set_needs %+v", dt)
-	}
-	mustCall(t, cs, "set_needs", map[string]any{"taskId": d.ID, "needs": []int64{}}, &dt)
-	if len(dt.Needs) != 0 || dt.TreeID == nil {
-		t.Fatalf("set_needs [] %+v", dt)
-	}
-
-	// create_task with treeId follows the tree's run by.
-	g := newTask("g", map[string]any{"treeId": tree.ID, "needs": []int64{c.ID, d.ID}})
-	if g.TreeID == nil || *g.TreeID != tree.ID || g.RunBy != db.RunByAgent {
-		t.Fatalf("create_task tree fields %+v", g)
-	}
-	if msg := call(t, cs, "update_task", map[string]any{"id": g.ID, "runBy": "soon"}, nil); !strings.Contains(msg, "invalid runBy") {
-		t.Fatalf("update_task bad runBy: %q", msg)
 	}
 }
 
@@ -638,7 +496,7 @@ func TestCreateClaimTaskTool(t *testing.T) {
 	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(me)}})
 
 	var out client.TaskClaim
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "Mine", "prompt": "do mine", "claim": true}, &out)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "Mine", "prompt": "do mine", "claim": true}, &out)
 	run := out.Task.AgentRun
 	if !out.Created || out.Task.State != db.StateRunning || out.Task.Session != nil || run == nil || !run.Active ||
 		run.Session == nil || *run.Session != *e.t3(me) || !strings.Contains(out.Brief, "do mine") || !strings.Contains(out.Brief, "report_task") {
@@ -651,7 +509,7 @@ func TestCreateClaimTaskTool(t *testing.T) {
 		t.Fatalf("context after create and claim %+v", cx)
 	}
 	var next client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "next", "prompt": "x", "needs": []int64{out.Task.ID}}, &next)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "title": "next", "prompt": "x", "needs": []int64{out.Task.ID}}, &next)
 	if next.TreeID == nil || next.Readiness == nil || *next.Readiness != db.ReadinessBlocked {
 		t.Fatalf("dependent of a claimed task %+v", next)
 	}
@@ -660,20 +518,20 @@ func TestCreateClaimTaskTool(t *testing.T) {
 		t.Fatalf("context tree after needs %+v", cx)
 	}
 	// A blocked task cannot be claimed: nothing is created.
-	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "title": "blocked", "prompt": "x", "needs": []int64{next.ID}, "claim": true}, nil); !strings.Contains(msg, "Prerequisites") {
+	if msg := call(t, cs, "task_create", map[string]any{"project": "1", "title": "blocked", "prompt": "x", "needs": []int64{next.ID}, "claim": true}, nil); !strings.Contains(msg, "Prerequisites") {
 		t.Fatalf("claimed a blocked task: %q", msg)
 	}
-	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "title": "both", "prompt": "x", "claim": true, "start": true}, nil); !strings.Contains(msg, "cannot also start") {
+	if msg := call(t, cs, "task_create", map[string]any{"project": "1", "title": "both", "prompt": "x", "claim": true, "start": true}, nil); !strings.Contains(msg, "cannot also start") {
 		t.Fatalf("claim with start: %q", msg)
 	}
-	var rows agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", nil, &rows)
+	var rows taskcap.ListOut
+	mustCall(t, cs, "task_list", nil, &rows)
 	if rows.Total != 2 {
 		t.Fatalf("refused claims left tasks %+v", rows)
 	}
 	// A claim needs no caller session (a person, or an agent without one).
 	noCaller := connect(t, &agenttools.Ops{Client: e.client})
-	mustCall(t, noCaller, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "anon", "prompt": "x", "claim": true}, &out)
+	mustCall(t, noCaller, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "anon", "prompt": "x", "claim": true}, &out)
 	if !out.Created || out.Task.AgentRun == nil || out.Task.AgentRun.Session != nil {
 		t.Fatalf("claim without a caller %+v", out)
 	}
@@ -685,7 +543,7 @@ func TestLastWordTools(t *testing.T) {
 	workspace := e.workspaceID(p.Bindings[0])
 	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/word"}})
 	var a client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "a", "prompt": "x", "start": true}, &a)
+	mustCall(t, cs, "task_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "a", "prompt": "x", "start": true}, &a)
 	if a.ExternalSessionID == nil {
 		t.Fatalf("not launched %+v", a)
 	}
@@ -702,7 +560,7 @@ func TestLastWordTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": a.ID}, &got)
+	mustCall(t, cs, "task_show", map[string]any{"id": a.ID}, &got)
 	if got.FinalReply == nil || got.FinalReply.Text != "## Done\nFixed **the race**." {
 		t.Fatalf("task final reply %+v", got.FinalReply)
 	}
@@ -710,71 +568,12 @@ func TestLastWordTools(t *testing.T) {
 	if got.LastWordPreview == nil || *got.LastWordPreview != preview {
 		t.Fatalf("task preview %q", strFromPtr(got.LastWordPreview))
 	}
-	var rows agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", map[string]any{"project": fmt.Sprint(p.ID)}, &rows)
+	var rows taskcap.ListOut
+	mustCall(t, cs, "task_list", map[string]any{"project": fmt.Sprint(p.ID)}, &rows)
 	if rows.Total != 1 || rows.Tasks[0].LastWordPreview == nil || *rows.Tasks[0].LastWordPreview != preview {
-		t.Fatalf("list_tasks %+v", rows)
+		t.Fatalf("task_list %+v", rows)
 	}
 
-}
-
-func TestPlanningSessionTasks(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/plan")
-	s := e.session(p, "Planner")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(s)}})
-	var a, b, c client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "a", "prompt": "do a"}, &a)
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "b", "prompt": "do b", "needs": []int64{a.ID}}, &b)
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "c", "prompt": "do c"}, &c)
-	mustCall(t, cs, "get_task", map[string]any{"id": a.ID}, &a)
-	if b.TreeID == nil || a.TreeID == nil || *b.TreeID != *a.TreeID {
-		t.Fatalf("b joins a's tree: %+v %+v", a, b)
-	}
-
-	var rows agenttools.TasksOut
-	mustCall(t, cs, "list_tasks", map[string]any{"originSession": e.t3(s)}, &rows)
-	if rows.Total != 3 {
-		t.Fatalf("tasks created by %s: %+v", s, rows)
-	}
-	if msg := call(t, cs, "list_tasks", map[string]any{"originThreadId": s}, nil); !strings.Contains(msg, "originThreadId") {
-		t.Fatalf("removed originThreadId accepted: %q", msg)
-	}
-	var detail struct {
-		client.TaskDetail
-		Batch json.RawMessage `json:"batch"`
-	}
-	mustCall(t, cs, "get_task", map[string]any{"id": c.ID}, &detail)
-	if detail.Batch != nil {
-		t.Fatalf("task %d has batch field", c.ID)
-	}
-	if detail.ID != c.ID || detail.OriginSession == nil || *detail.OriginSession != *e.t3(s) || detail.Tree != nil {
-		t.Fatalf("task detail: %+v", detail.TaskDetail)
-	}
-}
-
-// pngBytes is a valid 1x1 PNG.
-var pngBytes = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\x0bIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
-
-func TestImagePaths(t *testing.T) {
-	e := newEnv(t)
-	e.project("/w/img")
-	img := filepath.Join(t.TempDir(), "shot.png")
-	if err := os.WriteFile(img, pngBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	args := map[string]any{"title": "i", "prompt": "see image", "imagePaths": []string{img}, "project": "P /w/img", "connectionId": dbtest.T3Connection}
-
-	remote := connect(t, &agenttools.Ops{Client: e.client})
-	if msg := call(t, remote, "create_task", args, nil); !strings.Contains(msg, "local file access") {
-		t.Fatalf("HTTP-mode imagePaths: %q", msg)
-	}
-	local := connect(t, &agenttools.Ops{Client: e.client, LocalFiles: true})
-	var tk client.Task
-	mustCall(t, local, "create_task", args, &tk)
-	if len(tk.Attachments) != 1 || tk.Attachments[0].Name != "shot.png" || tk.Attachments[0].MimeType != "image/png" {
-		t.Fatalf("attachments %+v", tk.Attachments)
-	}
 }
 
 func TestHTTPHandler(t *testing.T) {
@@ -803,33 +602,6 @@ func TestHTTPHandler(t *testing.T) {
 	mustCall(t, cs, "context_show", map[string]any{"cwd": "/w/http/pkg"}, &cx)
 	if cx.Project != nil || cx.ProjectSource != "" {
 		t.Fatalf("http context %+v", cx)
-	}
-}
-
-// A worktree is a launch option in executionConfig; the removed
-// workspace arguments fail.
-func TestLaunchOptionTools(t *testing.T) {
-	e := newEnv(t)
-	e.project("/w/base")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/base"}, PollEvery: 10 * time.Millisecond})
-
-	opts := []map[string]any{{"id": "worktree", "value": true}, {"id": "baseRef", "value": "origin/main"}, {"id": "branch", "value": "stage/b"}}
-	var b client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "b", "prompt": "y", "executionConfig": map[string]any{"options": opts}}, &b)
-	c := b.ExecutionConfig
-	if c == nil || !c.Bool("worktree") || c.Text("baseRef") != "origin/main" || c.Text("branch") != "stage/b" {
-		t.Fatalf("create_task launch options %+v", b.ExecutionConfig)
-	}
-	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "x", "prompt": "z", "executionConfig": map[string]any{"options": []map[string]any{{"id": "baseRef", "value": "origin/main"}}}}, nil); !strings.Contains(msg, "applies only when worktree is true") {
-		t.Fatalf("baseRef without a worktree: %s", msg)
-	}
-	for _, arg := range []string{"workspaceType", "baseRef", "branch", "base", "baseTaskId"} {
-		if msg := call(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "x", "prompt": "z", arg: "worktree"}, nil); msg == "" {
-			t.Fatalf("create_task accepted removed %s", arg)
-		}
-		if msg := call(t, cs, "update_task", map[string]any{"id": b.ID, arg: "worktree"}, nil); msg == "" {
-			t.Fatalf("update_task accepted removed %s", arg)
-		}
 	}
 }
 
@@ -865,9 +637,9 @@ func TestHTTPMCPWithoutListener(t *testing.T) {
 		ID    int64  `json:"id"`
 		Title string `json:"title"`
 	}
-	mustCall(t, cs, "create_task", map[string]any{"project": p.Title, "connectionId": dbtest.T3Connection, "title": "via http mcp", "prompt": "go"}, &created)
+	mustCall(t, cs, "task_create", map[string]any{"project": p.Title, "connectionId": dbtest.T3Connection, "title": "via http mcp", "prompt": "go"}, &created)
 	if created.ID == 0 || created.Title != "via http mcp" {
-		t.Fatalf("create_task %+v", created)
+		t.Fatalf("task_create %+v", created)
 	}
 	got, err := e.client.Task(ctx, created.ID)
 	if err != nil || got.Title != "via http mcp" {
@@ -896,6 +668,9 @@ func TestGuideSummarizesRunningATree(t *testing.T) {
 		if !strings.Contains(g, w) {
 			t.Errorf("guide missing %q", w)
 		}
+	}
+	if strings.Contains(g, "startMode") || strings.Contains(g, "claim_tree") || !strings.Contains(g, "not to avoid launches you were asked for") {
+		t.Error("guide must describe runBy and not steer agents to agent to avoid launches")
 	}
 	if strings.Contains(g, "\nRun a tree\n") {
 		t.Error("the full Run a tree section belongs to stage guide tree, not the MCP instructions")

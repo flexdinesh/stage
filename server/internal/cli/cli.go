@@ -334,21 +334,8 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
   stage next --claim [--shared] [reporter] [--project P | --all] [--tree ID]
                                       take the next ready task: claim it for your session in one atomic
                                       step and print its brief
-  stage task ls [--project P] [--state S,..] [--readiness ready|blocked] [-q TEXT] [--finished true|all] [--limit N]
-  stage task show ID [--brief]        --brief adds the pickup text: how to reach Stage, the prompt,
-                                      accepted handoffs and how to claim or report it from its state
-  stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
-                   [--run-by stage|agent] [--auto]
-                   [--start | --claim [--shared] [reporter]]
-                                      --claim: create it and claim it for yourself (prints its brief);
-                                      to run work after yours, claim your task then add the next with --needs
-  stage task edit ID [config]
-                   [--run-by stage|agent] [--auto[=false]]
-                                      --auto: Stage picks the machine when it starts, one that has the
-                                      project and is not busy
-  stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
-  stage task rm|start|stop|dup ID     start launches a new harness session (requires completed
-                                      prerequisites); rm only for a task that never started
+  stage task start|stop ID            start launches a new harness session (requires completed
+                                      prerequisites)
   stage task pause ID [--now]         pause once the agent's turn ends (--now interrupts it; so does stop)
   stage task resume ID                continue a paused task's session, or withdraw a pending pause
   stage task claim ID [--shared] [reporter]
@@ -381,7 +368,6 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
   stage sudo status ID [--wait DUR]   short for stage exec status
   stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
-  stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
   stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after N]
                                       exit 3 on timeout; --question waits for its answer and
                                       --message-after for a new user message (agent-run)
@@ -401,16 +387,6 @@ const agentUsage = `  stage tools [NAME] [--profile runner]
 ` + setupUsage + `  stage guide [TOPIC|--all]           agent workflow guide: the basics, then TOPIC: plan, work, tree,
                                       control, notes, machines, journal, secrets or sudo
 
-Config: --connection ID --workspace-id ID from project list (optional --project P)
-        --workspace-id "" clears the workspace on a backlog task.
-        Planning backlog: --project P (no harness: any agent can claim it; start needs
-        --connection and --workspace-id). Edit: --no-connection removes the harness.
-        --execution-config JSON (harness models shows the choices,
-        including launch options such as a worktree, its base ref or branch)
-        --prompt-file PATH --image PATH...
-Journal: task add accepts --initial-note TEXT.
-Trees: joining a tree without --needs makes a parallel root; --needs ID runs it after
-       that task (joining its tree); tasks that need the same task run in parallel.
 Run by: a tree is run by Stage (default: roots wait for a start, other members launch once
         their needs are completed) or by an agent (Stage launches none on its own; members
         whose needs are completed read ready to claim). Members follow their tree
@@ -432,7 +408,6 @@ Caller: context, creation, journal, secret, exec, sudo, claims and reports accep
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
         Stage-Caller-Session header on HTTP MCP name the caller per call.
 References: --target-connection ID --target-session ID names a scoped session.
-Creator filter: task ls --origin-connection ID --origin-session ID.
 `
 
 // cmd is a command that has not moved to a capability: capability.Command
@@ -477,6 +452,9 @@ func newCmd(env Env, name string) *cmd {
 	}
 	return c
 }
+
+// command is capability.CLI.
+func (e Env) command(name string) *capability.Command { return newCmd(e, name).Command }
 
 func (c *cmd) sessionFlags(prefix string) func() (*contract.SessionRef, error) {
 	return c.SessionFlags(prefix)
@@ -562,7 +540,7 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runSetup(ctx, env, sub)
 	}
 	if c, ok := capabilityOf(args); ok {
-		return c.Run(ctx, func(name string) *capability.Command { return newCmd(env, name).Command }, sub)
+		return c.Run(ctx, env.command, sub)
 	}
 	return missingf("unknown command %q", args[0])
 }

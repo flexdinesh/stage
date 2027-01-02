@@ -5,7 +5,7 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | Capability | For | Reference |
 | --- | --- | --- |
 | context | your session, project and task; what a Stage link names | [context](context.md) |
-| task | saved work, its run, report and session | [tasks](../api/tasks.md), [agent-run work](../api/agent-run.md), [sessions](../api/sessions.md), [completion](../api/completion.md) |
+| task | saved work, its run, report and session | [task](task.md); its routes: [tasks](../api/tasks.md), [agent-run work](../api/agent-run.md), [sessions](../api/sessions.md), [completion](../api/completion.md) |
 | tree | tasks that wait for each other | [tree](tree.md) |
 | schedule | recurring work | [schedule](schedule.md) |
 | journal | what happened on a task or tree | [journal](journal.md) |
@@ -19,7 +19,7 @@ What agents and the CLI can do with Stage, one page per capability ([ADR 0049](.
 | harness | connections, models and actions | [harness](harness.md) |
 | snippet | saved prompt text | [snippet](snippet.md) |
 
-Context, tree, schedule, journal, note, ask, notify, secret, exec, snippet, project, machine and harness have moved to this shape. The others work as their pages say and move one at a time. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability. `stage machine` and `stage harness` hold both: the verbs on the capability's page, and a person's administration.
+Context, tree, schedule, journal, note, ask, notify, secret, exec, snippet, project, machine and harness have moved to this shape. Task is moving: planning has, working a task and its run have not. Server administration (`serve`, `service`, `worker`, `install`, `update`, `auth`, `setup`, `skill`) is CLI only and not a capability. `stage machine` and `stage harness` hold both: the verbs on the capability's page, and a person's administration.
 
 ## Names
 

@@ -196,7 +196,7 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 - Progress: journal_add with taskId %[1]d (%[2]s task journal %[1]d add --text TEXT). %[4]s
 - `+contract.QuestionGuidance+`
 - Ask the user: ask_user {taskId: %[1]d, question, options?, requestId}, then ask_wait {taskId: %[1]d, questionId: <question.id>} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. One question at a time. No such tools (an older CLI)? report_task {state: "needs_input"} with the same fields, then wait_task {id: %[1]d, question: <question.id>}.
-- Messages: the user may leave you messages; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
+- Messages: the user may leave you messages; task_show's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
 - Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with attach_session {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
 - %[8]s
 - Completed: report_task {taskId: %[1]d, state: "completed", summary, requestId} (%[2]s task complete %[1]d --summary TEXT). %[5]s
@@ -225,7 +225,7 @@ func (s *Service) readyLine(id int64, cli string) string {
 }
 
 // PickupBrief is what a person hands an agent to pick task t up (the app's
-// Full brief, get_task with brief), self-contained for an agent with no
+// Full brief, task_show with brief), self-contained for an agent with no
 // Stage skill (ADR 0028): how to reach Stage, the task, the accepted
 // results of its needs, what to do next given its state and, unless it is
 // completed, how to work, ask, report and release it once claimed.
@@ -306,7 +306,7 @@ func (s *Service) pickupLine(ctx context.Context, t db.Task, cli string) (string
 		return fmt.Sprintf("Task #%d is not ready.%s Then %s.", id, waits, claim), nil
 	}
 	if t.TreeID == nil && t.RunBy == db.RunByStage {
-		return fmt.Sprintf("Task #%[1]d is run by Stage and not claimed. Claim it to run it yourself: %[3]s. To leave it for agents to pull, set it to run by agent: update_task {id: %[1]d, runBy: \"agent\"} (%[2]s task edit %[1]d --run-by agent).", id, cli, claim), nil
+		return fmt.Sprintf("Task #%[1]d is run by Stage and not claimed. Claim it to run it yourself: %[3]s. To leave it for agents to pull, set it to run by agent: task_edit {id: %[1]d, runBy: \"agent\"} (%[2]s task edit %[1]d --run-by agent).", id, cli, claim), nil
 	}
 	return s.readyLine(id, cli), nil
 }
@@ -498,7 +498,7 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 					text := []rune(strings.TrimSpace(*reply))
 					suffix := ""
 					if len(text) > treeBriefReply {
-						text, suffix = text[:treeBriefReply], " [truncated; get_task for more]"
+						text, suffix = text[:treeBriefReply], " [truncated; task_show for more]"
 					}
 					b.WriteString("  Accepted result:\n" + indent(string(text)+suffix) + "\n")
 				}

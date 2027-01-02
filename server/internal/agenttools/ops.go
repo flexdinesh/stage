@@ -5,15 +5,10 @@ package agenttools
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/capability"
-	"github.com/flexdinesh/stage/server/internal/capability/runconfig"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/contract"
 )
@@ -46,36 +41,6 @@ type IDArgs struct {
 	ID int64 `json:"id" jsonschema:"task id"`
 }
 
-func strPtr(s string) *string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-// parsedReview is a review argument: review nil = omitted (or inherit).
-type parsedReview struct {
-	review  *contract.Review
-	inherit bool
-}
-
-// review parses optional | required | inherit ("" = omitted; ADR 0026).
-func review(s string) (parsedReview, error) {
-	switch v := strings.TrimSpace(s); v {
-	case "":
-		return parsedReview{}, nil
-	case "inherit":
-		return parsedReview{inherit: true}, nil
-	default:
-		r := contract.Review(v)
-		if !r.Valid() {
-			return parsedReview{}, fmt.Errorf("invalid review %q (want optional|required|inherit)", v)
-		}
-		return parsedReview{review: &r}, nil
-	}
-}
-
 // ---- tasks ----
 
 // TaskRow is a compact task for lists.
@@ -101,7 +66,7 @@ type TaskRow struct {
 	Archived   bool                 `json:"archived,omitempty"`
 	ScheduleID *int64               `json:"scheduleId,omitempty"`
 	// LastWordPreview is the session's latest assistant reply, one plain
-	// line (get_task has the full finalReply).
+	// line (task_show has the full finalReply).
 	LastWordPreview *string   `json:"lastWordPreview,omitempty"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 	// Claimed: an open agent claim; Stale: it has had no note or report for
@@ -139,260 +104,9 @@ func taskRow(t client.Task) TaskRow {
 	}
 }
 
-// ListTasksArgs is list_tasks.
-type ListTasksArgs struct {
-	OriginSession *contract.SessionRef `json:"originSession,omitempty"`
-	Project       string               `json:"project,omitempty" jsonschema:"project id or title; omitted = all projects"`
-	States        []string             `json:"states,omitempty" jsonschema:"backlog|launching|running|needs_input|done|failed|interrupted|cancelled"`
-	Query         string               `json:"query,omitempty" jsonschema:"substring of title or prompt"`
-	ScheduleID    *int64               `json:"scheduleId,omitempty" jsonschema:"only tasks this schedule spawned"`
-	From          string               `json:"from,omitempty" jsonschema:"createdAt >= from: ISO date or RFC 3339 datetime (no zone = UTC)"`
-	To            string               `json:"to,omitempty" jsonschema:"createdAt < to: ISO date or RFC 3339 datetime (no zone = UTC)"`
-	CompletedFrom string               `json:"completedFrom,omitempty" jsonschema:"completedAt (user acceptance) >= completedFrom: ISO date or RFC 3339 datetime (no zone = UTC)"`
-	Finished      string               `json:"finished,omitempty" jsonschema:"false (default: work left, not archived) | true (completed or closed; the default with completedFrom) | all (archived unfinished work too)"`
-	Readiness     string               `json:"readiness,omitempty" jsonschema:"ready | blocked: backlog tasks with this readiness (list_ready lists only work you may take)"`
-	Limit         int                  `json:"limit,omitempty" jsonschema:"max rows (default 50)"`
-}
-
-// TasksOut is list_tasks.
-type TasksOut struct {
-	Tasks []TaskRow `json:"tasks"`
-	Total int       `json:"total"`
-}
-
-func (o *Ops) ListTasks(ctx context.Context, a ListTasksArgs) (TasksOut, error) {
-	if slices.Contains(a.States, "settled") {
-		return TasksOut{}, contract.Invalid("state settled was removed in API v9; use state done (completedAt marks acceptance)")
-	}
-	var q client.TaskQuery
-	if a.Project != "" {
-		p, _, err := agentctx.ResolveProject(ctx, o.Client, agentctx.Caller{}, a.Project)
-		if err != nil {
-			return TasksOut{}, err
-		}
-		q.ProjectID = &p.ID
-	}
-	q.States, q.Q = a.States, a.Query
-	q.OriginSession = a.OriginSession
-	q.ScheduleID = a.ScheduleID
-	var err error
-	if q.From, err = capability.ParseTime("from", a.From); err != nil {
-		return TasksOut{}, err
-	}
-	if q.To, err = capability.ParseTime("to", a.To); err != nil {
-		return TasksOut{}, err
-	}
-	if q.CompletedFrom, err = capability.ParseTime("completedFrom", a.CompletedFrom); err != nil {
-		return TasksOut{}, err
-	}
-	switch a.Finished {
-	case "", "false", "true", "all":
-		q.Finished = a.Finished
-	default:
-		return TasksOut{}, fmt.Errorf("invalid finished %q (want false|true|all)", a.Finished)
-	}
-	switch a.Readiness {
-	case "", string(contract.ReadinessReady), string(contract.ReadinessBlocked):
-		q.Readiness = a.Readiness
-	default:
-		return TasksOut{}, fmt.Errorf("invalid readiness %q (want ready|blocked)", a.Readiness)
-	}
-	ts, err := o.Client.Tasks(ctx, q)
-	if err != nil {
-		return TasksOut{}, err
-	}
-	limit := a.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	out := TasksOut{Tasks: []TaskRow{}, Total: len(ts)}
-	for i, t := range ts {
-		if i >= limit {
-			break
-		}
-		out.Tasks = append(out.Tasks, taskRow(t))
-	}
-	return out, nil
-}
-
-// GetTaskArgs is get_task.
-type GetTaskArgs struct {
-	ID    int64 `json:"id" jsonschema:"task id"`
-	Brief bool  `json:"brief,omitempty" jsonschema:"also return brief: the pickup text for working the task yourself (prompt, accepted handoffs, and how to claim or report it from its current state, and how to reach Stage over MCP, the CLI or HTTP)"`
-}
-
-func (o *Ops) GetTask(ctx context.Context, a GetTaskArgs) (client.TaskDetail, error) {
-	if a.Brief {
-		return o.Client.TaskWithBrief(ctx, a.ID)
-	}
-	return o.Client.Task(ctx, a.ID)
-}
-
-// WaitArgs are the tree and start options of create_task.
-type WaitArgs struct {
-	TreeID *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
-	Needs  []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
-	RunBy  string  `json:"runBy,omitempty" jsonschema:"standalone task only (a tree member follows its tree; set it there with tree_edit): stage (default) | agent (an agent pulls it through claim_task and report_task)"`
-}
-
-// CreateTaskArgs is create_task.
-type CreateTaskArgs struct {
-	InitialNote string `json:"initialNote,omitempty"`
-	runconfig.Args
-	WaitArgs
-	CallerArgs
-	ReporterArgs
-	Start       bool   `json:"start,omitempty" jsonschema:"start now (not with needs or claim); default: save to backlog"`
-	Claim       bool   `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the claim_task result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
-	Exclusive   *bool  `json:"exclusive,omitempty" jsonschema:"with claim: hold the task for your session (default true); false shares the claim"`
-	AutoMachine bool   `json:"autoMachine,omitempty" jsonschema:"true: Stage picks the machine when the task starts, one that has the project and is not busy; connectionId and workspaceId then give its harness, model and project. Set true only when the user asks for it (default: it runs on connectionId)"`
-	Review      string `json:"review,omitempty" jsonschema:"inherit (default: the tree's, optional outside a tree; omit unless the user asks) | optional (an agent's done report completes it) | required (a done report leaves it done for a person to review and complete)"`
-}
-
-func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, error) {
-	c, err := o.caller(ctx, a.CallerArgs)
-	if err != nil {
-		return client.Task{}, err
-	}
-	if a.Claim {
-		return client.Task{}, errors.New("claim: use CreateClaimedTask")
-	}
-	if a.Exclusive != nil {
-		return client.Task{}, contract.Invalid("exclusive applies to a claim: send it with claim: true")
-	}
-	if a.Reporter != nil {
-		return client.Task{}, contract.Invalid("reporter applies to a claim: send it with claim: true")
-	}
-	in, err := o.createTask(ctx, a, c)
-	if err != nil {
-		return client.Task{}, err
-	}
-	return o.Client.CreateTask(ctx, in)
-}
-
-// CreateClaimedTask is create_task with claim: the task is created and
-// claimed for the caller in one call (ADR 0022).
-func (o *Ops) CreateClaimedTask(ctx context.Context, a CreateTaskArgs) (client.TaskClaim, error) {
-	if a.Start {
-		return client.TaskClaim{}, contract.Invalid("a claimed task cannot also start: the caller runs it")
-	}
-	c, reporter, err := o.ReportingCaller(ctx, a.CallerArgs, a.Reporter)
-	if err != nil {
-		return client.TaskClaim{}, err
-	}
-	in, err := o.createTask(ctx, a, c)
-	if err != nil {
-		return client.TaskClaim{}, err
-	}
-	in.Exclusive = new(exclusive(a.Exclusive))
-	in.Reporter = reporter
-	return o.Client.CreateClaimedTask(ctx, in, c.Session)
-}
-
-// CreateTaskTool is the create_task tool: a claim returns the claim result
-// ({task, brief, created}), otherwise the task.
-func (o *Ops) CreateTaskTool(ctx context.Context, a CreateTaskArgs) (any, error) {
-	if a.Claim {
-		return o.CreateClaimedTask(ctx, a)
-	}
-	return o.CreateTask(ctx, a)
-}
-
-func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Caller) (client.CreateTask, error) {
-	by, err := capability.ParseRunBy(a.RunBy)
-	if err != nil {
-		return client.CreateTask{}, err
-	}
-	rv, err := review(a.Review)
-	if err != nil {
-		return client.CreateTask{}, err
-	}
-	rc, err := runconfig.Resolve(ctx, &o.API, a.Args, c, a.Start)
-	if err != nil {
-		return client.CreateTask{}, err
-	}
-	return client.CreateTask{
-		ConnectionID: rc.ConnectionID, WorkspaceID: rc.WorkspaceID, ExecutionConfig: rc.Config, ProjectID: rc.ProjectID, Title: a.Title, Prompt: a.Prompt,
-		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.AttachmentIDs,
-		TreeID: a.TreeID, Needs: a.Needs, RunBy: by, Review: rv.review, OriginSession: c.Session,
-		Start: a.Start, AutoMachine: a.AutoMachine,
-	}, nil
-}
-
-// UpdateTaskArgs is update_task.
-type UpdateTaskArgs struct {
-	runconfig.Edit
-	AutoMachine *bool   `json:"autoMachine,omitempty" jsonschema:"true: Stage picks the machine when it starts, one that has the project and is not busy (only when the user asks for it); false pins it to its connection. Setting connectionId without this pins it there. Backlog only"`
-	RunBy       *string `json:"runBy,omitempty" jsonschema:"stage | agent; standalone backlog task only (a tree member follows its tree: tree_edit)"`
-	Review      *string `json:"review,omitempty" jsonschema:"optional (an agent's done report completes it) | required (it stays done for a person to review) | inherit (the tree's); any state, tree member included"`
-}
-
-func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, error) {
-	p, err := runconfig.Patch(ctx, &o.API, a.Edit, func() ([]contract.Attachment, error) {
-		t, err := o.Client.Task(ctx, a.ID)
-		return t.Attachments, err
-	})
-	if err != nil {
-		return client.Task{}, err
-	}
-	if a.AutoMachine != nil {
-		p["autoMachine"] = *a.AutoMachine
-	}
-	if a.RunBy != nil {
-		by, err := capability.ParseRunBy(*a.RunBy)
-		if err != nil {
-			return client.Task{}, err
-		}
-		if by == nil {
-			return client.Task{}, errors.New("runBy must be stage or agent")
-		}
-		p["runBy"] = *by
-	}
-	if a.Review != nil {
-		rv, err := review(*a.Review)
-		if err != nil {
-			return client.Task{}, err
-		}
-		if rv.inherit || rv.review == nil {
-			p["review"] = nil
-		} else {
-			p["review"] = *rv.review
-		}
-	}
-	return o.Client.UpdateTask(ctx, a.ID, p)
-}
-
 // TaskIDArgs names one task.
 type TaskIDArgs struct {
 	TaskID int64 `json:"taskId" jsonschema:"task id"`
-}
-
-// SetNeedsArgs is set_needs.
-type SetNeedsArgs struct {
-	TaskID int64   `json:"taskId" jsonschema:"task id (backlog)"`
-	Needs  []int64 `json:"needs" jsonschema:"task ids it needs (replaces its needs; [] clears them); a task outside a tree joins the needs' tree"`
-}
-
-func (o *Ops) SetNeeds(ctx context.Context, a SetNeedsArgs) (client.Task, error) {
-	return o.Client.SetNeeds(ctx, a.TaskID, a.Needs)
-}
-
-// DeletedOut confirms a delete.
-type DeletedOut = capability.Deleted
-
-func (o *Ops) DeleteTask(ctx context.Context, a IDArgs) (DeletedOut, error) {
-	err := o.Client.DeleteTask(ctx, a.ID)
-	return DeletedOut{Deleted: err == nil, ID: a.ID}, err
-}
-
-// ArchiveTaskArgs is archive_task.
-type ArchiveTaskArgs struct {
-	ID       int64 `json:"id" jsonschema:"task id (standalone; archive a tree member's tree instead)"`
-	Archived *bool `json:"archived,omitempty" jsonschema:"true (default) archives; false unarchives"`
-}
-
-func (o *Ops) ArchiveTask(ctx context.Context, a ArchiveTaskArgs) (client.Task, error) {
-	return o.Client.ArchiveTask(ctx, a.ID, a.Archived == nil || *a.Archived)
 }
 
 // CloseTaskArgs is close_task (ADR 0031).
@@ -429,8 +143,4 @@ func (o *Ops) PauseTask(ctx context.Context, a PauseTaskArgs) (client.Task, erro
 
 func (o *Ops) ResumeTask(ctx context.Context, a IDArgs) (client.Task, error) {
 	return o.Client.ResumeTask(ctx, a.ID)
-}
-
-func (o *Ops) DuplicateTask(ctx context.Context, a IDArgs) (client.Task, error) {
-	return o.Client.DuplicateTask(ctx, a.ID)
 }

@@ -56,7 +56,7 @@ type HarnessCapacity struct {
 	Harness      string `json:"harness"`
 	Name         string `json:"name"`
 	// Workspaces are the project's workspaces there (with Project):
-	// connectionId and a workspaceId are a create_task destination.
+	// connectionId and a workspaceId are a task_create destination.
 	Workspaces []CapacityWorkspace `json:"workspaces,omitempty"`
 }
 

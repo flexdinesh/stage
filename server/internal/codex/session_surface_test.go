@@ -112,7 +112,7 @@ func TestCodexActivityMapsRecentItemsAndMetadata(t *testing.T) {
 		map[string]any{"type": "commandExecution", "id": "c", "command": "go test ./...", "status": "failed", "exitCode": 1, "aggregatedOutput": "large output"},
 		change("f1", "add", "hello\nworld\n"),
 		change("f2", "update", "@@ -1,2 +1,3 @@\n-hello\n+HELLO\n world\n+again\n"),
-		map[string]any{"type": "mcpToolCall", "id": "m", "server": "stage", "tool": "get_task", "status": "inProgress"},
+		map[string]any{"type": "mcpToolCall", "id": "m", "server": "stage", "tool": "task_show", "status": "inProgress"},
 		map[string]any{"type": "plan", "id": "p", "text": "- [x] Read the code\n- [ ] Fix it"},
 		map[string]any{"type": "unrecognized", "id": "skipped", "text": "ignore"},
 	)
@@ -135,7 +135,7 @@ func TestCodexActivityMapsRecentItemsAndMetadata(t *testing.T) {
 	if it := a.Items[2]; it.Preview != "go test ./..." || it.Status != "failed" || !strings.Contains(it.Title, "exit 1") || it.Text != "" {
 		t.Fatalf("command %+v", it)
 	}
-	if it := a.Items[5]; it.Preview != "stage/get_task" || it.Status != "running" {
+	if it := a.Items[5]; it.Preview != "stage/task_show" || it.Status != "running" {
 		t.Fatalf("tool %+v", it)
 	}
 	if !slices.Equal(a.Plan, []execution.PlanStep{{Text: "Read the code", Status: "done"}, {Text: "Fix it", Status: "pending"}}) {

@@ -68,10 +68,10 @@ func TestCallRunsAToolWithTheHarnessCaller(t *testing.T) {
 		t.Fatalf("call context_show: %d %s %s", code, stdout, stderr)
 	}
 	args := fmt.Sprintf(`{"project": "%d", "title": "via call", "prompt": "p"}`, p.ID)
-	code, stdout, stderr = h.run(args, "call", "create_task", "-")
+	code, stdout, stderr = h.run(args, "call", "task_create", "-")
 	task := decode[client.Task](t, stdout)
 	if code != 0 || task.Title != "via call" || task.OriginSession == nil || *task.OriginSession != *t3Session(thread.ThreadID) {
-		t.Fatalf("call create_task: %d %s %s", code, stdout, stderr)
+		t.Fatalf("call task_create: %d %s %s", code, stdout, stderr)
 	}
 	// The CLI's own commands derive it too, and explicit flags win.
 	code, stdout, _ = h.run("", "context", "--json")
@@ -83,10 +83,10 @@ func TestCallRunsAToolWithTheHarnessCaller(t *testing.T) {
 		t.Fatalf("explicit context: %s", stdout)
 	}
 	// A tool error exits 1 with its message; bad arguments are usage errors.
-	if code, _, stderr = h.run("", "call", "get_task", `{"id": 999999}`); code != 1 || !strings.Contains(stderr, "not found") {
+	if code, _, stderr = h.run("", "call", "task_show", `{"id": 999999}`); code != 1 || !strings.Contains(stderr, "not found") {
 		t.Fatalf("tool error: %d %s", code, stderr)
 	}
-	if code, _, _ = h.run("", "call", "get_task", `[1]`); code != 2 {
+	if code, _, _ = h.run("", "call", "task_show", `[1]`); code != 2 {
 		t.Fatalf("non-object arguments: %d", code)
 	}
 	if code, _, _ = h.run("", "call"); code != 2 {

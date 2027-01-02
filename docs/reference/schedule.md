@@ -10,7 +10,7 @@ A schedule is a recurring task template: on each cron fire it spawns a new task 
 
 Not for:
 
-- work that starts once: a [task](../api/tasks.md). Stage has no one-shot start time ([ADR 0020](../adr/0020-remove-one-shot-start.md));
+- work that starts once: a [task](task.md). Stage has no one-shot start time ([ADR 0020](../adr/0020-remove-one-shot-start.md));
 - steps that wait for each other: a [tree](tree.md). Spawned tasks are standalone.
 
 ## What it owns
@@ -161,7 +161,7 @@ A schedule is active or `paused`, by hand or as a draft with nowhere to launch. 
 
 ## Composes with
 
-- **Task**: each fire spawns one, with `scheduleId`; `list_tasks` filters by it.
+- **Task**: each fire spawns one, with `scheduleId`; `task_list` filters by it.
 - **Project, harness**: `connectionId` and `workspaceId` come from `project_list`, the model and options from `harness_models`.
 - **Journal**: `notes` is the first note of each spawned task.
 - **Notify**: fires and skips notify as in [Schedule rules](#schedule-rules).

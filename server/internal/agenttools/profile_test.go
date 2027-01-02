@@ -43,7 +43,7 @@ func TestRunnerProfile(t *testing.T) {
 	init := runner.InitializeResult()
 	if init == nil || init.Instructions != agenttools.RunnerGuide("stage") ||
 		!strings.Contains(init.Instructions, contract.QuestionGuidance) ||
-		!strings.Contains(init.Instructions, "ask_user") || strings.Contains(init.Instructions, "create_task") {
+		!strings.Contains(init.Instructions, "ask_user") || strings.Contains(init.Instructions, "task_create") {
 		t.Fatalf("runner instructions %+v", init)
 	}
 	full := toolNames(t, connect(t, &agenttools.Ops{Client: off}))
