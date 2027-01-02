@@ -20,7 +20,7 @@ func TestTaskNotesSchemas(t *testing.T) {
 	}
 	for _, tool := range list.Tools {
 		switch tool.Name {
-		case "create_task", "update_task", "create_schedule", "update_schedule":
+		case "create_task", "update_task", "schedule_create", "schedule_edit":
 		default:
 			continue
 		}
@@ -36,7 +36,7 @@ func TestTaskNotesSchemas(t *testing.T) {
 		}
 		_, notes := schema.Properties["notes"]
 		_, initial := schema.Properties["initialNote"]
-		schedule := strings.HasSuffix(tool.Name, "_schedule")
+		schedule := strings.HasPrefix(tool.Name, "schedule_")
 		if notes != schedule || initial != (tool.Name == "create_task") {
 			t.Fatalf("%s schema %s", tool.Name, data)
 		}
@@ -51,7 +51,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	var mine client.TaskClaim
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "Contributor", "prompt": "contribute", "claim": true}, &mine)
 	var first client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{
+	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "First", "runBy": "agent", "tasks": []map[string]any{{"id": mine.Task.ID}},
 	}, &first)
 	var contextOut agenttools.ContextOut
@@ -69,7 +69,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 		t.Fatalf("provenance %+v", entry)
 	}
 	var second client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{
+	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "Second", "runBy": "agent", "tasks": []map[string]any{{"id": mine.Task.ID}},
 	}, &second)
 	mustCall(t, cs, "get_context", nil, &contextOut)
@@ -81,7 +81,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	}, nil); !strings.Contains(msg, "409") {
 		t.Fatalf("stale tree source: %q", msg)
 	}
-	mustCall(t, cs, "remove_from_tree", map[string]any{"taskId": mine.Task.ID}, nil)
+	mustCall(t, cs, "tree_remove", map[string]any{"taskId": mine.Task.ID}, nil)
 	mustCall(t, cs, "get_context", nil, &contextOut)
 	if contextOut.CallerTaskID == nil || *contextOut.CallerTaskID != mine.Task.ID || contextOut.TreeID != nil || contextOut.TreeTitle != nil {
 		t.Fatalf("detached context %+v", contextOut)

@@ -154,6 +154,30 @@ func ParseID(s string) (int64, error) {
 	return id, nil
 }
 
+// ParseIDs parses task ids.
+func ParseIDs(ss []string) ([]int64, error) {
+	var ids []int64
+	for _, p := range ss {
+		id, err := ParseID(strings.TrimPrefix(p, "#"))
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// CSV splits comma-separated values.
+func CSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // Texts collects a repeated text flag in order (a value may hold commas).
 type Texts []string
 

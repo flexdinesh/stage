@@ -211,11 +211,9 @@ func TestToolList(t *testing.T) {
 	want := []string{
 		"get_context", "list_projects", "list_models", "list_tasks", "get_task", "create_task", "update_task",
 		"delete_task", "archive_task", "start_task", "stop_task", "pause_task", "resume_task", "duplicate_task",
-		"wait_task", "list_schedules", "get_schedule", "create_schedule", "update_schedule", "delete_schedule",
-		"run_schedule", "preview_schedule", "read_ref",
-		"list_trees", "get_tree", "create_tree", "update_tree", "delete_tree", "add_to_tree", "remove_from_tree", "set_needs", "start_tree", "pause_tree", "resume_tree", "set_tree_target",
+		"wait_task", "read_ref", "set_needs",
 		"list_actions", "run_action",
-		"dissolve_tree", "get_project", "list_project_groups", "get_project_group", "list_connections",
+		"get_project", "list_project_groups", "get_project_group", "list_connections",
 		"list_machines", "get_machine", "list_harnesses", "get_harness_status", "get_preferences",
 		"create_project", "update_project", "get_project_events", "preview_membership", "set_membership",
 		"delete_attachment",
@@ -340,7 +338,7 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 			States      map[string]int `json:"states"`
 		} `json:"trees"`
 	}
-	mustCall(t, cs, "list_trees", map[string]any{"status": "completed"}, &listed)
+	mustCall(t, cs, "tree_list", map[string]any{"status": "completed"}, &listed)
 	if len(listed.Trees) != 1 || listed.Trees[0].CompletedAt == nil ||
 		len(listed.Trees[0].States) != 1 || listed.Trees[0].States["completed"] != 2 {
 		t.Fatalf("completed tree rows %+v", listed.Trees)
@@ -486,11 +484,11 @@ func TestTreeDefaultsToRunByStage(t *testing.T) {
 		t.Fatalf("standalone default run by %q", a.RunBy)
 	}
 	var tree client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{
+	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "Defaults", "tasks": []map[string]any{{"id": a.ID}, {"id": b.ID, "needs": []int64{a.ID}}},
 	}, &tree)
 	if tree.RunBy != db.RunByStage {
-		t.Fatalf("create_tree without runBy: %+v", tree.RunBy)
+		t.Fatalf("tree_create without runBy: %+v", tree.RunBy)
 	}
 	for _, m := range tree.Tasks {
 		if m.RunBy != db.RunByStage {
@@ -532,11 +530,11 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	var root client.Task
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "root", "prompt": "root", "start": true}, &root)
 	var tree client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{
+	mustCall(t, cs, "tree_create", map[string]any{
 		"title": "Agent work", "runBy": "agent", "tasks": []map[string]any{{"id": root.ID}},
 	}, &tree)
 	if tree.RunBy != db.RunByAgent || len(tree.Tasks) != 1 || tree.Tasks[0].RunBy != db.RunByAgent {
-		t.Fatalf("create_tree runBy agent: %+v", tree)
+		t.Fatalf("tree_create runBy agent: %+v", tree)
 	}
 	var members []client.Task
 	for _, title := range []string{"one", "two"} {
@@ -555,7 +553,7 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 			t.Fatalf("member of a tree run by agent must wait ready: %+v", got.Task)
 		}
 	}
-	mustCall(t, cs, "update_tree", map[string]any{"id": tree.ID, "runBy": "stage"}, &tree)
+	mustCall(t, cs, "tree_edit", map[string]any{"id": tree.ID, "runBy": "stage"}, &tree)
 	if err := e.runner.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +566,8 @@ func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	}
 }
 
-func TestLifecycleTreeTools(t *testing.T) {
+// The task tools on tree members: readiness, needs and the tree's run by.
+func TestTaskToolsInATree(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/trees")
 	workspace := e.workspaceID(p.Bindings[0])
@@ -585,35 +584,13 @@ func TestLifecycleTreeTools(t *testing.T) {
 	}
 	a, b, c := newTask("a", nil), newTask("b", nil), newTask("c", nil)
 
-	// Fan-in: c needs a and b; tree run by agent.
-	if msg := call(t, cs, "create_tree", map[string]any{"title": "x", "runBy": "manual", "tasks": []map[string]any{{"id": a.ID}}}, nil); !strings.Contains(msg, "stage|agent") {
-		t.Fatalf("create_tree runBy manual: %q", msg)
-	}
 	var tree client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{"title": "Ship", "runBy": "agent", "tasks": []map[string]any{
+	mustCall(t, cs, "tree_create", map[string]any{"title": "Ship", "runBy": "agent", "tasks": []map[string]any{
 		{"id": a.ID}, {"id": b.ID}, {"id": c.ID, "needs": []int64{a.ID, b.ID}},
 	}}, &tree)
 	if tree.Title != "Ship" || tree.RunBy != db.RunByAgent || len(tree.Tasks) != 3 ||
 		len(tree.Levels) != 2 || !slices.Equal(tree.Levels[0], []int64{a.ID, b.ID}) || !slices.Equal(tree.Levels[1], []int64{c.ID}) {
-		t.Fatalf("create_tree %+v", tree)
-	}
-
-	var trees agenttools.TreesOut
-	mustCall(t, cs, "list_trees", map[string]any{"project": p.Title}, &trees)
-	if len(trees.Trees) != 1 {
-		t.Fatalf("list_trees %+v", trees)
-	}
-	if r := trees.Trees[0]; r.ID != tree.ID || r.Tasks != 3 || r.Levels != 2 || r.States["ready"] != 2 || r.States["blocked"] != 1 ||
-		len(r.States) != 2 || !slices.Equal(r.Projects, []string{p.Title}) || r.CompletedAt != nil {
-		t.Fatalf("tree row %+v", r)
-	}
-
-	mustCall(t, cs, "update_tree", map[string]any{"id": tree.ID, "title": "Ship it"}, &tree)
-	if tree.Title != "Ship it" || tree.RunBy != db.RunByAgent {
-		t.Fatalf("update_tree %+v", tree)
-	}
-	if msg := call(t, cs, "update_tree", map[string]any{"id": tree.ID, "runBy": "later"}, nil); !strings.Contains(msg, "invalid runBy") {
-		t.Fatalf("update_tree bad runBy: %q", msg)
+		t.Fatalf("tree_create %+v", tree)
 	}
 
 	// list_tasks rows carry tree membership and readiness.
@@ -629,91 +606,25 @@ func TestLifecycleTreeTools(t *testing.T) {
 		}
 	}
 
-	// set_tree_target changes one run target dimension on backlog members.
-	if msg := call(t, cs, "set_tree_target", map[string]any{"id": tree.ID}, nil); !strings.Contains(msg, "set machineId, autoMachine, harness, model or effort") {
-		t.Fatalf("set_tree_target without a field: %q", msg)
-	}
-	var target client.TreeTarget
-	mustCall(t, cs, "set_tree_target", map[string]any{"id": tree.ID, "model": "claude/nope"}, &target)
-	if len(target.Updated) != 0 || len(target.Skipped) != 3 || target.Skipped[0].Field != "model" || target.Skipped[0].Draft.ConnectionID == nil {
-		t.Fatalf("set_tree_target bad model %+v", target)
-	}
-	target = client.TreeTarget{}
-	mustCall(t, cs, "set_tree_target", map[string]any{"id": tree.ID, "model": ""}, &target)
-	if len(target.Unchanged) != 3 || len(target.Skipped) != 0 {
-		t.Fatalf("set_tree_target default model %+v", target)
-	}
-
-	// start_tree starts the ready roots only.
-	var started client.TreeStart
-	mustCall(t, cs, "start_tree", map[string]any{"id": tree.ID}, &started)
-	if len(started.Started) != 2 || started.Started[0].ID != a.ID || started.Started[1].ID != b.ID || len(started.Errors) != 0 {
-		t.Fatalf("start_tree roots %+v", started)
-	}
-	e.engine.Coordinator.WaitDispatches()
-	for _, task := range started.Started {
-		var got client.TaskDetail
-		mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &got)
-		e.acceptTask(got.Task)
-	}
-	// Manual: c reads ready instead of launching.
-	var cd client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": c.ID}, &cd)
-	if cd.State != db.StateBacklog || readiness(cd.Task) != "ready" || cd.ReadyAt == nil || cd.Tree == nil || cd.Tree.ID != tree.ID {
-		t.Fatalf("manual c after needs complete %+v", cd.Task)
-	}
-
-	// set_needs on a loose task joins the tree; add_to_tree with needs; remove_from_tree splices.
+	// set_needs on a loose task joins the tree; [] clears its needs and keeps the tree.
 	d := newTask("d", nil)
 	var dt client.Task
 	mustCall(t, cs, "set_needs", map[string]any{"taskId": d.ID, "needs": []int64{c.ID}}, &dt)
 	if dt.TreeID == nil || *dt.TreeID != tree.ID || !slices.Equal(dt.Needs, []int64{c.ID}) || readiness(dt) != "blocked" {
 		t.Fatalf("set_needs %+v", dt)
 	}
-	f := newTask("f", nil)
-	mustCall(t, cs, "add_to_tree", map[string]any{"treeId": tree.ID, "taskId": f.ID, "needs": []int64{d.ID}}, &tree)
-	if len(tree.Levels) != 4 || !slices.Equal(tree.Levels[3], []int64{f.ID}) {
-		t.Fatalf("add_to_tree levels %+v", tree.Levels)
-	}
-	var removed agenttools.RemovedOut
-	mustCall(t, cs, "remove_from_tree", map[string]any{"taskId": d.ID}, &removed)
-	if !removed.Removed || removed.TreeID != tree.ID {
-		t.Fatalf("remove_from_tree %+v", removed)
-	}
-	mustCall(t, cs, "get_tree", map[string]any{"id": tree.ID}, &tree)
-	var ft client.Task
-	for _, m := range tree.Tasks {
-		if m.ID == f.ID {
-			ft = m
-		}
-		if m.ID == d.ID {
-			t.Fatalf("d still in tree %+v", tree)
-		}
-	}
-	if !slices.Equal(ft.Needs, []int64{c.ID}) {
-		t.Fatalf("f takes over d's needs: %+v", ft)
-	}
-	if msg := call(t, cs, "remove_from_tree", map[string]any{"taskId": d.ID}, nil); !strings.Contains(msg, "not in a tree") {
-		t.Fatalf("remove_from_tree outside a tree: %q", msg)
-	}
-	mustCall(t, cs, "set_needs", map[string]any{"taskId": f.ID, "needs": []int64{}}, &ft)
-	if len(ft.Needs) != 0 || ft.TreeID == nil {
-		t.Fatalf("set_needs [] clears needs, keeps the tree: %+v", ft)
+	mustCall(t, cs, "set_needs", map[string]any{"taskId": d.ID, "needs": []int64{}}, &dt)
+	if len(dt.Needs) != 0 || dt.TreeID == nil {
+		t.Fatalf("set_needs [] %+v", dt)
 	}
 
 	// create_task with treeId follows the tree's run by.
-	g := newTask("g", map[string]any{"treeId": tree.ID, "needs": []int64{c.ID, f.ID}})
+	g := newTask("g", map[string]any{"treeId": tree.ID, "needs": []int64{c.ID, d.ID}})
 	if g.TreeID == nil || *g.TreeID != tree.ID || g.RunBy != db.RunByAgent {
 		t.Fatalf("create_task tree fields %+v", g)
 	}
 	if msg := call(t, cs, "update_task", map[string]any{"id": g.ID, "runBy": "soon"}, nil); !strings.Contains(msg, "invalid runBy") {
 		t.Fatalf("update_task bad runBy: %q", msg)
-	}
-
-	// start_tree starts the ready c (run by agent) and f (a root now).
-	mustCall(t, cs, "start_tree", map[string]any{"id": tree.ID}, &started)
-	if len(started.Started) != 2 || started.Started[0].ID != c.ID || started.Started[1].ID != f.ID {
-		t.Fatalf("start_tree ready c %+v", started)
 	}
 }
 
@@ -837,72 +748,6 @@ func TestPlanningSessionTasks(t *testing.T) {
 	if detail.ID != c.ID || detail.OriginSession == nil || *detail.OriginSession != *e.t3(s) || detail.Tree != nil {
 		t.Fatalf("task detail: %+v", detail.TaskDetail)
 	}
-}
-
-// TestScheduleToolsRunByAgent: create_schedule with runBy agent needs no
-// destination and stays live; run_schedule spawns a task run by agent
-// without launching it; update_schedule switches runBy (ADR 0024).
-func TestScheduleToolsRunByAgent(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/sched-agent")
-	s := e.session(p, "Owner")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(s)}})
-	var sc db.Schedule
-	mustCall(t, cs, "create_schedule", map[string]any{"project": "1", "title": "triage", "cron": "0 2 * * *", "tz": "UTC", "runBy": "agent"}, &sc)
-	if sc.RunBy != db.RunByAgent || sc.ConnectionID != nil || sc.Paused || sc.NextRunAt == nil {
-		t.Fatalf("schedule %+v", sc)
-	}
-	var run client.Task
-	mustCall(t, cs, "run_schedule", map[string]any{"id": sc.ID}, &run)
-	if run.RunBy != db.RunByAgent || run.State != db.StateBacklog || run.ConnectionID != nil {
-		t.Fatalf("run %+v", run)
-	}
-	mustCall(t, cs, "update_schedule", map[string]any{"id": sc.ID, "runBy": "stage", "paused": true}, &sc)
-	if sc.RunBy != db.RunByStage || !sc.Paused {
-		t.Fatalf("to stage %+v", sc)
-	}
-	if res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "update_schedule", Arguments: map[string]any{"id": sc.ID, "runBy": "robot"}}); err == nil && !res.IsError {
-		t.Fatal("invalid runBy accepted")
-	}
-}
-
-func TestScheduleTools(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/sched")
-	workspace := e.workspaceID(p.Bindings[0])
-	s := e.session(p, "Owner")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(s)}})
-
-	var sc db.Schedule
-	mustCall(t, cs, "create_schedule", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "nightly", "prompt": "bump", "cron": "0 2 * * *", "tz": "UTC"}, &sc)
-	if sc.ProjectID != p.ID || sc.OriginSession == nil || *sc.OriginSession != *e.t3(s) || sc.NextRunAt == nil {
-		t.Fatalf("schedule %+v", sc)
-	}
-	mustCall(t, cs, "update_schedule", map[string]any{"id": sc.ID, "paused": true}, &sc)
-	if !sc.Paused || sc.NextRunAt != nil {
-		t.Fatalf("pause %+v", sc)
-	}
-	var prev agenttools.PreviewOut
-	mustCall(t, cs, "preview_schedule", map[string]any{"cron": "@daily", "tz": "UTC"}, &prev)
-	if len(prev.Next) != 3 {
-		t.Fatalf("preview %+v", prev)
-	}
-	var run client.Task
-	mustCall(t, cs, "run_schedule", map[string]any{"id": sc.ID}, &run)
-	if run.ScheduleID == nil || *run.ScheduleID != sc.ID || run.OriginSession == nil || *run.OriginSession != *e.t3(s) {
-		t.Fatalf("run %+v", run)
-	}
-	var list agenttools.SchedulesOut
-	mustCall(t, cs, "list_schedules", nil, &list)
-	if len(list.Schedules) != 1 {
-		t.Fatalf("list %+v", list)
-	}
-	var detail client.ScheduleDetail
-	mustCall(t, cs, "get_schedule", map[string]any{"id": sc.ID}, &detail)
-	if len(detail.Runs) != 1 || detail.Runs[0].Task == nil {
-		t.Fatalf("detail %+v", detail)
-	}
-	mustCall(t, cs, "delete_schedule", map[string]any{"id": sc.ID}, nil)
 }
 
 // pngBytes is a valid 1x1 PNG.
@@ -1098,20 +943,20 @@ func TestReadRefTool(t *testing.T) {
 
 	// Tree link: the tree, ready for the tree tools.
 	var tr client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{"title": "Ship", "tasks": []any{map[string]any{"id": tk.ID}}}, &tr)
+	mustCall(t, cs, "tree_create", map[string]any{"title": "Ship", "tasks": []any{map[string]any{"id": tk.ID}}}, &tr)
 	r = agenttools.RefOut{}
 	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage tree #%d: Ship](http://phone.lan:7380/trees/%d)", tr.ID, tr.ID)}, &r)
 	if r.Kind != "tree" || r.Tree == nil || r.Tree.ID != tr.ID || len(r.Tree.Tasks) != 1 || r.Task != nil || r.Session != nil ||
-		!strings.Contains(r.Next, fmt.Sprintf("add_to_tree (treeId %d)", tr.ID)) {
+		!strings.Contains(r.Next, fmt.Sprintf("tree_add (treeId %d)", tr.ID)) {
 		t.Fatalf("tree ref %+v", r)
 	}
 	if msg := call(t, cs, "read_ref", map[string]any{"ref": "http://phone.lan:7380/trees/99999"}, nil); !strings.Contains(msg, "tree 99999 not found") {
 		t.Fatalf("missing tree error %q", msg)
 	}
 
-	// Schedule link: as get_schedule.
+	// Schedule link: as schedule_show.
 	var sc db.Schedule
-	mustCall(t, cs, "create_schedule", map[string]any{"project": p.Title, "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "nightly", "prompt": "bump", "cron": "0 2 * * *", "tz": "UTC"}, &sc)
+	mustCall(t, cs, "schedule_create", map[string]any{"project": p.Title, "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "nightly", "prompt": "bump", "cron": "0 2 * * *", "tz": "UTC"}, &sc)
 	r = agenttools.RefOut{}
 	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage schedule #%d: nightly](http://phone.lan:7380/schedules/%d)", sc.ID, sc.ID)}, &r)
 	if r.Kind != "schedule" || r.Schedule == nil || r.Schedule.ID != sc.ID || r.Schedule.Prompt != "bump" || r.Task != nil {

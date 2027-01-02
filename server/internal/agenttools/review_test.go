@@ -10,7 +10,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
-// Review over MCP (ADR 0026): create_tree, update_tree, create_task and
+// Review over MCP (ADR 0026): tree_create, tree_edit, create_task and
 // update_task set it; report_task on a task whose review is required leaves
 // it done and says so.
 func TestReviewTools(t *testing.T) {
@@ -24,11 +24,11 @@ func TestReviewTools(t *testing.T) {
 		t.Fatalf("default review: %+v", root)
 	}
 	var tree client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{"title": "Reviewed", "runBy": "agent", "review": "required", "tasks": []map[string]any{{"id": root.ID}}}, &tree)
+	mustCall(t, cs, "tree_create", map[string]any{"title": "Reviewed", "runBy": "agent", "review": "required", "tasks": []map[string]any{{"id": root.ID}}}, &tree)
 	if tree.Review != db.ReviewRequired || tree.Tasks[0].EffectiveReview != db.ReviewRequired {
 		t.Fatalf("tree review: %+v", tree.Tree)
 	}
-	if msg := call(t, cs, "create_tree", map[string]any{"title": "Bad", "review": "inherit", "tasks": []map[string]any{{"id": root.ID}}}, nil); !strings.Contains(msg, "invalid review") {
+	if msg := call(t, cs, "tree_create", map[string]any{"title": "Bad", "review": "inherit", "tasks": []map[string]any{{"id": root.ID}}}, nil); !strings.Contains(msg, "invalid review") {
 		t.Fatalf("tree review inherit: %q", msg)
 	}
 
@@ -58,9 +58,9 @@ func TestReviewTools(t *testing.T) {
 		t.Fatalf("held report: %+v", reported)
 	}
 
-	mustCall(t, cs, "update_tree", map[string]any{"id": tree.ID, "review": "optional"}, &tree)
+	mustCall(t, cs, "tree_edit", map[string]any{"id": tree.ID, "review": "optional"}, &tree)
 	if tree.Review != db.ReviewOptional {
-		t.Fatalf("update_tree review: %+v", tree.Tree)
+		t.Fatalf("tree_edit review: %+v", tree.Tree)
 	}
 	mustCall(t, cs, "report_task", map[string]any{"taskId": root.ID, "state": "completed", "summary": "Built.", "requestId": "completes"}, &reported)
 	if reported.ReviewRequired || reported.AcceptanceID == nil {

@@ -10,18 +10,6 @@ import (
 
 // ---- projects, groups, connections, machines, harnesses, preferences ----
 
-// DissolvedOut confirms a dissolve.
-type DissolvedOut struct {
-	Dissolved bool  `json:"dissolved"`
-	ID        int64 `json:"id"`
-}
-
-// DissolveTree detaches every member (their needs go) and archives the tree.
-func (o *Ops) DissolveTree(ctx context.Context, a TreeIDArgs) (DissolvedOut, error) {
-	err := o.Client.DissolveTree(ctx, a.ID)
-	return DissolvedOut{Dissolved: err == nil, ID: a.ID}, err
-}
-
 // ProjectIDArgs names one Stage project.
 type ProjectIDArgs struct {
 	ID int64 `json:"id" jsonschema:"Stage project id (a merged id resolves)"`

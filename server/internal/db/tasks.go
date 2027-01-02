@@ -116,7 +116,7 @@ type NewTask struct {
 }
 
 // errRunByMember: a tree member follows its tree's run-by.
-var errRunByMember = Invalid("runBy is set on the tree: a tree member follows its tree's run by (update_tree, stage tree edit ID --run-by)")
+var errRunByMember = Invalid("runBy is set on the tree: a tree member follows its tree's run by (tree_edit, stage tree edit ID --run-by)")
 
 // CreateTask inserts a backlog task (+ creation event) and places it in its
 // tree with its needs (the whole insert fails on a rule violation).

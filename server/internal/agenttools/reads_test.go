@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -126,40 +125,6 @@ func TestGetPreferencesTool(t *testing.T) {
 	mustCall(t, cs, "get_preferences", nil, &prefs)
 	if prefs.DefaultConnectionID == nil || *prefs.DefaultConnectionID != dbtest.T3Connection {
 		t.Fatalf("get_preferences %+v", prefs)
-	}
-}
-
-func TestDissolveTreeTool(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/dissolve")
-	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/dissolve"}})
-	newTask := func(title string) client.Task {
-		t.Helper()
-		var tk client.Task
-		mustCall(t, cs, "create_task", map[string]any{"connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": title, "prompt": "do " + title}, &tk)
-		return tk
-	}
-	a, b := newTask("a"), newTask("b")
-	var tree client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{"title": "Split", "tasks": []map[string]any{{"id": a.ID}, {"id": b.ID, "needs": []int64{a.ID}}}}, &tree)
-
-	var out agenttools.DissolvedOut
-	mustCall(t, cs, "dissolve_tree", map[string]any{"id": tree.ID}, &out)
-	if !out.Dissolved || out.ID != tree.ID {
-		t.Fatalf("dissolve_tree %+v", out)
-	}
-	mustCall(t, cs, "get_tree", map[string]any{"id": tree.ID}, &tree)
-	if tree.ArchivedAt == nil || len(tree.Tasks) != 0 {
-		t.Fatalf("dissolved tree %+v", tree)
-	}
-	var detail client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": b.ID}, &detail)
-	if detail.TreeID != nil || len(detail.Needs) != 0 {
-		t.Fatalf("dissolved member %+v", detail.Task)
-	}
-	if msg := call(t, cs, "dissolve_tree", map[string]any{"id": 999}, nil); msg == "" {
-		t.Fatal("dissolve_tree unknown id succeeded")
 	}
 }
 

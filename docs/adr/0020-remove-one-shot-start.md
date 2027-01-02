@@ -8,7 +8,7 @@ longer reads `tasks.start_at`.
 decision 3 covers schedules run by Stage. A fire of a schedule run by
 agent records a `ready` run, which the launch pass does not read, and
 launches nothing.
-[Current contract](../api/schedules.md#schedule-rules)
+[Current contract](../reference/schedule.md#schedule-rules)
 
 ## Context
 

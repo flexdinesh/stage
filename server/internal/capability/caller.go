@@ -27,6 +27,9 @@ type API struct {
 	// weakest caller source, for the CLI and stdio MCP (an agent's own
 	// child process). Nil disables it (HTTP /mcp).
 	HarnessEnv func(string) string
+	// LocalFiles allows imagePaths (reads files on this host). False for
+	// HTTP /mcp: the server cannot read the agent's files.
+	LocalFiles bool
 
 	harnessMu     sync.Mutex
 	harnessCaller *HarnessCaller

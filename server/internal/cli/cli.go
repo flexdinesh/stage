@@ -414,33 +414,6 @@ const commandUsage = `  stage status [--wait DUR]          the server this CLI r
   stage task requests ID              what the task's session waits on (the user answers in Stage)
   stage task activity ID [--attempt N] [--limit N] [--json]  read recent session activity
   stage task queue ID                 list native queued messages
-  stage tree ls [--status active|completed|closed|archived|finished|all] [--all] [--project P]
-  stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
-                                      running it yourself (order, prompts, accepted results)
-  stage tree next ID                  the tree's ready members with their briefs (claim one to work it)
-  stage tree new --title T [--run-by stage|agent] ID[:NEED,..]...
-  stage tree add TREE_ID TASK_ID [--needs ID,..]   a task in another tree moves
-  stage tree rm TASK_ID               take a task out of its tree (dependents take its needs)
-  stage tree edit ID [--title T] [--run-by stage|agent]
-  stage tree start ID                 start every ready member (they launch in the background)
-  stage tree pause ID [--now]         start nothing new; running tasks finish (--now interrupts them)
-  stage tree resume ID                start work again and continue what the pause interrupted
-  stage tree target ID [--machine ID|LABEL|auto] [--harness KIND] [--model M] [--effort E]
-                                      change where unstarted members run, one dimension at a time
-                                      (others kept where valid; "" = harness default); prints
-                                      updated, unchanged and skipped members
-  stage tree complete|close ID [--reason TEXT]   finish a tree; members not completed or closed are
-                                      closed with it (close takes a reason)
-  stage tree reopen ID                reopen a finished tree and the members closed with it
-  stage tree archive ID [--undo]      archive (hide) a tree (--undo unarchives)
-  stage tree rm-tree ID               delete a tree and its tasks (none started)
-  stage tree dissolve ID              detach every task (needs go) and archive the tree
-  stage schedule ls [--project P]
-  stage schedule show ID
-  stage schedule add --title T [--prompt TEXT] --cron CRON --tz ZONE [config] [--paused] [--run-by stage|agent]
-  stage schedule edit ID [config] [--cron CRON] [--tz ZONE] [--run-by stage|agent]
-  stage schedule rm|run|pause|resume ID
-  stage schedule preview --cron CRON --tz ZONE
 `
 
 const agentUsage = `  stage tools [NAME] [--profile runner]
@@ -460,7 +433,7 @@ Config: --connection ID --workspace-id ID from projects ls (optional --project P
         --execution-config JSON (models ls shows the choices,
         including launch options such as a worktree, its base ref or branch)
         --prompt-file PATH --image PATH...
-Journal: task add accepts --initial-note TEXT; schedules accept --notes TEXT.
+Journal: task add accepts --initial-note TEXT.
 Trees: joining a tree without --needs makes a parallel root; --needs ID runs it after
        that task (joining its tree); tasks that need the same task run in parallel.
 Run by: a tree is run by Stage (default: roots wait for a start, other members launch once
@@ -589,10 +562,15 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runAction(ctx, env, sub)
 	case "task", "tasks":
 		return runTask(ctx, env, sub)
-	case "schedule", "schedules":
-		return runSchedule(ctx, env, sub)
 	case "tree", "trees":
-		return runTree(ctx, env, sub)
+		// The journal and ready work have their own operations; only these
+		// spellings are under tree.
+		switch v, rest := verb(sub, ""); v {
+		case "journal", "notes": // notes: its name before Notes (ADR 0043)
+			return runJournal(ctx, env, "tree", rest)
+		case "next":
+			return runTreeNext(ctx, newCmd(env, "tree next"), rest)
+		}
 	case "sudo":
 		return runSudo(ctx, env, sub)
 	case "next":

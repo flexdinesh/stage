@@ -21,10 +21,10 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [elevated.md](api/elevated.md) | Commands an agent or a person runs on a machine with approval, as root or as the user |
 | [sessions.md](api/sessions.md) | A task's session: requests, messages, queue, activity, past attempts |
 | [completion.md](api/completion.md) | Accepting, completing, closing and reopening work; what a dependent task receives |
-| [trees.md](api/trees.md) | Tree routes, targets, needs, `runBy` and readiness rules |
+| [tree.md](reference/tree.md) | Tree routes, targets, needs, `runBy` and readiness rules, with the CLI and MCP tools |
 | [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, agent questions, review policy, discarding a run |
 | [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles, `GET /api/refs/resolve` |
-| [schedules.md](api/schedules.md) | Schedule routes, preview, fire rules |
+| [schedule.md](reference/schedule.md) | Schedule routes, preview, fire rules, with the CLI and MCP tools |
 | [note.md](reference/note.md) | `/api/notes`, with its CLI and MCP tools |
 | [stats.md](api/stats.md) | `/api/stats`: work done in a date range, by project, model, machine and harness, and its pull requests |
 | [snippet.md](reference/snippet.md) | `/api/snippets`, with its CLI and MCP tools |
@@ -113,9 +113,9 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | One-time secret requests | [secret-requests.md](api/secret-requests.md) | Agent proposals and status, owner review, saved input and local or worker delivery |
 | Elevated commands | [elevated.md](api/elevated.md) | Agent routes, person routes, CLI and MCP |
 | Journals | [journal.md](reference/journal.md) |  |
-| Trees | [trees.md](api/trees.md#trees) |  |
+| Trees | [tree.md](reference/tree.md) |  |
 | Agent-run tasks | [agent-run.md](api/agent-run.md#agent-run-tasks) | Ready work, Claim brief, Pickup brief, Tree brief, Agent questions, Reporters and claim sessions, Review policy, Takeover and observation |
-| Schedules | [schedules.md](api/schedules.md#schedules) | Schedule rules |
+| Schedules | [schedule.md](reference/schedule.md) | Schedule rules |
 | Images | [tasks.md](api/tasks.md#images) |  |
 | Explicit session lookup | [connections.md](api/connections.md#explicit-session-lookup) |  |
 | API v10 changes | [changes.md](api/changes.md#api-v10-changes) |  |
@@ -134,7 +134,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | Notification rules | [notifications.md](api/notifications.md#notification-rules) |  |
 | State mapping | [connections.md](api/connections.md#state-mapping) |  |
 | User acceptance (API v4) | [completion.md](api/completion.md#user-acceptance-api-v4) |  |
-| Tree rules | [trees.md](api/trees.md#tree-rules) |  |
+| Tree rules | [tree.md](reference/tree.md#tree-rules) |  |
 | Outcomes | [completion.md](api/completion.md#outcomes) |  |
 | Handoff | [completion.md](api/completion.md#handoff) |  |
 | Agent interface | [agent-interface.md](api/agent-interface.md#agent-interface) |  |

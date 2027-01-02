@@ -294,7 +294,7 @@ func TestTaskCommands(t *testing.T) {
 	}
 }
 
-func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
+func TestTaskNeedsAndOriginSessionFilter(t *testing.T) {
 	h := newHarness(t)
 	p := h.project("/w/cli-o")
 	out, err := h.fake.LaunchThread(context.Background(), t3.LaunchInput{ProjectID: p.Bindings[0].ExternalProjectID, Title: "Planner"})
@@ -339,52 +339,16 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 		t.Fatal("task show has batch field")
 	}
 
-	// tree new with ID:NEED members, then show/ls/edit/add/rm/start.
-	third, fourth := add("--title", "third"), add("--title", "fourth")
-	code, stdout, stderr = h.run("", "tree", "new", "--title", "Stack", "--run-by", "agent", fmt.Sprint(third.ID), fmt.Sprintf("%d:%d", fourth.ID, third.ID), "--json")
+	// A tree link, and the tree a task belongs to.
+	third := add("--title", "third")
+	code, stdout, stderr = h.run("", "tree", "new", "--title", "Stack", fmt.Sprint(third.ID), fmt.Sprint(loose.ID), "--json")
 	if code != 0 {
 		t.Fatalf("tree new: %d %s", code, stderr)
 	}
 	tree := decode[client.TreeDetail](t, stdout)
-	if tree.Title != "Stack" || tree.RunBy != db.RunByAgent || len(tree.Levels) != 2 || !slices.Equal(tree.Levels[1], []int64{fourth.ID}) {
-		t.Fatalf("tree new: %+v", tree)
-	}
-	if code, _, _ := h.run("", "tree", "new", fmt.Sprint(loose.ID)); code != 2 {
-		t.Fatalf("tree new without --title exit %d", code)
-	}
-	if code, _, _ := h.run("", "tree", "new", "--title", "x", "1:nope"); code != 2 {
-		t.Fatalf("tree new bad member exit %d", code)
-	}
-	code, stdout, _ = h.run("", "tree", "show", fmt.Sprint(tree.ID))
-	for _, want := range []string{
-		fmt.Sprintf("tree %d  Stack  (run by agent)  2 tasks, 2 levels", tree.ID),
-		fmt.Sprintf("#%d  backlog  third   -      ready", third.ID),
-		fmt.Sprintf("#%d  backlog  fourth  #%d", fourth.ID, third.ID),
-		"blocked",
-	} {
-		if code != 0 || !strings.Contains(stdout, want) {
-			t.Fatalf("tree show missing %q:\n%s", want, stdout)
-		}
-	}
 	code, stdout, _ = h.run("", "show", fmt.Sprintf("https://phone.lan/trees/%d", tree.ID))
-	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree %d  Stack  (run by agent)", tree.ID)) || !strings.Contains(stdout, "add_to_tree") {
+	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree %d  Stack  (run by stage)", tree.ID)) || !strings.Contains(stdout, "tree_add") {
 		t.Fatalf("show tree link:\n%s", stdout)
-	}
-	code, stdout, _ = h.run("", "tree", "ls")
-	if code != 0 || !strings.Contains(stdout, "Stack") || !strings.Contains(stdout, "ready 1, blocked 1") {
-		t.Fatalf("tree ls:\n%s", stdout)
-	}
-	code, stdout, _ = h.run("", "tree", "ls", "--project", p.Title, "--json")
-	if rows := decode[agenttools.TreesOut](t, stdout); code != 0 || len(rows.Trees) != 2 {
-		t.Fatalf("tree ls --json: %s", stdout)
-	}
-	code, stdout, _ = h.run("", "tree", "edit", fmt.Sprint(tree.ID), "--title", "Stacked", "--run-by", "stage", "--json")
-	if tr := decode[client.TreeDetail](t, stdout); code != 0 || tr.Title != "Stacked" || tr.RunBy != db.RunByStage {
-		t.Fatalf("tree edit: %s", stdout)
-	}
-	code, stdout, stderr = h.run("", "tree", "add", fmt.Sprint(tree.ID), fmt.Sprint(loose.ID), "--needs", fmt.Sprint(fourth.ID), "--json")
-	if tr := decode[client.TreeDetail](t, stdout); code != 0 || len(tr.Levels) != 3 || !slices.Equal(tr.Levels[2], []int64{loose.ID}) {
-		t.Fatalf("tree add: %d %s %s", code, stdout, stderr)
 	}
 	// task needs replaces needs (space or comma separated); none clears.
 	code, stdout, stderr = h.run("", "task", "needs", fmt.Sprint(loose.ID), fmt.Sprint(third.ID), "--json")
@@ -396,61 +360,8 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 		t.Fatalf("task needs clear: %s", stdout)
 	}
 	code, stdout, _ = h.run("", "task", "show", fmt.Sprint(loose.ID))
-	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree     %d Stacked (run by stage)", tree.ID)) || !strings.Contains(stdout, "readiness ready") {
+	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree     %d Stack (run by stage)", tree.ID)) || !strings.Contains(stdout, "readiness ready") {
 		t.Fatalf("task show tree + readiness:\n%s", stdout)
-	}
-	code, stdout, _ = h.run("", "tree", "rm", fmt.Sprint(loose.ID))
-	if code != 0 || stdout != fmt.Sprintf("✓ Removed task %d from tree %d\n", loose.ID, tree.ID) {
-		t.Fatalf("tree rm: %q", stdout)
-	}
-	if code, _, stderr := h.run("", "tree", "rm", fmt.Sprint(loose.ID)); code != 1 || !strings.Contains(stderr, "not in a tree") {
-		t.Fatalf("tree rm twice: %d %s", code, stderr)
-	}
-	code, stdout, stderr = h.run("", "tree", "target", fmt.Sprint(tree.ID), "--model", "claude/nope")
-	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("Skipped #%d (model): ", third.ID)) {
-		t.Fatalf("tree target: %d %s %s", code, stdout, stderr)
-	}
-	code, stdout, _ = h.run("", "tree", "target", fmt.Sprint(tree.ID), "--machine", "1", "--json")
-	if res := decode[client.TreeTarget](t, stdout); code != 0 || !slices.Contains(res.Unchanged, third.ID) {
-		t.Fatalf("tree target --machine: %d %s", code, stdout)
-	}
-	if code, _, _ := h.run("", "tree", "target", fmt.Sprint(tree.ID)); code != 2 {
-		t.Fatalf("tree target without a flag exit %d", code)
-	}
-	if code, _, _ := h.run("", "tree", "target", fmt.Sprint(tree.ID), "--machine", "no-such-machine"); code != 2 {
-		t.Fatalf("tree target unknown machine label exit %d", code)
-	}
-	code, stdout, _ = h.run("", "tree", "start", fmt.Sprint(tree.ID))
-	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("✓ Started #%d [launching] third", third.ID)) || strings.Contains(stdout, "fourth") {
-		t.Fatalf("tree start:\n%s", stdout)
-	}
-	ctx := t.Context()
-	h.engine.Coordinator.WaitDispatches()
-	launched, err := h.store.GetTask(ctx, third.ID)
-	if err != nil || launched.Session == nil {
-		t.Fatalf("started task: %+v %v", launched, err)
-	}
-	if err := h.fake.SetStatus(launched.Session.ExternalSessionID, t3.StatusCompleted); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.engine.Observe.PollActive(ctx); err != nil {
-		t.Fatal(err)
-	}
-	preview, err := h.store.CompletionPreview(ctx, third.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.store.ChangeAcceptance(ctx, third.ID, db.AcceptanceRequest{
-		RequestID: "complete-third", Revision: preview.Revision, EvidenceVersion: preview.EvidenceVersion,
-	}, false); err != nil {
-		t.Fatal(err)
-	}
-	code, stdout, _ = h.run("", "tree", "ls")
-	if code != 0 || !strings.Contains(stdout, "backlog 1, completed 1") || strings.Contains(stdout, "settled") {
-		t.Fatalf("tree ls after completion: %d %s", code, stdout)
-	}
-	if code, _, _ := h.run("", "tree", "frob"); code != 2 {
-		t.Fatalf("unknown tree verb exit %d", code)
 	}
 }
 
@@ -494,44 +405,13 @@ func TestTreeFlags(t *testing.T) {
 	}
 }
 
-func TestScheduleAndContextCommands(t *testing.T) {
+func TestContextAndProjectsCommands(t *testing.T) {
 	h := newHarness(t)
-	p := h.project("/w/cli-s")
+	h.project("/w/cli-s")
 	h.caller = agentctx.Caller{Cwd: "/w/cli-s/pkg"}
 	code, stdout, stderr := h.run("", "context", "--json")
 	if cx := decode[agenttools.ContextOut](t, stdout); code != 0 || cx.Project != nil || cx.ProjectSource != "" {
 		t.Fatalf("context: %d %s %s", code, stdout, stderr)
-	}
-	code, stdout, stderr = h.run("", "schedule", "add", "--connection", "1", "--workspace-id", h.workspaceID(p), "--title", "n", "--prompt", "p", "--cron", "0 2 * * *", "--tz", "UTC", "--json")
-	if code != 0 {
-		t.Fatalf("schedule add: %s", stderr)
-	}
-	sc := decode[db.Schedule](t, stdout)
-	code, stdout, _ = h.run("", "schedule", "pause", fmt.Sprint(sc.ID), "--json")
-	if code != 0 || !decode[db.Schedule](t, stdout).Paused {
-		t.Fatalf("pause: %s", stdout)
-	}
-	// Run by agent: no destination, live, and Run now readies a task.
-	code, stdout, stderr = h.run("", "schedule", "add", "--title", "triage", "--project", fmt.Sprint(p.ID), "--cron", "0 3 * * *", "--tz", "UTC", "--run-by", "agent", "--json")
-	agent := decode[db.Schedule](t, stdout)
-	if code != 0 || agent.RunBy != db.RunByAgent || agent.ConnectionID != nil || agent.Paused {
-		t.Fatalf("schedule add --run-by agent: %d %s %s", code, stdout, stderr)
-	}
-	code, stdout, stderr = h.run("", "schedule", "run", fmt.Sprint(agent.ID))
-	if code != 0 || !strings.Contains(stdout, "is ready for an agent to claim") {
-		t.Fatalf("schedule run agent: %d %s %s", code, stdout, stderr)
-	}
-	code, stdout, stderr = h.run("", "schedule", "edit", fmt.Sprint(agent.ID), "--run-by", "stage")
-	if code == 0 {
-		t.Fatalf("edit to stage without harness: %s", stdout)
-	}
-	code, stdout, _ = h.run("", "schedule", "show", fmt.Sprint(agent.ID))
-	if code != 0 || !strings.Contains(stdout, "run by agent") || strings.Contains(stdout, "no harness yet") {
-		t.Fatalf("schedule show: %s", stdout)
-	}
-	code, stdout, _ = h.run("", "schedule", "preview", "--cron", "@hourly", "--tz", "UTC")
-	if code != 0 || len(strings.Fields(stdout)) != 3 {
-		t.Fatalf("preview: %s", stdout)
 	}
 	code, stdout, _ = h.run("", "projects", "ls")
 	if code != 0 || !strings.Contains(stdout, "/w/cli-s") {

@@ -116,15 +116,15 @@ func TestInlineImagesOverHTTPMCP(t *testing.T) {
 	}
 
 	var sc db.Schedule
-	mustCall(t, cs, "create_schedule", base(map[string]any{"workspaceId": workspace, "cron": "0 2 * * *", "tz": "UTC", "images": []any{named}}), &sc)
+	mustCall(t, cs, "schedule_create", base(map[string]any{"workspaceId": workspace, "cron": "0 2 * * *", "tz": "UTC", "images": []any{named}}), &sc)
 	if len(sc.Attachments) != 1 || sc.Attachments[0].Name != "shot.png" {
 		t.Fatalf("schedule attachments %+v", sc.Attachments)
 	}
-	mustCall(t, cs, "update_schedule", map[string]any{"id": sc.ID, "images": []any{unnamed}}, &sc)
+	mustCall(t, cs, "schedule_edit", map[string]any{"id": sc.ID, "images": []any{unnamed}}, &sc)
 	if len(sc.Attachments) != 2 || sc.Attachments[1].Name != "image.png" {
 		t.Fatalf("schedule appended %+v", sc.Attachments)
 	}
-	mustCall(t, cs, "update_schedule", map[string]any{"id": sc.ID, "attachmentIds": []int64{sc.Attachments[1].ID}}, &sc)
+	mustCall(t, cs, "schedule_edit", map[string]any{"id": sc.ID, "attachmentIds": []int64{sc.Attachments[1].ID}}, &sc)
 	if len(sc.Attachments) != 1 || sc.Attachments[0].Name != "image.png" {
 		t.Fatalf("schedule replaced %+v", sc.Attachments)
 	}
@@ -149,11 +149,11 @@ func TestUpdateClearsExecutionConfig(t *testing.T) {
 	}
 
 	var sc db.Schedule
-	mustCall(t, cs, "create_schedule", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "n", "prompt": "x", "cron": "@daily", "tz": "UTC", "executionConfig": config}, &sc)
+	mustCall(t, cs, "schedule_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "n", "prompt": "x", "cron": "@daily", "tz": "UTC", "executionConfig": config}, &sc)
 	if sc.ExecutionConfig == nil || !sc.ExecutionConfig.Bool("worktree") {
 		t.Fatalf("schedule config %+v", sc.ExecutionConfig)
 	}
-	mustCall(t, cs, "update_schedule", map[string]any{"id": sc.ID, "executionConfig": nil}, &sc)
+	mustCall(t, cs, "schedule_edit", map[string]any{"id": sc.ID, "executionConfig": nil}, &sc)
 	if c := sc.ExecutionConfig; c != nil && (c.Bool("worktree") || len(c.Options) != 0) {
 		t.Fatalf("schedule null executionConfig kept %+v", c)
 	}
@@ -166,9 +166,9 @@ func TestListFilterTools(t *testing.T) {
 	cs := connect(t, &agenttools.Ops{Client: e.client})
 
 	var sc db.Schedule
-	mustCall(t, cs, "create_schedule", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "nightly", "prompt": "x", "cron": "0 2 * * *", "tz": "UTC"}, &sc)
+	mustCall(t, cs, "schedule_create", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "nightly", "prompt": "x", "cron": "0 2 * * *", "tz": "UTC"}, &sc)
 	var run, plain client.Task
-	mustCall(t, cs, "run_schedule", map[string]any{"id": sc.ID}, &run)
+	mustCall(t, cs, "schedule_run", map[string]any{"id": sc.ID}, &run)
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "plain", "prompt": "x"}, &plain)
 
 	tasks := func(args map[string]any) []int64 {
@@ -199,26 +199,6 @@ func TestListFilterTools(t *testing.T) {
 	}
 	if msg := call(t, cs, "list_tasks", map[string]any{"from": "yesterday"}, nil); !strings.Contains(msg, "invalid from") {
 		t.Fatalf("bad from: %q", msg)
-	}
-	if msg := call(t, cs, "list_trees", map[string]any{"completedFrom": "soon"}, nil); !strings.Contains(msg, "invalid completedFrom") {
-		t.Fatalf("bad tree completedFrom: %q", msg)
-	}
-	mustCall(t, cs, "list_trees", map[string]any{"completedFrom": "2000-01-01"}, nil)
-
-	schedules := func(dueWithin string) int {
-		t.Helper()
-		var out agenttools.SchedulesOut
-		mustCall(t, cs, "list_schedules", map[string]any{"dueWithin": dueWithin}, &out)
-		return len(out.Schedules)
-	}
-	if n := schedules("48h"); n != 1 {
-		t.Fatalf("dueWithin 48h: %d", n)
-	}
-	if n := schedules("0s"); n != 0 {
-		t.Fatalf("dueWithin 0s: %d", n)
-	}
-	if msg := call(t, cs, "list_schedules", map[string]any{"dueWithin": "soon"}, nil); !strings.Contains(msg, "invalid dueWithin") {
-		t.Fatalf("bad dueWithin: %q", msg)
 	}
 
 	projects := func(archived string) agenttools.ProjectsOut {

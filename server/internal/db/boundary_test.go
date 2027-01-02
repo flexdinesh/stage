@@ -96,8 +96,9 @@ func adapterOf(rel string) string {
 	return ""
 }
 
+// storageTestHelper: only tests and other helpers may import these.
 func storageTestHelper(rel string) bool {
-	return inTree(rel, "internal/db/dbtest") || inTree(rel, "internal/db/storetest") ||
+	return inTree(rel, "internal/capability/captest") || inTree(rel, "internal/db/dbtest") || inTree(rel, "internal/db/storetest") ||
 		inTree(rel, sqliteAdapter+"/sqlitetest") || inTree(rel, postgresAdapter+"/pgtest")
 }
 

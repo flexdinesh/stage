@@ -81,6 +81,7 @@ func ownerOf(rel string, modules []moduleNames) string {
 
 // These packages build test fixtures using ordinary Go files.
 var harnessTestHelpers = []string{
+	"internal/capability/captest",
 	"internal/claudecode/claudetest",
 	"internal/db/dbtest",
 	"internal/db/postgres/pgtest",

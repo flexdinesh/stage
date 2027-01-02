@@ -9,7 +9,7 @@ connection is a paused draft) and decision 3 of
 [ADR 0025](0025-ready-work-and-exclusive-claims.md) amends
 [Out of scope](#out-of-scope): a spawned task run by agent reads ready and
 lists in ready work (`list_ready`, `claim_next`).
-[Current contract](../api/schedules.md#schedule-rules)
+[Current contract](../reference/schedule.md#schedule-rules)
 
 ## Context
 

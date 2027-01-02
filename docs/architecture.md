@@ -60,14 +60,14 @@ Each fact has one page on the website; other pages link to it. **Concepts** say 
 | --- | --- |
 | [runtime.md](runtime.md) (server, workers), this file | `/docs`, `/docs/concepts/architecture`, `/docs/concepts/machines` |
 | [discovery.md](discovery.md) (inventory, membership, and exact workspace selection) | `/docs/concepts/projects` |
-| [tasks](api/tasks.md), [journals](reference/journal.md), [completion and handoff](api/completion.md), [trees](api/trees.md) | `/docs/concepts/tasks`, `/docs/concepts/trees`, `/docs/guides/backlog`, `/docs/guides/trees` |
+| [tasks](api/tasks.md), [journals](reference/journal.md), [completion and handoff](api/completion.md), [trees](reference/tree.md) | `/docs/concepts/tasks`, `/docs/concepts/trees`, `/docs/guides/backlog`, `/docs/guides/trees` |
 | [execution.md](execution.md), [harnesses.md](harnesses.md), [connections](api/connections.md), [harness setup](api/connection-setup.md), [capabilities](api/capabilities.md) | `/docs/guides/harnesses` |
 | [install.md](install.md), [release.md](release.md), [desktop.md](desktop.md) | `/docs/quick-start`, `/docs/guides/self-hosting` |
 | [runtime.md](runtime.md) (browser access, origin policy, workers), [machines](api/machines.md), [ADR 0038](adr/0038-machine-load.md), [ADR 0040](adr/0040-auto-machine.md) | `/docs/guides/machines` |
 | [service.md](service.md), [runtime.md](runtime.md) (shared setup, container), [deployment examples](../examples/) | `/docs/guides/self-hosting` |
 | [notifications](api/notifications.md), [sessions](api/sessions.md) | `/docs/guides/phone` |
 | [agent-run work](api/agent-run.md), [agent interface](api/agent-interface.md) | `/docs/guides/agents` |
-| [schedules](api/schedules.md) | `/docs/guides/schedules` |
+| [schedules](reference/schedule.md) | `/docs/guides/schedules` |
 | [capability reference](reference/README.md) | `/docs/reference/cli`, `/docs/reference/mcp` |
 | [service.md](service.md), [runtime.md](runtime.md), [storage.md](storage.md), `.env.example` | `/docs/reference/configuration` |
 | CLI (`server/internal/cli`, `server/internal/capabilities`), [agent interface](api/agent-interface.md) | `/docs/reference/cli` |

@@ -15,14 +15,19 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// Schemas are input schemas by field type.
+type Schemas map[reflect.Type]*jsonschema.Schema
+
 // InputSchema is In's tool input schema. types adds schemas for field types
 // of its own; PATCH fields already tell an omitted value from a null.
-func InputSchema[In any](types map[reflect.Type]*jsonschema.Schema) *jsonschema.Schema {
-	all := map[reflect.Type]*jsonschema.Schema{
+func InputSchema[In any](types ...Schemas) *jsonschema.Schema {
+	all := Schemas{
 		reflect.TypeFor[contract.Optional[string]](): {Types: []string{"string", "null"}},
 		reflect.TypeFor[contract.Optional[int64]]():  {Types: []string{"integer", "null"}},
 	}
-	maps.Copy(all, types)
+	for _, t := range types {
+		maps.Copy(all, t)
+	}
 	input, err := jsonschema.For[In](&jsonschema.ForOptions{TypeSchemas: all})
 	if err != nil {
 		panic(fmt.Sprintf("MCP input schema of %v: %v", reflect.TypeFor[In](), err))

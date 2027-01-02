@@ -16,7 +16,7 @@ longer always run by Stage.
 a standalone backlog task run by agent now reads `ready` (it still
 decides no launch), and agents pull ready work run by agent with
 `list_ready` and `claim_next`.
-[Current contract](../api/trees.md#tree-rules)
+[Current contract](../reference/tree.md#tree-rules)
 
 ## Context
 

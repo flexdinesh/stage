@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/capability/runconfig"
 	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
@@ -103,7 +104,5 @@ func runProjects(ctx context.Context, env Env, args []string) error {
 }
 
 func retireDestinationFlag(c *cmd, name string) {
-	c.fs.Func(name, "retired", func(string) error {
-		return fmt.Errorf("--%s was retired. Choose the connection and --workspace-id from projects ls", name)
-	})
+	runconfig.RetiredDestinationFlag(c.Command, name)
 }
